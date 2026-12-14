@@ -6,7 +6,6 @@ import MonitoringDashboard from './MonitoringDashboard';
 import MonitoringData from './MonitoringData';
 import MonitoringSetup from './MonitoringSetup';
 import MultiSelectFilter from './MultiSelectFilter';
-import AIReportGenerator from './AIReportGenerator';
 import CalibrationDashboard from './CalibrationDashboard';
 import PerformanceHistoryDashboard from './PerformanceHistoryDashboard';
 
@@ -62,7 +61,7 @@ interface MonitoringProps {
     currentTenantId: string;
 }
 
-type MonitoringTab = 'dashboard' | 'data' | 'calibration' | 'history' | 'setup' | 'ai';
+type MonitoringTab = 'dashboard' | 'data' | 'calibration' | 'history' | 'setup';
 
 const Monitoring: React.FC<MonitoringProps> = (props) => {
     const { teachers, observations, academicStructure, phaseStructures, classGroups, currentTenantId } = props;
@@ -111,8 +110,6 @@ const Monitoring: React.FC<MonitoringProps> = (props) => {
                 return <PerformanceHistoryDashboard {...dashboardProps} />;
             case 'setup':
                 return <MonitoringSetup {...props} currentTenantId={currentTenantId} />;
-            case 'ai':
-                return <AIReportGenerator {...dashboardProps} />;
             default:
                 return null;
         }
@@ -127,7 +124,6 @@ const Monitoring: React.FC<MonitoringProps> = (props) => {
                     <TabButton tabId="calibration" label="Calibration" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />
                     <TabButton tabId="history" label="Performance History" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />
                     <TabButton tabId="setup" label="Setup" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />
-                    <TabButton tabId="ai" label="AI Insights" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />
                 </nav>
             </div>
             

@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import type { Teacher, TeacherDocument } from '../types';
-import { supabase } from '../lib/supabase';
 import { ArrowUpTrayIcon, ArrowDownTrayIcon, TrashIcon } from './Icons';
 import FileUpload from './FileUpload'; // Re-using the component from bulk import
 
@@ -21,35 +20,6 @@ const TeacherProfileDocuments: React.FC<TeacherProfileDocumentsProps> = ({ teach
 
         // In a real app, the path would be more secure and possibly non-public.
         const filePath = `public/teacher_documents/${teacher.id}/${file.name}`;
-        
-        /*
-        // --- REAL SUPABASE LOGIC ---
-        const { error: uploadError } = await supabase.storage
-            .from('teacher_documents')
-            .upload(filePath, file);
-
-        if (uploadError) {
-            setError(`Upload failed: ${uploadError.message}`);
-            setIsUploading(false);
-            return;
-        }
-
-        const { data: publicURLData } = supabase.storage.from('teacher_documents').getPublicUrl(filePath);
-
-        const newDocument: TeacherDocument = {
-            id: `doc-${Date.now()}`,
-            teacherId: teacher.id,
-            fileName: file.name,
-            fileType: file.type,
-            fileSize: file.size,
-            storagePath: filePath,
-            uploadDate: new Date().toISOString(),
-            tenantId: currentTenantId,
-        };
-        
-        // In a real app, this would insert into a database table
-        setDocuments(prev => [...prev, newDocument]);
-        */
         
         // --- MOCK LOGIC ---
         const newDocument: TeacherDocument = {

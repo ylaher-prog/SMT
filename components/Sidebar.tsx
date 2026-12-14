@@ -1,164 +1,119 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import type { Page, Teacher, AcademicStructure } from '../types';
-import { ChartPieIcon, UsersIcon, ClipboardDocumentListIcon, CalendarDaysIcon, EyeIcon, ShoppingCartIcon, Cog6ToothIcon, ChatBubbleLeftRightIcon, CurrencyDollarIcon, TableCellsIcon, BriefcaseIcon, ClipboardDocumentCheckIcon, AdjustmentsHorizontalIcon, UserPlusIcon, ArchiveBoxIcon } from './Icons';
+import React, { useEffect, useState } from 'react';
+import type { Page } from '../types';
 import type { Permission } from '../permissions';
 import { hasPermission } from '../permissions';
+import {
+  AdjustmentsHorizontalIcon, ArchiveBoxIcon, BriefcaseIcon, CalendarDaysIcon,
+  ChartPieIcon, ChatBubbleLeftRightIcon, ChevronDownIcon, ClipboardDocumentCheckIcon,
+  ClipboardDocumentListIcon, Cog6ToothIcon, CurrencyDollarIcon, EyeIcon,
+  ShoppingCartIcon, TableCellsIcon, UserPlusIcon, UsersIcon,
+} from './Icons';
+
+interface Destination {
+  id: Page;
+  label: string;
+  icon: React.ComponentType<React.SVGProps<SVGSVGElement>>;
+  permission: Permission;
+}
+
+const academicDestinations: Destination[] = [
+  { id: 'dashboard', label: 'Dashboard', icon: ChartPieIcon, permission: 'view:dashboard' },
+  { id: 'academic-team', label: 'Academic Team', icon: UsersIcon, permission: 'view:academic-team' },
+  { id: 'allocations', label: 'Allocations', icon: ClipboardDocumentListIcon, permission: 'view:allocations' },
+  { id: 'timetable', label: 'Timetable', icon: TableCellsIcon, permission: 'view:timetable' },
+  { id: 'observations', label: 'Monitoring', icon: EyeIcon, permission: 'view:monitoring' },
+];
+
+const operationsDestinations: Destination[] = [
+  { id: 'tasks', label: 'Tasks', icon: ClipboardDocumentCheckIcon, permission: 'view:tasks' },
+  { id: 'workflow', label: 'Workflow', icon: AdjustmentsHorizontalIcon, permission: 'view:workflow' },
+  { id: 'parents', label: 'Parents', icon: ChatBubbleLeftRightIcon, permission: 'view:parents' },
+  { id: 'leave', label: 'Leave', icon: CalendarDaysIcon, permission: 'view:leave' },
+  { id: 'recruitment', label: 'Recruitment', icon: UserPlusIcon, permission: 'view:recruitment' },
+  { id: 'payroll', label: 'Payroll', icon: CurrencyDollarIcon, permission: 'view:payroll' },
+  { id: 'procurement', label: 'Procurement', icon: ShoppingCartIcon, permission: 'view:procurement' },
+  { id: 'assets', label: 'Assets', icon: ArchiveBoxIcon, permission: 'view:assets' },
+];
+
+const settings: Destination = { id: 'settings', label: 'Settings', icon: Cog6ToothIcon, permission: 'view:settings' };
+
+export const pageTitles: Record<Page, string> = {
+  dashboard: 'Dashboard',
+  'academic-team': 'Academic Team',
+  allocations: 'Allocations',
+  timetable: 'Timetable',
+  observations: 'Monitoring',
+  tasks: 'Tasks',
+  workflow: 'Workflow',
+  parents: 'Parents',
+  leave: 'Leave',
+  recruitment: 'Recruitment',
+  payroll: 'Payroll',
+  procurement: 'Procurement',
+  assets: 'Assets',
+  settings: 'Settings',
+  analytics: 'Analytics',
+};
 
 interface SidebarProps {
   activePage: Page;
   setActivePage: (page: Page) => void;
-  currentUser: Teacher;
-  academicStructure: AcademicStructure;
   permissions: Permission[];
+  mobileOpen: boolean;
 }
 
-const NavLink: React.FC<{
-  icon: React.ReactNode;
-  label: string;
-  isActive: boolean;
-  onClick: () => void;
-  disabled?: boolean;
-  isSubmenu?: boolean;
-}> = ({ icon, label, isActive, onClick, disabled = false, isSubmenu = false }) => {
-  const baseClasses = `flex items-center w-full px-4 py-2.5 text-sm font-medium rounded-lg transition-colors duration-200 ${isSubmenu ? 'pl-11' : ''}`;
-  const activeClasses = "bg-brand-primary text-white shadow-md";
-  const inactiveClasses = "text-gray-300 hover:bg-slate-700 hover:text-white";
-  const disabledClasses = "text-gray-500 cursor-not-allowed";
-
-  return (
-    <a
-      href="#"
-      onClick={(e) => {
-        e.preventDefault();
-        if (!disabled) onClick();
-      }}
-      className={`${baseClasses} ${disabled ? disabledClasses : isActive ? activeClasses : inactiveClasses}`}
-    >
-      {icon}
-      <span className={isSubmenu ? '' : 'ml-3'}>{label}</span>
-    </a>
-  );
-};
-
-const Sidebar: React.FC<SidebarProps> = ({ activePage, setActivePage, currentUser, academicStructure, permissions }) => {
-  const isHrSubmenuActive = ['payroll', 'leave', 'recruitment'].includes(activePage);
-  const [isHrOpen, setIsHrOpen] = useState(isHrSubmenuActive);
-
-  const positionMap = useMemo(() => new Map(academicStructure.positions.map(p => [p.id, p.name])), [academicStructure.positions]);
-  const userPositionName = positionMap.get(currentUser.positionId) || 'User';
+const Sidebar = ({ activePage, setActivePage, permissions, mobileOpen }: SidebarProps) => {
+  const operationsActive = operationsDestinations.some(item => item.id === activePage);
+  const [operationsOpen, setOperationsOpen] = useState(operationsActive);
 
   useEffect(() => {
-    if (isHrSubmenuActive) {
-      setIsHrOpen(true);
-    }
-  }, [activePage, isHrSubmenuActive]);
+    if (operationsActive) setOperationsOpen(true);
+  }, [operationsActive]);
 
-  const navItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: <ChartPieIcon />, permission: 'view:dashboard' },
-    { id: 'academic-team', label: 'Academic Team', icon: <UsersIcon />, permission: 'view:academic-team' },
-    { id: 'allocations', label: 'Allocations', icon: <ClipboardDocumentListIcon />, permission: 'view:allocations' },
-    { id: 'timetable', label: 'Timetable', icon: <TableCellsIcon />, permission: 'view:timetable' },
-    { id: 'tasks', label: 'Tasks', icon: <ClipboardDocumentCheckIcon />, permission: 'view:tasks' },
-    { id: 'workflow', label: 'Workflow', icon: <AdjustmentsHorizontalIcon />, permission: 'view:workflow' },
-  ];
-  
-  const hrNavItems = [
-    { id: 'recruitment', label: 'Recruitment', icon: <UserPlusIcon />, permission: 'view:recruitment' },
-    { id: 'payroll', label: 'Payroll', icon: <CurrencyDollarIcon />, permission: 'view:payroll' },
-    { id: 'leave', label: 'Leave', icon: <CalendarDaysIcon />, permission: 'view:leave' },
-  ];
+  const renderDestination = ({ id, label, icon: Icon }: Destination) => (
+    <button
+      key={id}
+      type="button"
+      aria-current={activePage === id ? 'page' : undefined}
+      onClick={() => setActivePage(id)}
+      className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${activePage === id ? 'bg-white text-brand-navy' : 'text-slate-200 hover:bg-white/10 hover:text-white'}`}
+    >
+      <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+      {label}
+    </button>
+  );
 
-  const otherNavItems = [
-    { id: 'observations', label: 'Monitoring', icon: <EyeIcon />, permission: 'view:monitoring' },
-    { id: 'procurement', label: 'Procurement', icon: <ShoppingCartIcon />, permission: 'view:procurement' },
-    { id: 'assets', label: 'Assets', icon: <ArchiveBoxIcon />, permission: 'view:assets' },
-    { id: 'parents', label: 'Parents', icon: <ChatBubbleLeftRightIcon />, permission: 'view:parents' },
-  ];
-
-  const canViewHr = hrNavItems.some(item => hasPermission(permissions, item.permission as Permission));
+  const operations = operationsDestinations.filter(item => hasPermission(permissions, item.permission));
 
   return (
-    <div className="w-64 bg-brand-navy border-r border-slate-700 flex flex-col flex-shrink-0">
-      <div className="flex items-center justify-center h-20 border-b border-slate-700">
-        <h1 className="text-2xl font-bold text-white tracking-wider">SMT</h1>
+    <aside id="workspace-navigation" className={`${mobileOpen ? 'block' : 'hidden'} shrink-0 overflow-y-auto bg-brand-navy text-white max-lg:max-h-[45dvh] lg:block lg:w-60`}>
+      <div className="hidden border-b border-white/15 px-6 py-6 lg:block">
+        <span className="text-xl font-semibold tracking-tight">SMT</span>
+        <p className="mt-1 text-sm text-slate-300">QOA Academic Operations</p>
       </div>
-      <nav className="flex-1 px-4 py-6 space-y-2">
-        {navItems.map(item => (
-          hasPermission(permissions, item.permission as Permission) &&
-          <NavLink
-            key={item.id}
-            icon={item.icon}
-            label={item.label}
-            isActive={activePage === item.id}
-            onClick={() => setActivePage(item.id as Page)}
-          />
-        ))}
-
-        {/* HR Collapsible Menu */}
-        {canViewHr && (
-          <div>
+      <nav aria-label="Workspace" className="space-y-1 p-4">
+        {academicDestinations.filter(item => hasPermission(permissions, item.permission)).map(renderDestination)}
+        {operations.length > 0 && (
+          <div className="mt-3 border-t border-white/15 pt-3">
             <button
-              onClick={() => setIsHrOpen(!isHrOpen)}
-              className={`flex items-center justify-between w-full px-4 py-2.5 text-sm font-medium rounded-lg transition-colors duration-200 text-gray-300 hover:bg-slate-700 hover:text-white ${isHrSubmenuActive ? 'bg-slate-700 text-white' : ''}`}
+              type="button"
+              onClick={() => setOperationsOpen(open => !open)}
+              aria-expanded={operationsOpen}
+              aria-controls="operations-navigation"
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-200 hover:bg-white/10 hover:text-white"
             >
-              <div className="flex items-center">
-                <BriefcaseIcon />
-                <span className="ml-3">HR</span>
-              </div>
-              <svg className={`w-4 h-4 transition-transform ${isHrOpen ? 'transform rotate-90' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"></path></svg>
+              <BriefcaseIcon className="h-5 w-5" aria-hidden="true" />
+              <span className="flex-1">Operations</span>
+              <ChevronDownIcon className={`h-4 w-4 ${operationsOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
             </button>
-            {isHrOpen && (
-              <div className="mt-1 space-y-1">
-                {hrNavItems.map(item => (
-                  hasPermission(permissions, item.permission as Permission) &&
-                  <NavLink
-                    key={item.id}
-                    icon={item.icon}
-                    label={item.label}
-                    isActive={activePage === item.id}
-                    onClick={() => setActivePage(item.id as Page)}
-                    isSubmenu={true}
-                  />
-                ))}
-              </div>
-            )}
+            <div id="operations-navigation" hidden={!operationsOpen} className="ml-4 space-y-1 border-l border-white/15 pl-2">
+              {operations.map(renderDestination)}
+            </div>
           </div>
         )}
-        
-        {otherNavItems.map(item => (
-           hasPermission(permissions, item.permission as Permission) &&
-           <NavLink
-            key={item.id}
-            icon={item.icon}
-            label={item.label}
-            isActive={activePage === item.id}
-            onClick={() => setActivePage(item.id as Page)}
-          />
-        ))}
-
-        {hasPermission(permissions, 'view:settings') && (
-          <div className="pt-4 border-t border-slate-700">
-              <NavLink
-                icon={<Cog6ToothIcon />}
-                label="Settings"
-                isActive={activePage === 'settings'}
-                onClick={() => setActivePage('settings' as Page)}
-                disabled={false}
-              />
-          </div>
-        )}
+        {hasPermission(permissions, settings.permission) && renderDestination(settings)}
       </nav>
-      
-      <div className="px-4 py-5 border-t border-slate-700">
-          <div className="flex items-center">
-              <img className="h-10 w-10 rounded-full" src={currentUser.avatarUrl} alt="User avatar" />
-              <div className="ml-3">
-                  <p className="text-sm font-semibold text-white">Welcome, {currentUser.fullName}!</p>
-                  <p className="text-xs text-gray-400">{userPositionName}</p>
-              </div>
-          </div>
-      </div>
-    </div>
+    </aside>
   );
 };
 

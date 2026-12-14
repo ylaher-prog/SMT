@@ -1,4 +1,4 @@
-import type { Subject, ClassGroup } from './types';
+import type { Subject, ClassGroup, Teacher, TeacherWorkload } from './types';
 import { SubjectCategory } from './types';
 
 export const getSubjectPeriods = (subject: Subject, curriculumId: string, grade: string, mode: string): number => {
@@ -24,4 +24,11 @@ export const getEffectiveLearnerCount = (subject: Subject, group: ClassGroup, su
         }
     }
     return group.learnerCount;
+};
+
+export const isTeacherOverloaded = (teacher: Teacher, workload?: TeacherWorkload): boolean => {
+    if (!workload) return false;
+    const maxPeriods = Object.values(teacher.maxPeriodsByMode || {}).reduce((sum, periods) => sum + periods, 0);
+    return (maxPeriods > 0 && workload.totalPeriods > maxPeriods) ||
+        (teacher.maxLearners > 0 && workload.totalLearners > teacher.maxLearners);
 };

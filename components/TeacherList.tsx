@@ -7,6 +7,7 @@ import ConfirmationModal from './ConfirmationModal';
 import { TableFilterInput, TableFilterSelect } from './FormControls';
 import { hasPermission } from '../permissions';
 import CredentialsModal from './CredentialsModal';
+import { isTeacherOverloaded } from '../utils';
 
 const getStatusColor = (status: EmploymentStatus) => {
   switch (status) {
@@ -47,7 +48,7 @@ type SortDirection = 'ascending' | 'descending';
 
 const TeacherList: React.FC<TeacherListProps> = (props) => {
     const { teachers, setTeachers, academicStructure, workloads, permissions, initialFilters, onClearInitialFilters, onSelectTeacher, currentTenantId } = props;
-    const [filters, setFilters] = useState({ name: '', status: 'all', position: '', workload: '' });
+    const [filters, setFilters] = useState({ name: '', status: 'all', position: '', workload: '', teacherIds: null as string[] | null });
     const [sortConfig, setSortConfig] = useState<{ key: SortableKey, direction: SortDirection } | null>(null);
 
     const [teacherToEdit, setTeacherToEdit] = useState<Teacher | null>(null);
@@ -79,14 +80,10 @@ const TeacherList: React.FC<TeacherListProps> = (props) => {
         });
 
         if (filters.workload === 'overloaded') {
-            filtered = filtered.filter(t => {
-                const workload = workloads.get(t.id);
-                if (!workload) return false;
-                const totalMaxPeriods = Object.values(t.maxPeriodsByMode || {}).reduce((sum, p) => sum + p, 0);
-                const periodUtil = totalMaxPeriods > 0 ? workload.totalPeriods / totalMaxPeriods : 0;
-                const learnerUtil = t.maxLearners > 0 ? workload.totalLearners / t.maxLearners : 0;
-                return periodUtil > 1 || learnerUtil > 1;
-            });
+            const teacherIds = filters.teacherIds ? new Set(filters.teacherIds) : null;
+            filtered = filtered.filter(teacher =>
+                (!teacherIds || teacherIds.has(teacher.id)) && isTeacherOverloaded(teacher, workloads.get(teacher.id))
+            );
         }
 
         if (sortConfig !== null) {
@@ -111,7 +108,7 @@ const TeacherList: React.FC<TeacherListProps> = (props) => {
 
     const handleFilterChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
         const { name, value } = e.target;
-        setFilters(prev => ({ ...prev, [name]: value, workload: '' })); // Clear special filter on manual change
+        setFilters(prev => ({ ...prev, [name]: value, workload: '', teacherIds: null })); // Clear special filter on manual change
     };
 
     const requestSort = (key: SortableKey) => {
@@ -154,7 +151,7 @@ const TeacherList: React.FC<TeacherListProps> = (props) => {
                 {filters.workload && (
                     <div className="bg-sky-100 dark:bg-sky-900/40 p-3 rounded-lg mb-4 flex items-center justify-between">
                         <span className="text-sm font-semibold text-sky-800 dark:text-sky-200">Filtering by: Overloaded Staff</span>
-                        <button onClick={() => setFilters(prev => ({ ...prev, workload: '' }))} className="flex items-center gap-1 text-sm text-sky-700 dark:text-sky-300 hover:underline"><XMarkIcon className="w-4 h-4" />Clear</button>
+                        <button onClick={() => setFilters(prev => ({ ...prev, workload: '', teacherIds: null }))} className="flex items-center gap-1 text-sm text-sky-700 dark:text-sky-300 hover:underline"><XMarkIcon className="w-4 h-4" />Clear</button>
                     </div>
                 )}
                 <div className="overflow-x-auto">

@@ -7,15 +7,14 @@
 import React, { lazy, Suspense, useState, useMemo, useEffect, useCallback } from 'react';
 import Layout from './components/Layout';
 import Dashboard from './components/Dashboard';
-import { supabase } from './lib/supabase';
 
 // FIX: Add Vendor and Budget to type imports
 // FIX: Add Program to type imports to resolve downstream prop error
 import type { Teacher, AcademicStructure, TeacherWorkload, PhaseStructure, TeacherAllocation, ClassGroup, LeaveRequest, Observation, MonitoringTemplate, TimetableHistoryEntry, TimeGrid, Permission, Page, Subject, AllocationSettings, GeneralSettings, TimeConstraint, ParentQuery, TaskBoard, Workflow, AuditLog, Notification, ProcurementRequest, TeacherDocument, ProfileChangeRequest, ParentQuerySlaSetting, LeavePolicy, Vendor, Budget, RateCard, PayrollRun, WorkflowTemplate, Vacancy, Candidate, Application, Interview, Tenant, CpdCourse, TeacherCpdRecord, Asset, AssetAssignment, Program } from './types';
 
 // FIX: Add MOCK_PROGRAMS to imports
-import { MOCK_TEACHERS, MOCK_ACADEMIC_STRUCTURE, MOCK_PHASE_STRUCTURES, DEFAULT_TIME_GRIDS, DEFAULT_ALLOCATION_SETTINGS, DEFAULT_GENERAL_SETTINGS, DEFAULT_MONITORING_TEMPLATES, MOCK_TASK_BOARDS, MOCK_WORKFLOWS, MOCK_DOCUMENTS, MOCK_CHANGE_REQUESTS, MOCK_PARENT_QUERIES, MOCK_PARENT_QUERY_SLA_SETTINGS, MOCK_LEAVE_POLICIES, MOCK_VENDORS, MOCK_BUDGETS, MOCK_PROCUREMENT_REQUESTS, MOCK_RATE_CARDS, MOCK_WORKFLOW_TEMPLATES, MOCK_VACANCIES, MOCK_CANDIDATES, MOCK_APPLICATIONS, MOCK_INTERVIEWS, MOCK_TENANTS, MOCK_CPD_COURSES, MOCK_TEACHER_CPD_RECORDS, MOCK_ASSETS, MOCK_ASSET_ASSIGNMENTS, MOCK_PROGRAMS } from './constants';
-import { getUserPermissions } from './permissions';
+import { MOCK_TEACHERS, MOCK_CLASS_GROUPS, MOCK_ALLOCATIONS, MOCK_ACADEMIC_STRUCTURE, MOCK_PHASE_STRUCTURES, DEFAULT_TIME_GRIDS, DEFAULT_ALLOCATION_SETTINGS, DEFAULT_GENERAL_SETTINGS, DEFAULT_MONITORING_TEMPLATES, MOCK_TASK_BOARDS, MOCK_WORKFLOWS, MOCK_DOCUMENTS, MOCK_CHANGE_REQUESTS, MOCK_PARENT_QUERIES, MOCK_PARENT_QUERY_SLA_SETTINGS, MOCK_LEAVE_POLICIES, MOCK_VENDORS, MOCK_BUDGETS, MOCK_PROCUREMENT_REQUESTS, MOCK_RATE_CARDS, MOCK_WORKFLOW_TEMPLATES, MOCK_VACANCIES, MOCK_CANDIDATES, MOCK_APPLICATIONS, MOCK_INTERVIEWS, MOCK_TENANTS, MOCK_CPD_COURSES, MOCK_TEACHER_CPD_RECORDS, MOCK_ASSETS, MOCK_ASSET_ASSIGNMENTS, MOCK_PROGRAMS } from './constants';
+import { getUserPermissions, hasPermission } from './permissions';
 import { getSubjectPeriods, getEffectiveLearnerCount } from './utils';
 import { generateNotification } from './utils/notifications';
 import { formatLogDetails } from './utils/logging';
@@ -69,8 +68,8 @@ const App: React.FC = () => {
     const [allTeachers, setAllTeachers] = useState<Teacher[]>(MOCK_TEACHERS);
     const [allAcademicStructure, setAllAcademicStructure] = useState<AcademicStructure>(MOCK_ACADEMIC_STRUCTURE);
     const [allPhaseStructures, setAllPhaseStructures] = useState<PhaseStructure[]>(MOCK_PHASE_STRUCTURES);
-    const [allClassGroups, setAllClassGroups] = useState<ClassGroup[]>([]);
-    const [allAllocations, setAllAllocations] = useState<TeacherAllocation[]>([]);
+    const [allClassGroups, setAllClassGroups] = useState<ClassGroup[]>(MOCK_CLASS_GROUPS);
+    const [allAllocations, setAllAllocations] = useState<TeacherAllocation[]>(MOCK_ALLOCATIONS);
     const [allLeaveRequests, setAllLeaveRequests] = useState<LeaveRequest[]>([]);
     const [allObservations, setAllObservations] = useState<Observation[]>([]);
     const [allProcurementRequests, setAllProcurementRequests] = useState<ProcurementRequest[]>(MOCK_PROCUREMENT_REQUESTS);
@@ -296,9 +295,9 @@ const App: React.FC = () => {
         );
     };
 
-    const handleOnKpiClick = (page: Page, filters: Record<string, any>) => {
-        setTeacherListFilters(filters);
-        setActivePage(page);
+    const showOverloadedTeachers = (teacherIds: string[]) => {
+        setTeacherListFilters({ workload: 'overloaded', teacherIds });
+        setActivePage('academic-team');
     };
 
     if (!currentUser || !currentTenantId) {
@@ -309,7 +308,7 @@ const App: React.FC = () => {
     const renderPage = () => {
         switch (activePage) {
             case 'dashboard':
-                return <Dashboard teachers={teachers} workloads={workloads} phaseStructures={phaseStructures} permissions={permissions} sendNotification={sendNotification} allocations={allocations} classGroups={classGroups} onKpiClick={handleOnKpiClick} selectedPhaseId={selectedPhaseId} selectedCurriculum={selectedCurriculum} selectedMode={selectedMode} academicStructure={academicStructure} cpdCourses={cpdCourses} teacherCpdRecords={teacherCpdRecords}/>;
+                return <Dashboard teachers={teachers} workloads={workloads} phaseStructures={phaseStructures} allocations={allocations} classGroups={classGroups} onShowOverloaded={hasPermission(permissions, 'view:academic-team') ? showOverloadedTeachers : undefined} selectedPhaseId={selectedPhaseId} selectedCurriculum={selectedCurriculum} selectedMode={selectedMode} cpdCourses={cpdCourses} teacherCpdRecords={teacherCpdRecords}/>;
             case 'academic-team':
                 // FIX: Pass currentTenantId to AcademicTeam component
                 // FIX: Pass the 'setAssets' prop down to the AcademicTeam component to resolve a downstream missing prop error.
@@ -390,7 +389,6 @@ const App: React.FC = () => {
             activePage={activePage}
             setActivePage={setActivePage}
             currentUser={currentUser}
-            onLogout={() => setCurrentUser(null)}
             setTeachers={setAllTeachers}
             isDarkMode={isDarkMode}
             setIsDarkMode={setIsDarkMode}
@@ -409,7 +407,12 @@ const App: React.FC = () => {
             setSelectedMode={setSelectedMode}
             tenants={tenants}
             currentTenantId={currentTenantId}
-            setCurrentTenantId={setCurrentTenantId}
+            setCurrentTenantId={tenantId => {
+                setCurrentTenantId(tenantId);
+                setSelectedPhaseId('all');
+                setSelectedCurriculum('all');
+                setSelectedMode('all');
+            }}
         >
             <Suspense fallback={<LoadingFallback />}>
                 {renderPage()}

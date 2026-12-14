@@ -1,5 +1,5 @@
-import type { Tenant, Teacher, AcademicStructure, PhaseStructure, MonitoringTemplate, AllocationSettings, GeneralSettings, TimeGrid, TaskBoard, Workflow, Subject, Curriculum, TeacherDocument, ProfileChangeRequest, ParentQuery, ParentQuerySlaSetting, LeavePolicy, Vendor, Budget, ProcurementRequest, RateCard, WorkflowTemplate, Vacancy, Candidate, Application, Interview, CpdCourse, TeacherCpdRecord, Asset, AssetAssignment, Program } from './types';
-import { EmploymentStatus, LeaveType, RequestStatus, FormFieldType, AllocationStrategy, SubjectCategory, ParentQueryCategory, MonitoringStatus, TaskPriority, TaskRecurrence, ApplicationStatus, CpdCourseType, AssetType, AssetStatus } from './types';
+import type { Tenant, Teacher, ClassGroup, TeacherAllocation, AcademicStructure, PhaseStructure, MonitoringTemplate, AllocationSettings, GeneralSettings, TimeGrid, TaskBoard, Workflow, Subject, Curriculum, TeacherDocument, ProfileChangeRequest, ParentQuery, ParentQuerySlaSetting, LeavePolicy, Vendor, Budget, ProcurementRequest, RateCard, WorkflowTemplate, Vacancy, Candidate, Application, Interview, CpdCourse, TeacherCpdRecord, Asset, AssetAssignment, Program } from './types';
+import { AllocationRole, EmploymentStatus, LeaveType, RequestStatus, FormFieldType, AllocationStrategy, SubjectCategory, ParentQueryCategory, MonitoringStatus, TaskPriority, TaskRecurrence, ApplicationStatus, CpdCourseType, AssetType, AssetStatus } from './types';
 import { ALL_PERMISSIONS } from './permissions';
 
 // In a real app, this hash would be generated securely on the server.
@@ -150,6 +150,28 @@ const MOCK_SUBJECTS: Subject[] = [
     { id: 'subj-geo', name: 'Geography', grades: ['7','8'], modes: ['Flipped Morning'], curriculumIds: ['curr-brit', 'curr-caps'], periodsByMode: [{mode: 'Flipped Morning', periods: 2}], category: SubjectCategory.Elective, electiveGroup: 'Humanities', tenantId: 'tenant-1' },
 ];
 
+
+export const MOCK_CLASS_GROUPS: ClassGroup[] = [
+    {
+        id: 'group-demo-8a', name: 'Grade 8A', curriculumId: 'curr-brit', grade: '8', mode: 'Live',
+        learnerCount: 29, subjectIds: ['subj-math', 'subj-eng', 'subj-phys'], academicYear: '2026',
+        tenantId: 'tenant-1',
+    },
+    {
+        id: 'group-demo-9a', name: 'Grade 9A', curriculumId: 'curr-brit', grade: '9', mode: 'Live',
+        learnerCount: 32, subjectIds: ['subj-math', 'subj-eng', 'subj-phys'], academicYear: '2026',
+        tenantId: 'tenant-1',
+    },
+];
+
+export const MOCK_ALLOCATIONS: TeacherAllocation[] = [
+    { id: 'alloc-demo-1', teacherId: 'teacher-01', classGroupId: 'group-demo-8a', subjectId: 'subj-math', role: AllocationRole.Lead, tenantId: 'tenant-1' },
+    { id: 'alloc-demo-2', teacherId: 'teacher-01', classGroupId: 'group-demo-8a', subjectId: 'subj-eng', role: AllocationRole.Lead, tenantId: 'tenant-1' },
+    { id: 'alloc-demo-3', teacherId: 'teacher-01', classGroupId: 'group-demo-8a', subjectId: 'subj-phys', role: AllocationRole.Lead, tenantId: 'tenant-1' },
+    { id: 'alloc-demo-4', teacherId: 'teacher-01', classGroupId: 'group-demo-9a', subjectId: 'subj-math', role: AllocationRole.Lead, tenantId: 'tenant-1' },
+    { id: 'alloc-demo-5', teacherId: 'teacher-01', classGroupId: 'group-demo-9a', subjectId: 'subj-eng', role: AllocationRole.Lead, tenantId: 'tenant-1' },
+    { id: 'alloc-demo-6', teacherId: 'phase-head-01', classGroupId: 'group-demo-9a', subjectId: 'subj-phys', role: AllocationRole.Lead, tenantId: 'tenant-1' },
+];
 
 export const MOCK_ACADEMIC_STRUCTURE: AcademicStructure = {
   curricula: MOCK_CURRICULA,

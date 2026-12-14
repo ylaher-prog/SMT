@@ -4,8 +4,6 @@
 import React, { useState, useMemo, useRef } from 'react';
 import Modal from './Modal';
 import type { Teacher, AcademicStructure, TeacherWorkload, TeacherAllocation, ClassGroup, Subject, GeneralSettings, PhaseStructure, TimetableHistoryEntry, TimeGrid, GeneratedSlot, Curriculum } from '../types';
-import { GoogleGenAI } from '@google/genai';
-import { SparklesIcon } from './Icons';
 import { FormTextarea } from './FormControls';
 
 interface WorkloadReportModalProps {
@@ -46,7 +44,6 @@ const WorkloadReportModal: React.FC<WorkloadReportModalProps> = (props) => {
     });
     const [comments, setComments] = useState(teacher.workloadComments || '');
     const reportContentRef = useRef<HTMLDivElement>(null);
-    const [isGenerating, setIsGenerating] = useState(false);
 
     const manager = useMemo(() => teacher.managerId ? teachers.find(t => t.id === teacher.managerId) : null, [teacher, teachers]);
     const position = useMemo(() => academicStructure.positions.find(p => p.id === teacher.positionId), [teacher, academicStructure]);
@@ -170,56 +167,6 @@ const WorkloadReportModal: React.FC<WorkloadReportModalProps> = (props) => {
         setTeachers(prev => prev.map(t => t.id === teacher.id ? { ...t, workloadComments: comments } : t));
         alert("Comments saved successfully!");
     }
-
-    const handleGenerateComment = async () => {
-        if (!process.env.API_KEY) {
-            alert("API_KEY environment variable not set. Cannot generate comment.");
-            return;
-        }
-        setIsGenerating(true);
-        try {
-            const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-
-            const periodsByModeSummary = academicStructure.modes
-                .filter(mode => mode !== 'Self-Paced' && (teacher.maxPeriodsByMode[mode] || 0) > 0)
-                .map(mode => {
-                    const current = workload?.periodsByMode[mode] || 0;
-                    const max = teacher.maxPeriodsByMode[mode] || 'N/A';
-                    return `- ${mode}: ${current} / ${max} periods`;
-                }).join('\n');
-            
-            const totalMaxPeriods = Object.values(teacher.maxPeriodsByMode || {}).reduce((a, b) => a + b, 0);
-
-            const prompt = `
-Act as an HR analyst for an online school. Based on the following data for a teacher, write a brief, objective, and professional workload summary. The summary should be a single paragraph of 2-3 sentences.
-
-Teacher: ${teacher.fullName}
-Position: ${position?.name || 'N/A'}
-
-Workload Data:
-- Total Periods: ${workload?.totalPeriods || 0} / ${totalMaxPeriods}
-- Total Learners: ${workload?.totalLearners || 0} / ${teacher.maxLearners}
-- Total Unique Classes: ${workload?.totalClasses || 0}
-- Periods by Mode:
-${periodsByModeSummary}
-- Allocated Subjects: ${[...new Set(assignedClasses.map(ac => ac.subject.name))].join(', ')}
-
-Focus on whether the workload is balanced, high, or low by comparing current numbers to the maximums. Mention any areas that are close to capacity or over capacity. Be neutral, factual, and concise. Start the summary directly without any preamble.`;
-
-            const response = await ai.models.generateContent({
-                model: 'gemini-2.5-flash',
-                contents: prompt,
-            });
-
-            setComments(response.text);
-
-        } catch (error) {
-            console.error("Error generating workload comment:", error);
-            alert("Could not generate comment. Please check the console for more details.");
-        } finally {
-            setIsGenerating(false);
-        }
-    };
 
     const Report = (
         <div ref={reportContentRef} className="p-8 bg-white text-gray-800 space-y-6 w-full max-w-[210mm] min-h-[297mm] mx-auto shadow-lg">
@@ -418,19 +365,11 @@ Focus on whether the workload is balanced, high, or low by comparing current num
                             value={comments}
                             onChange={(e) => setComments(e.target.value)}
                             rows={8}
-                            placeholder="Add any additional comments here or generate one with AI."
+                            placeholder="Add workload notes to the report."
                         />
                         <div className="mt-2 flex items-center gap-2">
                             <button onClick={handleSaveComments} className="flex-1 text-sm font-semibold bg-brand-navy text-white py-1.5 rounded-md hover:bg-slate-700">
                                 Save Comments
-                            </button>
-                            <button
-                                onClick={handleGenerateComment}
-                                disabled={isGenerating}
-                                className="flex-1 flex items-center justify-center gap-2 text-sm font-semibold bg-brand-accent text-white py-1.5 rounded-md hover:bg-amber-700 disabled:opacity-50 disabled:cursor-wait"
-                            >
-                                <SparklesIcon className="w-4 h-4" />
-                                {isGenerating ? 'Generating...' : 'Generate'}
                             </button>
                         </div>
                     </div>

@@ -1,5 +1,6 @@
-import React from 'react';
-import Sidebar from './Sidebar';
+import React, { useState } from 'react';
+import Sidebar, { pageTitles } from './Sidebar';
+import { Bars3Icon, XMarkIcon } from './Icons';
 import Header from './Header';
 // FIX: Import Notification type
 import type { Page, Teacher, AcademicStructure, Notification, PhaseStructure, Tenant } from '../types';
@@ -10,7 +11,6 @@ interface LayoutProps {
   activePage: Page;
   setActivePage: (page: Page) => void;
   currentUser: Teacher;
-  onLogout: () => void;
   setTeachers: React.Dispatch<React.SetStateAction<Teacher[]>>;
   isDarkMode: boolean;
   setIsDarkMode: React.Dispatch<React.SetStateAction<boolean>>;
@@ -33,21 +33,38 @@ interface LayoutProps {
 }
 
 const Layout: React.FC<LayoutProps> = (props) => {
-  const { children, activePage, setActivePage, currentUser, onLogout, setTeachers, isDarkMode, setIsDarkMode, academicStructure, phaseStructures, currentAcademicYear, setCurrentAcademicYear, permissions, notifications, onUpdateNotifications, selectedPhaseId, setSelectedPhaseId, selectedCurriculum, setSelectedCurriculum, selectedMode, setSelectedMode, tenants, currentTenantId, setCurrentTenantId } = props;
+  const { children, activePage, setActivePage, currentUser, setTeachers, isDarkMode, setIsDarkMode, academicStructure, phaseStructures, currentAcademicYear, setCurrentAcademicYear, permissions, notifications, onUpdateNotifications, selectedPhaseId, setSelectedPhaseId, selectedCurriculum, setSelectedCurriculum, selectedMode, setSelectedMode, tenants, currentTenantId, setCurrentTenantId } = props;
+  const [navigationOpen, setNavigationOpen] = useState(false);
+
   return (
-    <div className="flex h-screen bg-brand-bg dark:bg-brand-navy font-sans text-brand-text-dark dark:text-gray-300">
-      <Sidebar 
-        activePage={activePage} 
-        setActivePage={setActivePage} 
-        currentUser={currentUser} 
-        academicStructure={academicStructure}
+    <div className="flex h-dvh flex-col bg-brand-bg font-sans text-brand-text-dark dark:bg-brand-navy dark:text-gray-300 lg:flex-row">
+      <div className="flex items-center justify-between bg-brand-navy px-4 py-2 text-white lg:hidden">
+        <span className="font-semibold">SMT <span className="ml-1 text-sm font-normal text-slate-300">QOA</span></span>
+        <button
+          type="button"
+          aria-label={navigationOpen ? 'Close navigation' : 'Open navigation'}
+          aria-expanded={navigationOpen}
+          aria-controls="workspace-navigation"
+          onClick={() => setNavigationOpen(open => !open)}
+          className="rounded-md p-2 hover:bg-white/10"
+        >
+          {navigationOpen ? <XMarkIcon className="h-5 w-5" /> : <Bars3Icon className="h-5 w-5" />}
+        </button>
+      </div>
+      <Sidebar
+        activePage={activePage}
+        setActivePage={page => {
+          setActivePage(page);
+          setNavigationOpen(false);
+        }}
         permissions={permissions}
+        mobileOpen={navigationOpen}
       />
-      <div className="flex-1 flex flex-col overflow-hidden">
-        <Header 
-          pageTitle={activePage.charAt(0).toUpperCase() + activePage.slice(1)} 
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <Header
+          pageTitle={pageTitles[activePage]}
           currentUser={currentUser}
-          onLogout={onLogout}
+          showAcademicFilters={activePage === 'dashboard'}
           setTeachers={setTeachers}
           isDarkMode={isDarkMode}
           setIsDarkMode={setIsDarkMode}
@@ -68,7 +85,10 @@ const Layout: React.FC<LayoutProps> = (props) => {
           currentTenantId={currentTenantId}
           setCurrentTenantId={setCurrentTenantId}
         />
-        <main className="flex-1 overflow-x-hidden overflow-y-auto p-6 md:p-8">
+        <div className="border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100 sm:px-6">
+          <strong className="mr-2 font-semibold">Sandbox</strong>Sample data. Changes reset when you reload.
+        </div>
+        <main className="flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-6 lg:p-8">
           {children}
         </main>
       </div>

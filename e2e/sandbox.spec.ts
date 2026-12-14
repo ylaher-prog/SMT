@@ -1,0 +1,52 @@
+import { expect, test } from '@playwright/test';
+
+test.beforeEach(async ({ page }) => {
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1:4173\/)/, route => route.abort());
+});
+
+test('uses the dashboard and staff directory without backend access', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+
+  await page.goto('/');
+  await expect(page.getByText('Sample data. Changes reset when you reload.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Teacher Workload Distribution' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toHaveCSS('display', 'block');
+  await expect(page.locator('aside')).toHaveCSS('background-color', 'rgb(11, 32, 66)');
+
+  const activeTeachers = page.getByText('Active Teachers', { exact: true }).locator('..');
+  await expect(activeTeachers).toHaveText(/Active Teachers[1-9]\d*/);
+  await page.getByRole('combobox', { name: 'Mode', exact: true }).selectOption('Live');
+  await expect(activeTeachers).toHaveText('Active Teachers2');
+  await expect(page.getByText('Learners in Class Groups', { exact: true }).locator('..')).toHaveText('Learners in Class Groups61');
+  await page.getByRole('button', { name: /Overloaded Staff/ }).click();
+  await expect(page.getByRole('heading', { name: 'Staff Directory (1)' })).toBeVisible();
+  await page.getByRole('button', { name: 'Dashboard', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Mode', exact: true }).selectOption('Flipped Afternoon');
+  await expect(activeTeachers).toHaveText('Active Teachers0');
+  await expect(page.getByText('No active teachers match these filters.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Academic Team', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /Staff Directory \([1-9]\d*\)/ })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Operations' }).click();
+  await expect(page.getByRole('button', { name: 'Procurement', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Dashboard', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Teacher Workload Distribution' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('keeps the mobile navigation and main content usable', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+
+  const navigation = page.getByRole('navigation', { name: 'Workspace' });
+  await expect(navigation).toBeHidden();
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await expect(navigation).toBeVisible();
+  await navigation.getByRole('button', { name: 'Academic Team', exact: true }).click();
+  await expect(navigation).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Academic Team', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Staff Directory \([1-9]\d*\)/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
