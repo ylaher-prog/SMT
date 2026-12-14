@@ -1,0 +1,7 @@
+{
+  "name": "SMT",
+  "description": "A dashboard for managing teacher workloads, statuses, and performance metrics for an educational institution.",
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
