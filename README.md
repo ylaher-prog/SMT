@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-The sandbox needs no database, account, or API key. It opens with sample data and resets edits when the page reloads. Use sample records while developing. The app's role controls demonstrate the interface.
+The sandbox needs no database, account, or API key. It opens with sample data. In Allocations, choose a phase, assign available teachers with the right specialties, and use Save plan to reopen sample assignments in the same browser. Other edits last for the session. Use sample records while developing. The app's role controls demonstrate the interface.
 
 ```sh
 npx playwright install chromium

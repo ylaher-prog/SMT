@@ -13,9 +13,10 @@ import Dashboard from './components/Dashboard';
 import type { Teacher, AcademicStructure, TeacherWorkload, PhaseStructure, TeacherAllocation, ClassGroup, LeaveRequest, Observation, MonitoringTemplate, TimetableHistoryEntry, TimeGrid, Permission, Page, Subject, AllocationSettings, GeneralSettings, TimeConstraint, ParentQuery, TaskBoard, Workflow, AuditLog, Notification, ProcurementRequest, TeacherDocument, ProfileChangeRequest, ParentQuerySlaSetting, LeavePolicy, Vendor, Budget, RateCard, PayrollRun, WorkflowTemplate, Vacancy, Candidate, Application, Interview, Tenant, CpdCourse, TeacherCpdRecord, Asset, AssetAssignment, Program } from './types';
 
 // FIX: Add MOCK_PROGRAMS to imports
-import { MOCK_TEACHERS, MOCK_CLASS_GROUPS, MOCK_ALLOCATIONS, MOCK_ACADEMIC_STRUCTURE, MOCK_PHASE_STRUCTURES, DEFAULT_TIME_GRIDS, DEFAULT_ALLOCATION_SETTINGS, DEFAULT_GENERAL_SETTINGS, DEFAULT_MONITORING_TEMPLATES, MOCK_TASK_BOARDS, MOCK_WORKFLOWS, MOCK_DOCUMENTS, MOCK_CHANGE_REQUESTS, MOCK_PARENT_QUERIES, MOCK_PARENT_QUERY_SLA_SETTINGS, MOCK_LEAVE_POLICIES, MOCK_VENDORS, MOCK_BUDGETS, MOCK_PROCUREMENT_REQUESTS, MOCK_RATE_CARDS, MOCK_WORKFLOW_TEMPLATES, MOCK_VACANCIES, MOCK_CANDIDATES, MOCK_APPLICATIONS, MOCK_INTERVIEWS, MOCK_TENANTS, MOCK_CPD_COURSES, MOCK_TEACHER_CPD_RECORDS, MOCK_ASSETS, MOCK_ASSET_ASSIGNMENTS, MOCK_PROGRAMS } from './constants';
+import { MOCK_TEACHERS, MOCK_CLASS_GROUPS, MOCK_ACADEMIC_STRUCTURE, MOCK_PHASE_STRUCTURES, DEFAULT_TIME_GRIDS, DEFAULT_ALLOCATION_SETTINGS, DEFAULT_GENERAL_SETTINGS, DEFAULT_MONITORING_TEMPLATES, MOCK_TASK_BOARDS, MOCK_WORKFLOWS, MOCK_DOCUMENTS, MOCK_CHANGE_REQUESTS, MOCK_PARENT_QUERIES, MOCK_PARENT_QUERY_SLA_SETTINGS, MOCK_LEAVE_POLICIES, MOCK_VENDORS, MOCK_BUDGETS, MOCK_PROCUREMENT_REQUESTS, MOCK_RATE_CARDS, MOCK_WORKFLOW_TEMPLATES, MOCK_VACANCIES, MOCK_CANDIDATES, MOCK_APPLICATIONS, MOCK_INTERVIEWS, MOCK_TENANTS, MOCK_CPD_COURSES, MOCK_TEACHER_CPD_RECORDS, MOCK_ASSETS, MOCK_ASSET_ASSIGNMENTS, MOCK_PROGRAMS } from './constants';
 import { getUserPermissions, hasPermission } from './permissions';
 import { getSubjectPeriods, getEffectiveLearnerCount } from './utils';
+import { loadSampleAllocationPlan } from './utils/allocationPlan';
 import { generateNotification } from './utils/notifications';
 import { formatLogDetails } from './utils/logging';
 import TeacherDashboard from './components/TeacherDashboard';
@@ -69,7 +70,7 @@ const App: React.FC = () => {
     const [allAcademicStructure, setAllAcademicStructure] = useState<AcademicStructure>(MOCK_ACADEMIC_STRUCTURE);
     const [allPhaseStructures, setAllPhaseStructures] = useState<PhaseStructure[]>(MOCK_PHASE_STRUCTURES);
     const [allClassGroups, setAllClassGroups] = useState<ClassGroup[]>(MOCK_CLASS_GROUPS);
-    const [allAllocations, setAllAllocations] = useState<TeacherAllocation[]>(MOCK_ALLOCATIONS);
+    const [allAllocations, setAllAllocations] = useState<TeacherAllocation[]>(loadSampleAllocationPlan);
     const [allLeaveRequests, setAllLeaveRequests] = useState<LeaveRequest[]>([]);
     const [allObservations, setAllObservations] = useState<Observation[]>([]);
     const [allProcurementRequests, setAllProcurementRequests] = useState<ProcurementRequest[]>(MOCK_PROCUREMENT_REQUESTS);
@@ -315,7 +316,7 @@ const App: React.FC = () => {
                 return <AcademicTeam teachers={teachers} setTeachers={setAllTeachers} academicStructure={academicStructure} phaseStructures={phaseStructures} workloads={workloads} allocations={allocations} classGroups={classGroups} leaveRequests={leaveRequests} observations={observations} monitoringTemplates={monitoringTemplates} timeGrids={timeGrids} timetableHistory={timetableHistory} permissions={permissions} currentUser={currentUser} logAction={logAction} initialFilters={teacherListFilters} onClearInitialFilters={() => setTeacherListFilters(null)} documents={documents} setDocuments={setAllDocuments} changeRequests={changeRequests} setChangeRequests={setAllChangeRequests} auditLog={auditLog} currentTenantId={currentTenantId} cpdCourses={cpdCourses} teacherCpdRecords={teacherCpdRecords} setTeacherCpdRecords={setAllTeacherCpdRecords} assets={assets} setAssets={setAllAssets} assetAssignments={assetAssignments} setAssetAssignments={setAllAssetAssignments} />;
             case 'allocations':
                 // FIX: Pass currentTenantId to Allocations component
-                return <Allocations teachers={teachers} setTeachers={setAllTeachers} classGroups={classGroups} allocations={allocations} academicStructure={academicStructure} phaseStructures={phaseStructures} setAllocations={setAllAllocations} teacherWorkloads={workloads} allocationSettings={allocationSettings} generalSettings={generalSettings} timeGrids={timeGrids} timetableHistory={timetableHistory} permissions={permissions} logAction={logAction} currentTenantId={currentTenantId}/>;
+                return <Allocations teachers={teachers} setTeachers={setAllTeachers} classGroups={classGroups} allocations={allocations} academicStructure={academicStructure} phaseStructures={phaseStructures} setAllocations={setAllAllocations} teacherWorkloads={workloads} allocationSettings={allocationSettings} generalSettings={generalSettings} timeGrids={timeGrids} timetableHistory={timetableHistory} permissions={permissions} currentTenantId={currentTenantId}/>;
             case 'timetable':
                 // FIX: Pass currentTenantId to Timetable component
                 return <Timetable timeGrids={timeGrids} setTimeGrids={setAllTimeGrids} timeConstraints={timeConstraints} setTimeConstraints={setAllTimeConstraints} timetableHistory={timetableHistory} setTimetableHistory={setAllTimetableHistory} teachers={teachers} classGroups={classGroups} setClassGroups={setAllClassGroups} allocations={allocations} academicStructure={academicStructure} currentAcademicYear={currentAcademicYear} permissions={permissions} logAction={logAction} currentTenantId={currentTenantId} />;

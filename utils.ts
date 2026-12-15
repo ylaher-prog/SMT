@@ -1,5 +1,5 @@
 import type { Subject, ClassGroup, Teacher, TeacherWorkload } from './types';
-import { SubjectCategory } from './types';
+import { EmploymentStatus, SubjectCategory } from './types';
 
 export const getSubjectPeriods = (subject: Subject, curriculumId: string, grade: string, mode: string): number => {
     // FIX: Use curriculumId to find period overrides
@@ -32,3 +32,9 @@ export const isTeacherOverloaded = (teacher: Teacher, workload?: TeacherWorkload
     return (maxPeriods > 0 && workload.totalPeriods > maxPeriods) ||
         (teacher.maxLearners > 0 && workload.totalLearners > teacher.maxLearners);
 };
+
+export function canTeachSubject(teacher: Teacher, subject: Subject): boolean {
+    return teacher.employmentStatus !== EmploymentStatus.OnLeave &&
+        teacher.employmentStatus !== EmploymentStatus.Exited &&
+        (teacher.specialties.includes(subject.id) || teacher.specialties.includes(subject.name));
+}

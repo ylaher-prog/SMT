@@ -86,7 +86,7 @@ const Layout: React.FC<LayoutProps> = (props) => {
           setCurrentTenantId={setCurrentTenantId}
         />
         <div className="border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100 sm:px-6">
-          <strong className="mr-2 font-semibold">Sandbox</strong>Sample data. Changes reset when you reload.
+          <strong className="mr-2 font-semibold">Sandbox</strong>Sample data. Saved allocation plans stay in this browser.
         </div>
         <main className="flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-6 lg:p-8">
           {children}

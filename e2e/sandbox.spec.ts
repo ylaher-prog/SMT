@@ -9,7 +9,7 @@ test('uses the dashboard and staff directory without backend access', async ({ p
   page.on('pageerror', error => errors.push(error.message));
 
   await page.goto('/');
-  await expect(page.getByText('Sample data. Changes reset when you reload.')).toBeVisible();
+  await expect(page.getByText('Sample data. Saved allocation plans stay in this browser.')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Teacher Workload Distribution' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toHaveCSS('display', 'block');
   await expect(page.locator('aside')).toHaveCSS('background-color', 'rgb(11, 32, 66)');
@@ -49,4 +49,39 @@ test('keeps the mobile navigation and main content usable', async ({ page }) => 
   await expect(page.getByRole('heading', { name: 'Academic Team', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: /Staff Directory \([1-9]\d*\)/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test('reassigns an overloaded Senior Phase teacher and reopens the saved plan', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Allocations', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Phase', exact: true })).toHaveValue('phase-1');
+  const gradeEight = page.locator('section').filter({
+    has: page.getByRole('heading', { name: 'Grade 8A', exact: true }),
+  });
+  const mathematics = gradeEight.getByRole('combobox', { name: /Mathematics/ });
+  await expect(mathematics).toHaveValue('teacher-01');
+  await expect(gradeEight.getByText('Live periods 21 of 18 · 3 over capacity').first()).toBeVisible();
+
+  await mathematics.selectOption('subject-leader-01');
+  await expect(mathematics).toHaveValue('subject-leader-01');
+  await expect(gradeEight.getByText('Live periods 17 of 18').first()).toBeVisible();
+  await expect(gradeEight.getByText(/over capacity/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save plan', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText(/Plan saved in this browser/);
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Allocations', exact: true }).click();
+  await expect(mathematics).toHaveValue('subject-leader-01');
+  await expect(gradeEight.getByText('Live periods 17 of 18').first()).toBeVisible();
+});
+
+test('fills an open subject using a teacher with capacity', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Allocations', exact: true }).click();
+  const gradeEightPhysics = page.getByRole('combobox', { name: /Grade 8A · Physics/ });
+  await gradeEightPhysics.selectOption('unassigned');
+  await expect(page.getByText('2 classes · 5 of 6 subjects assigned · 1 open')).toBeVisible();
+  await page.getByRole('button', { name: 'Fill open slots', exact: true }).click();
+  await expect(gradeEightPhysics).toHaveValue('phase-head-01');
+  await expect(page.getByText('2 classes · 6 of 6 subjects assigned · 0 open')).toBeVisible();
 });

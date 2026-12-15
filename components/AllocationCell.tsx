@@ -1,96 +1,73 @@
-
-
-
-
-
-
-import React, { useMemo } from 'react';
 import type { Teacher, ClassGroup, Subject, TeacherAllocation, TeacherWorkload, Permission } from '../types';
-import { SubjectCategory } from '../types';
-import { getSubjectPeriods, getEffectiveLearnerCount } from '../utils';
+import { canTeachSubject, getEffectiveLearnerCount, getSubjectPeriods } from '../utils';
 import { hasPermission } from '../permissions';
 
 interface AllocationCellProps {
     classGroup: ClassGroup;
     subject: Subject;
     teachers: Teacher[];
-    allocations: TeacherAllocation[];
+    currentAllocation?: TeacherAllocation;
     teacherWorkloads: Map<string, TeacherWorkload>;
     onUpdate: (classGroupId: string, subjectId: string, teacherId: string) => void;
-    teacherColorMap: Map<string, { dot: string; bg: string }>;
     subjectMap: Map<string, Subject>;
     permissions: Permission[];
 }
 
-const AllocationCell: React.FC<AllocationCellProps> = ({ classGroup, subject, teachers, allocations, teacherWorkloads, onUpdate, teacherColorMap, subjectMap, permissions }) => {
-    
-    const currentAllocation = useMemo(() => {
-        return allocations.find(a => a.classGroupId === classGroup.id && a.subjectId === subject.id);
-    }, [allocations, classGroup.id, subject.id]);
-
-    const assignedTeacher = useMemo(() => {
-        if (!currentAllocation) return null;
-        return teachers.find(t => t.id === currentAllocation.teacherId);
-    }, [currentAllocation, teachers]);
-
-    const qualifiedTeachers = useMemo(() => {
-        return teachers.filter(t => t.specialties.includes(subject.name) && t.employmentStatus !== 'On Leave');
-    }, [teachers, subject.name]);
-
-    const handleChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-        onUpdate(classGroup.id, subject.id, e.target.value);
-    };
-    
-    const assignedTeacherWorkload = assignedTeacher ? teacherWorkloads.get(assignedTeacher.id) : null;
-    
-    const color = assignedTeacher ? teacherColorMap.get(assignedTeacher.id) : undefined;
-    
-    const cellBg = color ? color.bg : 'bg-transparent';
-
-    const actualPeriods = getSubjectPeriods(subject, classGroup.curriculumId, classGroup.grade, classGroup.mode);
-
-    const effectiveLearners = getEffectiveLearnerCount(subject, classGroup, subjectMap);
+const AllocationCell = ({
+    classGroup, subject, teachers, currentAllocation, teacherWorkloads, onUpdate, subjectMap, permissions,
+}: AllocationCellProps) => {
+    const assignedTeacher = teachers.find(teacher => teacher.id === currentAllocation?.teacherId);
+    const eligibleTeachers = teachers.filter(teacher => canTeachSubject(teacher, subject));
+    const assignedIsEligible = eligibleTeachers.some(teacher => teacher.id === assignedTeacher?.id);
+    const workload = assignedTeacher && teacherWorkloads.get(assignedTeacher.id);
+    const modeLimit = assignedTeacher?.maxPeriodsByMode?.[classGroup.mode] ?? 0;
+    const modePeriods = workload?.periodsByMode[classGroup.mode] ?? 0;
+    const maxLearners = assignedTeacher?.maxLearners ?? 0;
+    const learners = workload?.totalLearners ?? 0;
+    const overPeriods = modeLimit > 0 && modePeriods > modeLimit;
+    const overLearners = maxLearners > 0 && learners > maxLearners;
+    const slotPeriods = getSubjectPeriods(subject, classGroup.curriculumId, classGroup.grade, classGroup.mode);
+    const slotLearners = getEffectiveLearnerCount(subject, classGroup, subjectMap);
 
     return (
-        <div className={`p-1.5 h-full w-full rounded-md transition-all duration-200 ${cellBg}`}>
-            <select
-                value={currentAllocation?.teacherId || 'unassigned'}
-                onChange={handleChange}
-                className="w-full text-sm font-medium border-gray-300 dark:border-slate-600 rounded-md shadow-sm focus:ring-brand-primary focus:border-brand-primary bg-white dark:bg-slate-700 py-2 px-2.5 disabled:opacity-70 disabled:cursor-not-allowed"
-                title={assignedTeacher ? `Assigned to ${assignedTeacher.fullName}`: 'Assign a teacher'}
-                disabled={!hasPermission(permissions, 'edit:allocations')}
-            >
-                <option value="unassigned">-- Unassigned --</option>
-                <optgroup label="Qualified Teachers">
-                    {qualifiedTeachers.map(teacher => {
-                        const workload = teacherWorkloads.get(teacher.id);
-                        const totalMaxPeriods = Object.values(teacher.maxPeriodsByMode || {}).reduce((a, b) => a + b, 0);
-                        const workloadInfo = `(${workload?.totalPeriods || 0}/${totalMaxPeriods}p • ${workload?.totalLearners || 0}/${teacher.maxLearners}L)`;
-                        return (
-                            <option key={teacher.id} value={teacher.id} title={`${teacher.fullName} | ${workloadInfo}`}>
-                                {teacher.fullName} {workloadInfo}
-                            </option>
-                        );
-                    })}
-                </optgroup>
-            </select>
-             <div className="text-[11px] text-gray-500 dark:text-gray-400 mt-1.5 px-1 space-y-1">
-                {assignedTeacher && assignedTeacherWorkload ? (
-                    <>
-                        <div className="font-semibold text-gray-800 dark:text-gray-200 truncate" title={assignedTeacher.fullName}>
-                            {assignedTeacher.fullName}
-                        </div>
-                        <div className="truncate" title={`Teacher total: ${assignedTeacherWorkload.totalPeriods}p • ${assignedTeacherWorkload.totalClasses}c • ${assignedTeacherWorkload.totalLearners}L`}>
-                            <span className="font-medium">T:</span> {assignedTeacherWorkload.totalPeriods}p &bull; {assignedTeacherWorkload.totalClasses}c &bull; {assignedTeacherWorkload.totalLearners}L
-                        </div>
-                    </>
-                ) : (
-                    <div className="h-[17px]"></div> // Placeholder for consistent height
-                )}
-                <div className="truncate text-gray-600 dark:text-gray-300 font-medium" title={`Class cost: ${actualPeriods} periods • 1 class • ${effectiveLearners} learners`}>
-                     <span className="font-medium">C:</span> {actualPeriods}p &bull; 1c &bull; {effectiveLearners}L
+        <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+            <label className="block text-sm font-semibold text-brand-text-dark dark:text-white">
+                <span className="sr-only">{classGroup.name} · </span>{subject.name}
+                <select
+                    value={currentAllocation?.teacherId ?? 'unassigned'}
+                    onChange={event => onUpdate(classGroup.id, subject.id, event.target.value)}
+                    disabled={!hasPermission(permissions, 'edit:allocations')}
+                    className="mt-2 block w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-sm font-normal focus-visible:outline-brand-primary disabled:opacity-70 dark:border-slate-600 dark:bg-slate-800"
+                >
+                    <option value="unassigned">Unassigned</option>
+                    {currentAllocation && !assignedIsEligible && (
+                        <option value={currentAllocation.teacherId}>{assignedTeacher?.fullName ?? 'Unavailable teacher'} (current)</option>
+                    )}
+                    {eligibleTeachers.map(teacher => (
+                        <option key={teacher.id} value={teacher.id}>{teacher.fullName}</option>
+                    ))}
+                </select>
+            </label>
+            <p className="mt-2 text-xs text-brand-text-light dark:text-slate-300">
+                {slotPeriods} periods · {slotLearners} learners
+            </p>
+            {assignedTeacher ? (
+                <div className="mt-2 space-y-1 text-xs" aria-live="polite">
+                    {!assignedIsEligible && (
+                        <p className="font-medium text-amber-800 dark:text-amber-300">Current teacher is unavailable or lacks this subject specialty.</p>
+                    )}
+                    <p className={overPeriods ? 'font-semibold text-red-700 dark:text-red-300' : 'text-brand-text-light dark:text-slate-300'}>
+                        {classGroup.mode} periods {modeLimit ? `${modePeriods} of ${modeLimit}` : `${modePeriods} · no limit set`}
+                        {overPeriods && ` · ${modePeriods - modeLimit} over capacity`}
+                    </p>
+                    <p className={overLearners ? 'font-semibold text-red-700 dark:text-red-300' : 'text-brand-text-light dark:text-slate-300'}>
+                        Learners {maxLearners ? `${learners} of ${maxLearners}` : `${learners} · no limit set`}
+                        {overLearners && ` · ${learners - maxLearners} over capacity`}
+                    </p>
                 </div>
-            </div>
+            ) : eligibleTeachers.length === 0 && !currentAllocation && (
+                <p className="mt-2 text-xs text-amber-800 dark:text-amber-300">No available teacher has this subject specialty.</p>
+            )}
         </div>
     );
 };
