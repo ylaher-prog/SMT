@@ -23,7 +23,27 @@ On Codex Cloud, use the installed browser with `PLAYWRIGHT_CHROMIUM_EXECUTABLE_P
 
 ## Sandbox and production
 
-Develop on branches off `sandbox` and run the build and browser checks on each change. `npm run preview` serves the built sandbox locally. A sandbox deployment can serve the static `dist/` directory with sample data.
+### Automatic sandbox deployments
+
+Cloudflare Workers Builds publishes the `sandbox` branch to one stable sandbox URL. Vite outputs the site to `dist/`, which Wrangler uploads as static assets.
+
+In Cloudflare **Workers & Pages**, create a **Hello World** Worker named `smt-sandbox`. Enable Zero Trust and open the Worker's **Access** tab. Protect **All traffic** and set an allow policy for invited tester emails with **One-time PIN** as the login method. Check the sign-in prompt on the placeholder URL before connecting the repository.
+
+In the Worker's **Settings → Builds**, connect GitHub and grant the integration access to `ylaher-prog/SMT` only. Use these build settings:
+
+| Setting | Value |
+| --- | --- |
+| Git branch | `sandbox` |
+| Root directory | Repository root |
+| Build command | `npm run build` |
+| Deploy command | `npx wrangler deploy` |
+| Builds for other branches | Disabled |
+
+After the first build, open the same `workers.dev` URL in a private window and test sign-in with an invited email. Verify that uninvited visitors cannot open the app. Every subsequent push to `sandbox` will trigger a build and deployment to that URL.
+
+Run `npm test` and `npm run build` before pushing. To check the Worker bundle locally without deploying it, run `npx wrangler deploy --dry-run` after the Vite build.
+
+### Future production release
 
 For production, use the same React app with one managed PostgreSQL-backed service for authentication and persistence. Supabase is a candidate because it can also provide private file storage and database-level access rules. Use an isolated non-production environment for integration testing, and add server-side functions only for operations that require secrets or elevated access.
 
