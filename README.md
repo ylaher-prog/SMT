@@ -27,9 +27,9 @@ On Codex Cloud, use the installed browser with `PLAYWRIGHT_CHROMIUM_EXECUTABLE_P
 
 Cloudflare Workers Builds publishes the `sandbox` branch to one stable sandbox URL. Vite outputs the site to `dist/`, which Wrangler uploads as static assets.
 
-In Cloudflare **Workers & Pages**, create a **Hello World** Worker named `smt-sandbox`. Enable Zero Trust and open the Worker's **Access** tab. Protect **All traffic** and set an allow policy for invited tester emails with **One-time PIN** as the login method. Check the sign-in prompt on the placeholder URL before connecting the repository.
+In Cloudflare **Workers & Pages**, open the existing Worker named `smt`. Enable Zero Trust and open the Worker's **Access** tab. Protect **All traffic** and set an allow policy for invited tester emails with **One-time PIN** as the login method. Check the sign-in prompt on the Worker URL before directing builds from `sandbox` to it.
 
-In the Worker's **Settings → Builds**, connect GitHub and grant the integration access to `ylaher-prog/SMT` only. Use these build settings:
+In the Worker's **Settings → Builds**, select the connected `ylaher-prog/SMT` repository and use these build settings:
 
 | Setting | Value |
 | --- | --- |
