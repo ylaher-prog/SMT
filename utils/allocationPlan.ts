@@ -5,7 +5,7 @@ const storageKey = 'smt.sample-allocation-plan.v1';
 const sampleGroups = new Map(MOCK_CLASS_GROUPS.map(group => [group.id, group]));
 const sampleTeachers = new Map(MOCK_TEACHERS.map(teacher => [teacher.id, teacher]));
 
-function isSampleAllocation(value: unknown): value is TeacherAllocation {
+export function isSampleAllocation(value: unknown): value is TeacherAllocation {
     if (!value || typeof value !== 'object') return false;
     const allocation = value as Partial<TeacherAllocation>;
     const group = sampleGroups.get(allocation.classGroupId ?? '');

@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-The sandbox needs no database, account, or API key. It opens with sample data. In Allocations, choose a phase, assign available teachers with the right specialties, and use Save plan to reopen sample assignments in the same browser. Other edits last for the session. Use sample records while developing. The app's role controls demonstrate the interface.
+The local Vite sandbox opens with sample data and needs no account. In Allocations, choose a phase, assign available teachers with the right specialties, and use **Save plan** to keep sample assignments in the current browser. Other edits last for the session. The app’s role controls demonstrate the interface.
 
 ```sh
 npx playwright install chromium
@@ -43,8 +43,14 @@ After the first build, open the same `workers.dev` URL in a private window and t
 
 Run `npm test` and `npm run build` before pushing. To check the Worker bundle locally without deploying it, run `npx wrangler deploy --dry-run` after the Vite build.
 
+### Shared Senior Phase plan
+
+On the Cloudflare sandbox, use **Allocations → Senior Phase → Save shared plan** to save the 2026 sample assignments for all staff admitted by the SMT Access policy. **Open latest plan** reloads the current shared version. If someone saves a newer version, SMT keeps your unsaved edits on screen and asks you to reopen the plan before you can save again. If a shared plan already exists, opening it takes precedence over any earlier browser-only sample plan.
+
+Cloudflare creates the plan’s SQLite-backed Durable Object during deployment from the migration in `wrangler.jsonc`. The API verifies the Cloudflare Access identity for the SMT application using the configured public issuer and audience. Keep the Worker’s **All traffic** Access policy enabled and update the issuer and audience if the Access application is replaced. The shared plan covers the built-in classes, subjects, and teachers for the Senior Phase sample. Staff admitted by the Access policy can save it.
+
 ### Future production release
 
 For production, use the same React app with one managed PostgreSQL-backed service for authentication and persistence. Supabase is a candidate because it can also provide private file storage and database-level access rules. Use an isolated non-production environment for integration testing, and add server-side functions only for operations that require secrets or elevated access.
 
-Before publishing for QOA staff, implement authenticated accounts and school-scoped data access, migrate the records used by the agreed launch workflows, and verify permissions, persistence, and recovery in the sandbox. The production deployment should promote a tested release from `main` through the selected hosting provider. The current static build is suitable for a sample-data sandbox.
+Before publishing for QOA staff, implement authenticated accounts and school-scoped data access, migrate the records used by the agreed launch workflows, and verify permissions, persistence, and recovery in the sandbox. The production deployment should promote a tested release from `main` through the selected hosting provider. The Cloudflare sandbox stores the shared sample plan.

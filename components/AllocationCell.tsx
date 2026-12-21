@@ -11,10 +11,11 @@ interface AllocationCellProps {
     onUpdate: (classGroupId: string, subjectId: string, teacherId: string) => void;
     subjectMap: Map<string, Subject>;
     permissions: Permission[];
+    disabled?: boolean;
 }
 
 const AllocationCell = ({
-    classGroup, subject, teachers, currentAllocation, teacherWorkloads, onUpdate, subjectMap, permissions,
+    classGroup, subject, teachers, currentAllocation, teacherWorkloads, onUpdate, subjectMap, permissions, disabled,
 }: AllocationCellProps) => {
     const assignedTeacher = teachers.find(teacher => teacher.id === currentAllocation?.teacherId);
     const eligibleTeachers = teachers.filter(teacher => canTeachSubject(teacher, subject));
@@ -36,7 +37,7 @@ const AllocationCell = ({
                 <select
                     value={currentAllocation?.teacherId ?? 'unassigned'}
                     onChange={event => onUpdate(classGroup.id, subject.id, event.target.value)}
-                    disabled={!hasPermission(permissions, 'edit:allocations')}
+                    disabled={disabled || !hasPermission(permissions, 'edit:allocations')}
                     className="mt-2 block w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-sm font-normal focus-visible:outline-brand-primary disabled:opacity-70 dark:border-slate-600 dark:bg-slate-800"
                 >
                     <option value="unassigned">Unassigned</option>

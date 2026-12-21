@@ -9,7 +9,7 @@ test('uses the dashboard and staff directory without backend access', async ({ p
   page.on('pageerror', error => errors.push(error.message));
 
   await page.goto('/');
-  await expect(page.getByText('Sample data. Saved allocation plans stay in this browser.')).toBeVisible();
+  await expect(page.getByText('Sample data.', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Teacher Workload Distribution' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toHaveCSS('display', 'block');
   await expect(page.locator('aside')).toHaveCSS('background-color', 'rgb(11, 32, 66)');

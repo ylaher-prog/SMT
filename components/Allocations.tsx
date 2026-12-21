@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import React, { useMemo, useState } from 'react';
 import type {
     Teacher, ClassGroup, TeacherAllocation, Subject, AcademicStructure, TeacherWorkload, AllocationSettings,
@@ -7,6 +8,8 @@ import { AllocationRole, AllocationStrategy } from '../types';
 import { hasPermission } from '../permissions';
 import { canTeachSubject, getSubjectPeriods, getEffectiveLearnerCount } from '../utils';
 import { saveSampleAllocationPlan } from '../utils/allocationPlan';
+import { seniorPlanGroupIds, seniorPlanScope } from '../utils/sharedAllocationPlan';
+import { useSharedAllocationPlan } from '../utils/useSharedAllocationPlan';
 import AllocationCell from './AllocationCell';
 import AllocationTeacherDashboard from './AllocationTeacherDashboard';
 import TabButton from './TabButton';
@@ -28,6 +31,7 @@ interface AllocationsProps {
     timetableHistory: TimetableHistoryEntry[];
     permissions: Permission[];
     currentTenantId: string;
+    currentAcademicYear: string;
 }
 
 type AllocationsTab = 'builder' | 'data';
@@ -47,7 +51,7 @@ function slotKey(groupId: string, subjectId: string): string {
 
 const Allocations = ({
     teachers, setTeachers, classGroups, allocations, academicStructure, phaseStructures, setAllocations,
-    teacherWorkloads, allocationSettings, generalSettings, timeGrids, timetableHistory, permissions, currentTenantId,
+    teacherWorkloads, allocationSettings, generalSettings, timeGrids, timetableHistory, permissions, currentTenantId, currentAcademicYear,
 }: AllocationsProps) => {
     const [activeTab, setActiveTab] = useState<AllocationsTab>('builder');
     const [phaseId, setPhaseId] = useState(() => phaseStructures[0]?.id ?? 'all');
@@ -58,6 +62,12 @@ const Allocations = ({
     const { subjects, curricula, grades, modes } = academicStructure;
     const subjectMap = useMemo(() => new Map(subjects.map(subject => [subject.id, subject])), [subjects]);
     const phase = phaseStructures.find(item => item.id === phaseId);
+    const sharedYear = import.meta.env.PROD && currentTenantId === seniorPlanScope.tenantId &&
+        currentAcademicYear === seniorPlanScope.academicYear;
+    const sharedPhase = sharedYear && phase?.id === seniorPlanScope.phaseId;
+    const sharedPlan = useSharedAllocationPlan(sharedYear, setAllocations);
+    const sharedBusy = sharedYear && (sharedPlan.status === 'loading' || sharedPlan.status === 'saving');
+    const editingDisabled = sharedBusy || (sharedYear && sharedPlan.status === 'error');
     const phaseGroups = classGroups.filter(group =>
         !phase || (phase.grades.includes(group.grade) && phase.curriculumIds.includes(group.curriculumId))
     );
@@ -89,12 +99,15 @@ const Allocations = ({
     const canAutoAllocate = hasPermission(permissions, 'auto:allocations');
     const canClear = hasPermission(permissions, 'reset:allocations');
 
-    const showChange = () => setFeedback({ text: 'Plan changed. Save it to keep these assignments after reload.' });
+    const showChange = () => {
+        if (sharedYear) sharedPlan.markChanged();
+        setFeedback({ text: 'Plan changed. Save it to keep these assignments.' });
+    };
 
     function handleUpdateAllocation(classGroupId: string, subjectId: string, teacherId: string) {
         const subject = subjectMap.get(subjectId);
         const teacher = teachers.find(item => item.id === teacherId);
-        if (!canEdit || !visibleKeys.has(slotKey(classGroupId, subjectId))) return;
+        if (!canEdit || editingDisabled || !visibleKeys.has(slotKey(classGroupId, subjectId))) return;
         if (teacherId !== 'unassigned' && (!teacher || !subject || !canTeachSubject(teacher, subject))) return;
 
         setAllocations(previous => {
@@ -111,7 +124,7 @@ const Allocations = ({
     }
 
     function handleAutoAllocate() {
-        if (!canAutoAllocate) return;
+        if (!canAutoAllocate || editingDisabled) return;
         const groupsById = new Map(classGroups.map(group => [group.id, group]));
         const groupIdsByTeacher = new Map<string, Set<string>>();
         for (const allocation of allocations) {
@@ -172,6 +185,7 @@ const Allocations = ({
         }
 
         if (additions.length) {
+            if (sharedYear) sharedPlan.markChanged();
             setAllocations(previous => {
                 const occupied = new Set(previous.filter(allocation => allocation.tenantId === currentTenantId)
                     .map(allocation => slotKey(allocation.classGroupId, allocation.subjectId)));
@@ -184,14 +198,27 @@ const Allocations = ({
     }
 
     function handleClearVisible() {
-        if (!canClear) return;
+        if (!canClear || editingDisabled) return;
         setAllocations(previous => previous.filter(allocation =>
             allocation.tenantId !== currentTenantId || !visibleKeys.has(slotKey(allocation.classGroupId, allocation.subjectId))));
         setClearDialogOpen(false);
         showChange();
     }
 
-    function handleSave() {
+    async function handleSave() {
+        if (sharedPhase) {
+            setFeedback(undefined);
+            if (phaseGroups.some(group => !seniorPlanGroupIds.has(group.id))) {
+                setFeedback({ text: 'The shared plan supports the built-in Senior Phase classes. Custom classes last for this session.', error: true });
+                return;
+            }
+            const assignments = allocations.filter(allocation => seniorPlanGroupIds.has(allocation.classGroupId));
+            if (await sharedPlan.save(assignments)) {
+                setFeedback({ text: 'Shared plan saved. Staff can open this version on any device.' });
+            }
+            return;
+        }
+        if (sharedYear && phaseGroups.some(group => seniorPlanGroupIds.has(group.id))) return;
         try {
             saveSampleAllocationPlan(allocations, phaseGroups);
             setFeedback({ text: 'Plan saved in this browser. It will reopen here after a reload.' });
@@ -200,6 +227,13 @@ const Allocations = ({
         }
     }
 
+    function reopenSharedPlan() {
+        if (sharedPlan.dirty && !window.confirm('Open the latest shared plan and discard your unsaved changes?')) return;
+        setFeedback(undefined);
+        void sharedPlan.load({ resetDraft: true });
+    }
+
+    const localSaveAvailable = !sharedYear || !phaseGroups.some(group => seniorPlanGroupIds.has(group.id));
     const changeFilter = (name: FilterName, selectedValues: string[]) =>
         setFilters(previous => ({ ...previous, [name]: selectedValues }));
 
@@ -221,7 +255,7 @@ const Allocations = ({
                                     <select
                                         className="ml-2 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-800"
                                         value={phase?.id ?? 'all'}
-                                        onChange={event => { setPhaseId(event.target.value); setFilters(emptyFilters); }}
+                                        onChange={event => { setPhaseId(event.target.value); setFilters(emptyFilters); setFeedback(undefined); }}
                                     >
                                         <option value="all">All phases</option>
                                         {phaseStructures.map(item => <option key={item.id} value={item.id}>{item.phase}</option>)}
@@ -229,13 +263,29 @@ const Allocations = ({
                                 </label>
                             </div>
                             <div className="flex flex-wrap gap-2">
-                                {canAutoAllocate && <button className={secondaryButton} disabled={!openSlots.length} onClick={handleAutoAllocate}>Fill open slots</button>}
-                                {canEdit && <button className={primaryButton} disabled={!phaseGroups.length} onClick={handleSave}>Save plan</button>}
+                                {canAutoAllocate && <button className={secondaryButton} disabled={editingDisabled || !openSlots.length} onClick={handleAutoAllocate}>Fill open slots</button>}
+                                {sharedPhase && <button className={secondaryButton} disabled={sharedBusy} onClick={reopenSharedPlan}>Open latest plan</button>}
+                                {canEdit && (sharedPhase || localSaveAvailable) && (
+                                    <button className={primaryButton}
+                                        disabled={!phaseGroups.length || (sharedPhase && sharedPlan.status !== 'ready')}
+                                        onClick={handleSave}>{sharedPhase ? 'Save shared plan' : 'Save plan'}</button>
+                                )}
                             </div>
                         </div>
                         <p className="mt-4 text-sm text-brand-text-light dark:text-slate-300">
                             {rows.length} classes · {slots.length - openSlots.length} of {slots.length} subjects assigned · {openSlots.length} open
                         </p>
+                        {sharedPhase && (
+                            <p className="mt-2 text-sm text-brand-text-light dark:text-slate-300">
+                                {sharedPlan.status === 'loading' ? 'Opening shared plan…' :
+                                    sharedPlan.status === 'saving' ? 'Saving shared plan…' :
+                                    sharedPlan.plan?.savedAt ? `Shared version ${sharedPlan.plan.version} · saved ${new Date(sharedPlan.plan.savedAt).toLocaleString()}` :
+                                    'Save this plan to share it with staff who can access SMT.'}
+                            </p>
+                        )}
+                        {sharedYear && sharedPlan.error && (
+                            <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{sharedPlan.error}</p>
+                        )}
                         {feedback && (
                             <p className={`mt-3 text-sm ${feedback.error ? 'text-red-700 dark:text-red-300' : 'text-brand-text-dark dark:text-slate-200'}`}
                                 role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>
@@ -250,7 +300,7 @@ const Allocations = ({
                             </div>
                             <div className="mt-3 flex flex-wrap gap-2">
                                 <button className={secondaryButton} onClick={() => setFilters(emptyFilters)}>Reset filters</button>
-                                {canClear && <button className={secondaryButton} disabled={slots.length === openSlots.length} onClick={() => setClearDialogOpen(true)}>Clear visible assignments</button>}
+                                {canClear && <button className={secondaryButton} disabled={editingDisabled || slots.length === openSlots.length} onClick={() => setClearDialogOpen(true)}>Clear visible assignments</button>}
                             </div>
                         </details>
                     </section>
@@ -265,7 +315,7 @@ const Allocations = ({
                                     <li key={subject.id}>
                                         <AllocationCell classGroup={group} subject={subject} teachers={teachers}
                                             currentAllocation={allocationBySlot.get(slotKey(group.id, subject.id))} teacherWorkloads={teacherWorkloads}
-                                            onUpdate={handleUpdateAllocation} subjectMap={subjectMap} permissions={permissions} />
+                                            onUpdate={handleUpdateAllocation} subjectMap={subjectMap} permissions={permissions} disabled={editingDisabled} />
                                     </li>
                                 ))}
                             </ul>

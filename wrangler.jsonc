@@ -1,9 +1,20 @@
 {
   "name": "smt",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-12-08",
   "workers_dev": true,
   "preview_urls": false,
   "assets": {
-    "directory": "./dist"
-  }
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/allocations/senior-phase"]
+  },
+  "vars": {
+    "ACCESS_ISSUER": "https://aged-sun-f5ad.cloudflareaccess.com",
+    "ACCESS_AUDIENCE": "77561981e48f96f55a40230d315c110b5b368e133010d745d5ea5875c52367fb"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "SENIOR_PLAN", "class_name": "SeniorPhasePlan" }]
+  },
+  "migrations": [{ "tag": "senior-plan-v1", "new_sqlite_classes": ["SeniorPhasePlan"] }]
 }
