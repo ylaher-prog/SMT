@@ -85,3 +85,14 @@ test('fills an open subject using a teacher with capacity', async ({ page }) => 
   await expect(gradeEightPhysics).toHaveValue('phase-head-01');
   await expect(page.getByText('2 classes · 6 of 6 subjects assigned · 0 open')).toBeVisible();
 });
+
+test('uses the configured teacher capacity in allocations', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Teacher capacity', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Teacher', exact: true }).selectOption('teacher-01');
+  await page.getByRole('spinbutton', { name: 'Live periods', exact: true }).fill('23');
+
+  await page.getByRole('button', { name: 'Allocations', exact: true }).click();
+  await expect(page.getByText('Live periods 21 of 23').first()).toBeVisible();
+});

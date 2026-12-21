@@ -26,41 +26,9 @@ import Organogram from './Organogram';
 // FIX: Changed to a named import as the module likely does not have a default export.
 import CpdManager from './CpdManager';
 import ProgramManager from './ProgramManager';
-
-/*
--- SQL for Supabase Notification System Setup
--- Run these commands in the Supabase SQL Editor.
-
--- 1. Create the main notifications table
-CREATE TABLE public.notifications (
-  id TEXT PRIMARY KEY, -- Using text for the client-generated nanoid
-  user_id UUID REFERENCES public.teachers(id) ON DELETE CASCADE,
-  type TEXT NOT NULL,
-  message TEXT NOT NULL,
-  data JSONB,
-  read BOOLEAN DEFAULT FALSE,
-  created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
-);
--- Enable Row Level Security
-ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
--- Policy: Users can only see their own notifications.
-CREATE POLICY "Allow individual read access" ON public.notifications FOR SELECT USING (auth.uid() = user_id);
--- Policy: Allow server-side functions (or logged-in users, for this demo) to create notifications.
--- In a real app, this would be more restrictive, likely only allowing inserts from a trusted server role.
-CREATE POLICY "Allow individual insert access" ON public.notifications FOR INSERT WITH CHECK (auth.uid() = user_id);
--- Policy: Users can update the 'read' status of their own notifications.
-CREATE POLICY "Allow individual update for read status" ON public.notifications FOR UPDATE USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
-
--- 2. Add preferences column to the teachers table
-ALTER TABLE public.teachers
-ADD COLUMN notification_preferences JSONB DEFAULT '{"emailDigest": "daily", "pushEnabled": false}'::jsonb;
-
--- 3. Set up REALTIME on the notifications table
--- Go to Database -> Replication in your Supabase dashboard.
--- Ensure the 'notifications' table is enabled for replication.
--- This allows the app to listen for real-time changes.
-*/
-
+import TeacherCapacitySettings from './TeacherCapacitySettings';
+import { academicSetupDraft, initialAcademicSetup } from '../utils/academicSetup';
+import type { useAcademicSetup } from '../utils/useAcademicSetup';
 
 interface SettingsProps {
   teachers: Teacher[];
@@ -70,6 +38,8 @@ interface SettingsProps {
   phaseStructures: PhaseStructure[];
   setPhaseStructures: React.Dispatch<React.SetStateAction<PhaseStructure[]>>;
   classGroups: ClassGroup[];
+  setupGroups: ClassGroup[];
+  sharedSetup?: ReturnType<typeof useAcademicSetup>;
   setClassGroups: React.Dispatch<React.SetStateAction<ClassGroup[]>>;
   allocationSettings: AllocationSettings;
   setAllocationSettings: (settings: AllocationSettings) => void;
@@ -94,15 +64,15 @@ interface SettingsProps {
 }
 
 type SettingsTab = 'academicSetup' | 'permissions' | 'general';
-type AcademicSubTab = 'baseItems' | 'subjects' | 'cpdCourses' | 'classGroups' | 'phases' | 'organogram' | 'teachers';
-type GeneralSubTab = 'allocations' | 'email' | 'notifications' | 'system';
+type AcademicSubTab = 'baseItems' | 'subjects' | 'cpdCourses' | 'classGroups' | 'phases' | 'organogram' | 'teachers' | 'capacity' | 'allocations';
+type GeneralSubTab = 'email' | 'notifications' | 'system';
 
 const Settings: React.FC<SettingsProps> = (props) => {
   const { 
     teachers, setTeachers, 
     academicStructure, setAcademicStructure, 
     phaseStructures, setPhaseStructures,
-    classGroups, setClassGroups,
+    classGroups, setClassGroups, setupGroups, sharedSetup,
     allocationSettings, setAllocationSettings,
     generalSettings, setGeneralSettings,
     currentUser,
@@ -137,17 +107,25 @@ const Settings: React.FC<SettingsProps> = (props) => {
   }, [currentAcademicYear]);
 
 
-  const { subjects, curricula, grades, modes, academicPeriods, positions } = academicStructure;
+  const { subjects, grades, modes } = academicStructure;
   const subjectMap = useMemo(() => new Map(subjects.map(s => [s.id, s.name])), [subjects]);
-  const fullSubjectMap = useMemo(() => new Map(subjects.map(s => [s.id, s])), [subjects]);
-  const positionMap = useMemo(() => new Map(positions.map(p => [p.id, p.name])), [positions]);
-  const teacherMap = useMemo(() => new Map(teachers.map(t => [t.id, t])), [teachers]);
   const curriculumMap = useMemo(() => new Map(academicStructure.curricula.map(c => [c.id, c.name])), [academicStructure.curricula]);
 
 
-  const handleUpdateStructure = (key: keyof AcademicStructure, items: any) => {
-    setAcademicStructure(prev => ({...prev, [key]: items}));
-  };
+  function handleUpdateStructure<Key extends keyof AcademicStructure>(key: Key, items: AcademicStructure[Key]) {
+    setAcademicStructure(previous => ({ ...previous, [key]: items }));
+  }
+  const capacityTeacherIds = new Set(initialAcademicSetup.setup.teacherCapacity.map(item => item.teacherId));
+  const capacityTeachers = sharedSetup ? teachers.filter(teacher => capacityTeacherIds.has(teacher.id)) : teachers;
+  const setupDraft = academicSetupDraft(academicStructure, phaseStructures, setupGroups, allocationSettings, teachers);
+  const setupHasChanges = Boolean(sharedSetup?.saved &&
+    JSON.stringify(setupDraft) !== JSON.stringify(sharedSetup.saved.setup));
+
+  function openSavedSetup() {
+    if (!sharedSetup) return;
+    if (setupHasChanges && !window.confirm('Open the saved setup and discard your unsaved academic changes?')) return;
+    void sharedSetup.load();
+  }
   
   const handleDeleteClassGroup = () => {
     if (classGroupToDelete) {
@@ -208,29 +186,56 @@ const Settings: React.FC<SettingsProps> = (props) => {
 
   return (
     <div className="space-y-6">
-      <div className="p-1.5 bg-gray-100 dark:bg-slate-800/50 rounded-lg flex flex-wrap gap-1 self-start">
+      <nav aria-label="Settings sections" className="p-1.5 bg-gray-100 dark:bg-slate-800/50 rounded-lg flex flex-wrap gap-1 self-start">
         {canViewAcademicSetup && <TabButton tabId="academicSetup" label="Academic Setup" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
         {hasPermission(permissions, 'edit:settings-permissions') && <TabButton tabId="permissions" label="Permissions" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
-        {hasPermission(permissions, 'edit:settings-general') && <TabButton tabId="general" label="General" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
-      </div>
+        {hasPermission(permissions, 'edit:settings-general') && <TabButton tabId="general" label="System settings" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
+      </nav>
 
       {activeTab === 'academicSetup' && canViewAcademicSetup && (
-        <div className="space-y-6">
-            <div className="p-1.5 bg-gray-100 dark:bg-slate-800/50 rounded-lg flex flex-wrap gap-1 self-start">
-                {hasPermission(permissions, 'edit:settings-base') && <TabButton tabId="baseItems" label="Base Items" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
+        <div className="space-y-4">
+            {sharedSetup && (
+              <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900 sm:p-5" aria-busy={sharedSetup.busy}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-semibold">Shared academic setup</h2>
+                    <p role="status" className="mt-1 text-sm text-brand-text-light dark:text-slate-300">
+                      {sharedSetup.busy ? 'Updating academic setup…' :
+                        setupHasChanges ? 'You have unsaved changes.' :
+                        sharedSetup.saved?.savedAt ? `Version ${sharedSetup.saved.version} saved for staff.` :
+                        'Using the sample academic setup.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" disabled={sharedSetup.busy} onClick={openSavedSetup}
+                      className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50 dark:border-slate-600">Open saved setup</button>
+                    <button type="button" disabled={sharedSetup.busy || !setupHasChanges} onClick={() => void sharedSetup.save(setupDraft)}
+                      className="rounded-md bg-brand-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Save academic setup</button>
+                  </div>
+                </div>
+                {sharedSetup.error && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{sharedSetup.error}</p>}
+              </section>
+            )}
+            <fieldset disabled={sharedSetup?.busy} className="space-y-4">
+            <nav aria-label="Academic setup sections" className="p-1.5 bg-gray-100 dark:bg-slate-800/50 rounded-lg flex flex-wrap gap-1 self-start">
+                {hasPermission(permissions, 'edit:settings-base') && <TabButton tabId="baseItems" label="Years & curriculum" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
                 {hasPermission(permissions, 'edit:settings-subjects') && <TabButton tabId="subjects" label="Subjects" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
                 {hasPermission(permissions, 'edit:settings-base') && <TabButton tabId="cpdCourses" label="CPD Courses" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
                 {hasPermission(permissions, 'edit:settings-classgroups') && <TabButton tabId="classGroups" label="Class Groups" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
-                {hasPermission(permissions, 'edit:settings-phases') && <TabButton tabId="phases" label="Phases & Hierarchy" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
+                {hasPermission(permissions, 'edit:settings-phases') && <TabButton tabId="phases" label="Phases & hierarchy" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
+                {hasPermission(permissions, 'edit:settings-base') && <TabButton tabId="capacity" label="Teacher capacity" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
+                {hasPermission(permissions, 'edit:settings-general') && <TabButton tabId="allocations" label="Allocation rules" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
                 {hasPermission(permissions, 'view:organogram') && <TabButton tabId="organogram" label="Organogram" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
                 {(hasPermission(permissions, 'add:teacher') || hasPermission(permissions, 'import:teachers')) && <TabButton tabId="teachers" label="Teachers" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
-            </div>
+            </nav>
 
             {activeAcademicTab === 'baseItems' && hasPermission(permissions, 'edit:settings-base') && (
               <>
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
-                  <StructureManager title="Academic Years" items={academicStructure.academicYears.sort().reverse()} onUpdateItems={(items) => handleUpdateStructure('academicYears', items)} itemNoun="academic year" />
-                  <CurriculumManager academicStructure={academicStructure} onUpdateCurricula={(items: Curriculum[]) => handleUpdateStructure('curricula', items)} classGroups={classGroups} currentTenantId={currentTenantId}/>
+                  <StructureManager title="Academic Years" items={[...academicStructure.academicYears].sort().reverse()} onUpdateItems={(items) => handleUpdateStructure('academicYears', items)} itemNoun="academic year" />
+                  <CurriculumManager academicStructure={academicStructure} onUpdateCurricula={(items: Curriculum[]) => setAcademicStructure(previous => ({
+                    ...previous, curricula: [...previous.curricula.filter(item => item.tenantId !== currentTenantId), ...items],
+                  }))} classGroups={setupGroups} currentTenantId={currentTenantId}/>
                   <StructureManager title="Grades" items={grades} onUpdateItems={(items) => handleUpdateStructure('grades', items)} itemNoun="grade" />
                   <StructureManager title="Modes" items={modes} onUpdateItems={(items) => handleUpdateStructure('modes', items)} itemNoun="mode" />
                 </div>
@@ -244,7 +249,16 @@ const Settings: React.FC<SettingsProps> = (props) => {
             )}
             
             {activeAcademicTab === 'subjects' && hasPermission(permissions, 'edit:settings-subjects') && (
-                <SubjectManager academicStructure={academicStructure} onUpdateSubjects={(newSubjects) => handleUpdateStructure('subjects', newSubjects)} currentTenantId={currentTenantId} />
+                <SubjectManager academicStructure={academicStructure} onUpdateSubjects={(items) => setAcademicStructure(previous => ({
+                    ...previous, subjects: [...previous.subjects.filter(item => item.tenantId !== currentTenantId), ...items],
+                }))} currentTenantId={currentTenantId} />
+            )}
+
+            {activeAcademicTab === 'capacity' && hasPermission(permissions, 'edit:settings-base') && (
+                <TeacherCapacitySettings teachers={capacityTeachers} modes={modes} setTeachers={setTeachers} />
+            )}
+            {activeAcademicTab === 'allocations' && hasPermission(permissions, 'edit:settings-general') && (
+                <AllocationSettingsManager settings={allocationSettings} setSettings={setAllocationSettings} />
             )}
 
             {activeAcademicTab === 'cpdCourses' && hasPermission(permissions, 'edit:settings-base') && (
@@ -330,6 +344,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
                     </div>
                 </div>
             )}
+            </fieldset>
         </div>
       )}
 
@@ -343,12 +358,10 @@ const Settings: React.FC<SettingsProps> = (props) => {
       {activeTab === 'general' && hasPermission(permissions, 'edit:settings-general') && (
         <div className="space-y-6">
             <div className="p-1.5 bg-gray-200 dark:bg-slate-700 rounded-lg flex flex-wrap gap-1 self-start">
-                <TabButton tabId="allocations" label="Allocations" activeTab={activeGeneralTab} setActiveTab={setActiveGeneralTab as (tabId: string) => void} />
                 <TabButton tabId="email" label="Email" activeTab={activeGeneralTab} setActiveTab={setActiveGeneralTab as (tabId: string) => void} />
                 <TabButton tabId="notifications" label="Notifications" activeTab={activeGeneralTab} setActiveTab={setActiveGeneralTab as (tabId: string) => void} />
                 {hasPermission(permissions, 'view:audit-log') && <TabButton tabId="system" label="System" activeTab={activeGeneralTab} setActiveTab={setActiveGeneralTab as (tabId: string) => void} />}
             </div>
-            {activeGeneralTab === 'allocations' && <AllocationSettingsManager settings={allocationSettings} setSettings={setAllocationSettings} academicStructure={academicStructure} />}
             {activeGeneralTab === 'email' && <EmailSettingsManager generalSettings={generalSettings} setGeneralSettings={setGeneralSettings} />}
             {activeGeneralTab === 'notifications' && <NotificationSettingsManager currentUser={currentUser!} setTeachers={setTeachers} />}
             {activeGeneralTab === 'system' && hasPermission(permissions, 'view:audit-log') && (
@@ -391,7 +404,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
       {(isAddClassGroupModalOpen || classGroupToEdit) && <AddEditClassGroupModal isOpen={true} onClose={() => { setAddClassGroupModalOpen(false); setClassGroupToEdit(null); }} setClassGroups={setClassGroups} academicStructure={academicStructure} existingGroup={classGroupToEdit} currentAcademicYear={currentAcademicYear} currentTenantId={currentTenantId} />}
       {isBulkGroupModalOpen && <BulkImportClassGroupsModal isOpen={isBulkGroupModalOpen} onClose={() => setBulkGroupModalOpen(false)} academicStructure={academicStructure} setClassGroups={setClassGroups} classGroups={classGroups} currentTenantId={currentTenantId} />}
       
-      {classGroupToDelete && <ConfirmationModal isOpen={true} onClose={() => setClassGroupToDelete(null)} onConfirm={handleDeleteClassGroup} title="Delete Class Group" message={`Are you sure you want to delete ${classGroupToDelete.name}? This will also remove any teacher allocations associated with it.`} />}
+      {classGroupToDelete && <ConfirmationModal isOpen={true} onClose={() => setClassGroupToDelete(null)} onConfirm={handleDeleteClassGroup} title="Delete Class Group" message={`Are you sure you want to delete ${classGroupToDelete.name}? Review associated allocations before saving the academic setup.`} />}
       {isResetModalOpen && <ConfirmationModal isOpen={isResetModalOpen} onClose={() => setResetModalOpen(false)} onConfirm={onResetState} title="Confirm Application Reset" message="Are you absolutely sure you want to delete all application data? This cannot be undone." confirmButtonText="Yes, Reset Everything"/>}
     </div>
   );

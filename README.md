@@ -43,11 +43,17 @@ After the first build, open the same `workers.dev` URL in a private window and t
 
 Run `npm test` and `npm run build` before pushing. To check the Worker bundle locally without deploying it, run `npx wrangler deploy --dry-run` after the Vite build.
 
+### Shared academic setup
+
+On the Cloudflare sandbox, open **Settings → Academic Setup**. Use **Save academic setup** to share changes to academic years, curricula, grades, modes, subjects, phases, class groups, built-in teacher capacity, and allocation rules for Qurtuba Online Academy. **Open saved setup** reloads the latest shared version. Clear and save any affected assignments before removing classes or subjects that are in the shared plan.
+
+The shared setup uses the same Cloudflare storage and Super Admin permissions as the shared allocation plan. Programs, staff records, and system settings are still session-only. The local Vite sandbox uses sample data for development.
+
 ### Shared Senior Phase plan
 
 On the Cloudflare sandbox, the Super Admin can use **Allocations → Senior Phase → Save shared plan** to save the 2026 sample assignments. Staff admitted by the SMT Access policy can open the saved version and see teacher workloads. **Open latest plan** reloads the current shared version. If someone saves a newer version, SMT keeps your unsaved edits on screen and asks you to reopen the plan before you can save again. If a shared plan already exists, opening it takes precedence over any earlier browser-only sample plan.
 
-Cloudflare creates the plan’s SQLite-backed Durable Object during deployment from the migration in `wrangler.jsonc`. The API verifies the Cloudflare Access identity for the SMT application using the configured public issuer and audience. Keep the Worker’s **All traffic** Access policy enabled and update the issuer and audience if the Access application is replaced. The shared plan covers the built-in classes, subjects, and teachers for the Senior Phase sample.
+Cloudflare creates the plan’s SQLite-backed Durable Object during deployment from the migration in `wrangler.jsonc`. The API verifies the Cloudflare Access identity for the SMT application using the configured public issuer and audience. Keep the Worker’s **All traffic** Access policy enabled and update the issuer and audience if the Access application is replaced. The shared plan uses the saved 2026 Senior Phase classes and subjects, with the built-in sandbox teachers.
 
 In Cloudflare **Workers & Pages → smt → Settings → Variables and secrets**, add `SUPERADMIN_EMAIL` as a secret containing the designated administrator’s Cloudflare sign-in email. SMT checks the verified email before loading Settings or accepting any shared-plan save. When the secret is absent, every signed-in user has read-only access to the shared plan.
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import type { TeacherAllocation } from '../types';
-import { seniorPlanGroupIds, sharedPlanPath, type SharedAllocationPlan } from './sharedAllocationPlan';
+import { sharedPlanPath, type SharedAllocationPlan } from './sharedAllocationPlan';
 
 type PlanStatus = 'loading' | 'ready' | 'saving' | 'conflict' | 'error';
 
@@ -13,7 +13,12 @@ async function readPlan(response: Response): Promise<SharedAllocationPlan> {
     return result as SharedAllocationPlan;
 }
 
-export function useSharedAllocationPlan(enabled: boolean, setAllocations: Dispatch<SetStateAction<TeacherAllocation[]>>) {
+export function useSharedAllocationPlan(
+    enabled: boolean,
+    groupIds: ReadonlySet<string>,
+    settingsVersion: number | undefined,
+    setAllocations: Dispatch<SetStateAction<TeacherAllocation[]>>,
+) {
     const [plan, setPlan] = useState<SharedAllocationPlan>();
     const [status, setStatus] = useState<PlanStatus>(enabled ? 'loading' : 'ready');
     const [error, setError] = useState('');
@@ -25,10 +30,15 @@ export function useSharedAllocationPlan(enabled: boolean, setAllocations: Dispat
         try {
             const data = await readPlan(await fetch(sharedPlanPath, { cache: 'no-store', signal }));
             if (signal?.aborted) return;
+            if (settingsVersion !== undefined && data.settingsVersion !== settingsVersion) {
+                setStatus('error');
+                setError('Academic Settings changed. Reload SMT to open the current plan.');
+                return;
+            }
             setPlan(data);
             if (data.version > 0 || resetDraft) {
                 setAllocations(previous => [
-                    ...previous.filter(allocation => !seniorPlanGroupIds.has(allocation.classGroupId)),
+                    ...previous.filter(allocation => !groupIds.has(allocation.classGroupId)),
                     ...data.allocations,
                 ]);
                 setDirty(false);
@@ -40,7 +50,7 @@ export function useSharedAllocationPlan(enabled: boolean, setAllocations: Dispat
             setError(cause instanceof Error && !(cause instanceof TypeError)
                 ? cause.message : 'The shared plan could not be opened. Check your connection and sign-in, then try again.');
         }
-    }, [setAllocations]);
+    }, [groupIds, setAllocations, settingsVersion]);
 
     useEffect(() => {
         if (!enabled) return;
@@ -57,11 +67,12 @@ export function useSharedAllocationPlan(enabled: boolean, setAllocations: Dispat
             const response = await fetch(sharedPlanPath, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ version: plan.version, allocations }),
+                body: JSON.stringify({ version: plan.version, settingsVersion: plan.settingsVersion, allocations }),
             });
             if (response.status === 409) {
                 setStatus('conflict');
-                setError('Someone saved a newer plan. Your edits are still on this screen. Open the latest plan before saving again.');
+                const result = await response.json();
+                setError(result.error || 'Someone saved a newer plan. Open the latest plan before saving again.');
                 return false;
             }
             setPlan(await readPlan(response));

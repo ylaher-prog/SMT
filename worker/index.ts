@@ -1,9 +1,13 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { DurableObjectNamespace, DurableObjectState, Fetcher, Request as WorkerRequest } from '@cloudflare/workers-types';
-import { MOCK_ALLOCATIONS } from '../constants';
-import { isSampleAllocation } from '../utils/allocationPlan';
-import { seniorPlanGroupIds, sharedPlanPath, type SharedAllocationPlan } from '../utils/sharedAllocationPlan';
-import type { TeacherAllocation } from '../types';
+import { z } from 'zod';
+import { MOCK_ALLOCATIONS, MOCK_TEACHERS } from '../constants';
+import { seniorPlanScope, sharedPlanPath, type SharedAllocationPlan } from '../utils/sharedAllocationPlan';
+import { AllocationRole, type TeacherAllocation } from '../types';
+import {
+    academicSetupPath, academicSetupSaveSchema, findSetupProblem, initialAcademicSetup, seniorGroups,
+    type AcademicSetup, type SavedAcademicSetup,
+} from '../utils/academicSetup';
 import { adminAssetsPath, sandboxSessionPath, type SandboxIdentity } from '../utils/sandboxAccess';
 
 interface Env {
@@ -16,8 +20,9 @@ interface Env {
 
 const jsonHeaders = { 'Cache-Control': 'no-store' };
 const respond = (data: unknown, status = 200) => Response.json(data, { status, headers: jsonHeaders });
-const maximumBodyBytes = 8192;
-const seededAllocations = MOCK_ALLOCATIONS.filter(allocation => seniorPlanGroupIds.has(allocation.classGroupId));
+const maximumBodyBytes = 192 * 1024;
+const sampleTeacherIds = new Set(MOCK_TEACHERS.filter(teacher =>
+    teacher.tenantIds.includes(seniorPlanScope.tenantId)).map(teacher => teacher.id));
 
 let keyset: ReturnType<typeof createRemoteJWKSet> | undefined;
 let keysetIssuer: string | undefined;
@@ -44,63 +49,101 @@ async function getIdentity(request: WorkerRequest, env: Env): Promise<SandboxIde
     }
 }
 
-function validAllocation(value: unknown): value is TeacherAllocation {
-    return isSampleAllocation(value) &&
-        seniorPlanGroupIds.has(value.classGroupId) &&
-        (value.id === `alloc-${value.classGroupId}-${value.subjectId}` ||
-            seededAllocations.some(allocation =>
-                allocation.id === value.id && allocation.classGroupId === value.classGroupId && allocation.subjectId === value.subjectId));
-}
+const planSaveSchema = z.object({
+    version: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    settingsVersion: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    allocations: z.array(z.object({
+        id: z.string().max(220),
+        classGroupId: z.string().max(100),
+        subjectId: z.string().max(100),
+        teacherId: z.string().max(100),
+        role: z.nativeEnum(AllocationRole),
+        tenantId: z.literal(seniorPlanScope.tenantId),
+    })).max(1200),
+});
 
-interface SaveRequest {
-    version: number;
-    allocations: TeacherAllocation[];
-}
-
-function parseSaveRequest(raw: string): SaveRequest | undefined {
-    try {
-        const value = JSON.parse(raw) as Partial<SaveRequest> | null;
-        if (!value || typeof value.version !== 'number' || !Number.isSafeInteger(value.version) ||
-            value.version < 0 || !Array.isArray(value.allocations) || !value.allocations.every(validAllocation)) return;
-        const slots = new Set(value.allocations.map(record => `${record.classGroupId}/${record.subjectId}`));
-        if (slots.size !== value.allocations.length) return;
-
-        return {
-            version: value.version,
-            allocations: value.allocations.map(({ id, classGroupId, subjectId, teacherId, role, tenantId }) =>
-                ({ id, classGroupId, subjectId, teacherId, role, tenantId })),
-        };
-    } catch {
-        return;
+function validAllocations(allocations: TeacherAllocation[], setup: AcademicSetup): boolean {
+    const groups = new Map(seniorGroups(setup).map(group => [group.id, group]));
+    const slots = new Set<string>();
+    for (const allocation of allocations) {
+        const { classGroupId, subjectId, teacherId, id } = allocation;
+        const key = `${classGroupId}/${subjectId}`;
+        if (slots.has(key) || !groups.get(classGroupId)?.subjectIds.includes(subjectId) ||
+            !sampleTeacherIds.has(teacherId) || (id !== `alloc-${classGroupId}-${subjectId}` &&
+                !MOCK_ALLOCATIONS.some(item => item.id === id && item.classGroupId === classGroupId && item.subjectId === subjectId))) return false;
+        slots.add(key);
     }
+    return true;
 }
 
-const initialPlan: SharedAllocationPlan = { version: 0, savedAt: null, allocations: seededAllocations };
+type StoredPlan = Omit<SharedAllocationPlan, 'settingsVersion'>;
+const initialPlan: StoredPlan = { version: 0, savedAt: null, allocations: MOCK_ALLOCATIONS };
 const storageKey = 'plan';
+const setupStorageKey = 'academic-setup';
 
 export class SeniorPhasePlan {
     constructor(private readonly state: DurableObjectState) {}
 
     async fetch(request: WorkerRequest): Promise<Response> {
+        const setupRequest = new URL(request.url).pathname === academicSetupPath;
         if (request.method === 'GET') {
-            return respond(await this.state.storage.get<SharedAllocationPlan>(storageKey) ?? initialPlan);
+            return this.state.storage.transaction(async transaction => {
+                const setup = await transaction.get<SavedAcademicSetup>(setupStorageKey) ?? initialAcademicSetup;
+                if (setupRequest) return respond(setup);
+                const plan = await transaction.get<StoredPlan>(storageKey) ?? initialPlan;
+                return respond({ ...plan, settingsVersion: setup.version });
+            });
         }
 
-        const input = parseSaveRequest(await request.text());
-        if (!input) return respond({ error: 'Use the built-in Senior Phase sample classes and teachers for the shared plan.' }, 400);
-        const saved = await this.state.storage.transaction(async transaction => {
-            const current = await transaction.get<SharedAllocationPlan>(storageKey) ?? initialPlan;
-            if (input.version !== current.version) return null;
+        let body: unknown;
+        try {
+            body = await request.json();
+        } catch {
+            return respond({ error: 'The request must contain valid JSON.' }, 400);
+        }
+        if (setupRequest) {
+            const input = academicSetupSaveSchema.safeParse(body);
+            if (!input.success) {
+                const issue = input.error.issues[0];
+                return respond({ error: `Check ${issue.path.length ? issue.path.join('.') : 'the setup'}. ${issue.message}` }, 400);
+            }
+            const problem = findSetupProblem(input.data.setup);
+            if (problem) return respond({ error: problem }, 400);
+            return this.state.storage.transaction(async transaction => {
+                const current = await transaction.get<SavedAcademicSetup>(setupStorageKey) ?? initialAcademicSetup;
+                if (current.version !== input.data.version) {
+                    return respond({ error: 'Someone saved newer academic settings. Open the latest setup before saving again.' }, 409);
+                }
+                const plan = await transaction.get<StoredPlan>(storageKey) ?? initialPlan;
+                if (!validAllocations(plan.allocations, input.data.setup)) {
+                    return respond({ error: 'This change would remove classes or subjects used in the shared plan. Clear the affected assignments and save the plan first.' }, 409);
+                }
+                const updated = { version: current.version + 1, savedAt: new Date().toISOString(), setup: input.data.setup };
+                await transaction.put(setupStorageKey, updated);
+                return respond(updated);
+            });
+        }
 
-            const updated: SharedAllocationPlan = {
-                version: current.version + 1,
-                savedAt: new Date().toISOString(),
-                allocations: input.allocations,
-            };
+        const input = planSaveSchema.safeParse(body);
+        if (!input.success) return respond({ error: 'The shared allocation plan is invalid.' }, 400);
+        const allocations = input.data.allocations as TeacherAllocation[];
+        return this.state.storage.transaction(async transaction => {
+            const setup = await transaction.get<SavedAcademicSetup>(setupStorageKey) ?? initialAcademicSetup;
+            if (setup.version !== input.data.settingsVersion) {
+                return respond({ error: 'Academic Settings changed. Reload SMT before saving a plan.' }, 409);
+            }
+            const current = await transaction.get<StoredPlan>(storageKey) ?? initialPlan;
+            if (input.data.version !== current.version) {
+                return respond({ error: 'Someone saved a newer plan. Open the latest version before saving again.' }, 409);
+            }
+            if (!validAllocations(allocations, setup.setup)) {
+                return respond({ error: 'Use classes in the saved Senior Phase setup and the built-in sandbox teachers.' }, 400);
+            }
+
+            const updated = { version: current.version + 1, savedAt: new Date().toISOString(), allocations };
             await transaction.put(storageKey, updated);
-            return updated;
+            return respond({ ...updated, settingsVersion: setup.version });
         });
-        return saved ? respond(saved) : respond({ error: 'Someone saved a newer plan. Open the latest version before saving again.' }, 409);
     }
 }
 
@@ -109,8 +152,9 @@ export default {
         const url = new URL(request.url);
         const sessionRequest = url.pathname === sandboxSessionPath;
         const sharedPlanRequest = url.pathname === sharedPlanPath;
+        const setupRequest = url.pathname === academicSetupPath;
         const settingsAsset = url.pathname.startsWith(adminAssetsPath);
-        if (!sessionRequest && !sharedPlanRequest && !settingsAsset) return env.ASSETS.fetch(request);
+        if (!sessionRequest && !sharedPlanRequest && !setupRequest && !settingsAsset) return env.ASSETS.fetch(request);
 
         const identity = await getIdentity(request, env);
         if (!identity) {
@@ -134,7 +178,7 @@ export default {
             return new Response(null, { status: 405, headers: { Allow: 'GET, PUT', ...jsonHeaders } });
         }
         if (request.method === 'PUT' && !identity.isSuperAdmin) {
-            return respond({ error: 'Only a Super Admin can save the shared plan.' }, 403);
+            return respond({ error: setupRequest ? 'Only a Super Admin can save Academic Setup.' : 'Only a Super Admin can save the shared plan.' }, 403);
         }
         const plan = env.SENIOR_PLAN.get(env.SENIOR_PLAN.idFromName('senior-phase-2026'));
         if (request.method === 'PUT') {

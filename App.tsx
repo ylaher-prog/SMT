@@ -12,6 +12,9 @@ import { MOCK_TEACHERS, MOCK_CLASS_GROUPS, MOCK_ACADEMIC_STRUCTURE, MOCK_PHASE_S
 import { getUserPermissions, hasPermission } from './permissions';
 import { getSubjectPeriods, getEffectiveLearnerCount } from './utils';
 import { loadSampleAllocationPlan } from './utils/allocationPlan';
+import { academicSetupDraft, initialAcademicSetup, seniorGroups, type AcademicSetup } from './utils/academicSetup';
+import { seniorPlanScope } from './utils/sharedAllocationPlan';
+import { useAcademicSetup } from './utils/useAcademicSetup';
 import { sandboxSessionPath, type SandboxIdentity } from './utils/sandboxAccess';
 import { generateNotification } from './utils/notifications';
 import { formatLogDetails } from './utils/logging';
@@ -132,6 +135,34 @@ const App: React.FC = () => {
     const [tenants, setTenants] = useState<Tenant[]>(MOCK_TENANTS);
     const [currentTenantId, setCurrentTenantId] = useState<string | null>(null);
 
+    const applyAcademicSetup = useCallback((setup: AcademicSetup) => {
+        const tenantId = seniorPlanScope.tenantId;
+        setAllAcademicStructure(previous => ({
+            ...previous,
+            academicYears: setup.academicYears,
+            grades: setup.grades,
+            modes: setup.modes,
+            curricula: [...previous.curricula.filter(item => item.tenantId !== tenantId), ...setup.curricula],
+            subjects: [...previous.subjects.filter(item => item.tenantId !== tenantId), ...setup.subjects],
+        }));
+        setAllPhaseStructures(previous => [...previous.filter(item => item.tenantId !== tenantId), ...setup.phases]);
+        setAllClassGroups(previous => [...previous.filter(item => item.tenantId !== tenantId), ...setup.classGroups]);
+        setAllAllocationSettings(previous => [
+            ...previous.filter(item => item.tenantId !== tenantId), setup.allocationSettings,
+        ]);
+        const capacity = new Map(setup.teacherCapacity.map(item => [item.teacherId, item]));
+        setAllTeachers(previous => previous.map(teacher => {
+            const limits = capacity.get(teacher.id);
+            return limits ? { ...teacher, maxLearners: limits.maxLearners, maxPeriodsByMode: limits.maxPeriodsByMode } : teacher;
+        }));
+        setCurrentAcademicYear(previous => setup.academicYears.includes(previous) ? previous : setup.academicYears[0]);
+    }, []);
+
+    const academicSetup = useAcademicSetup(isHostedSandbox, applyAcademicSetup);
+    const savedSetup = academicSetup.saved?.setup;
+    const sharedGroupIds = useMemo(() => new Set(seniorGroups(savedSetup ?? initialAcademicSetup.setup).map(group => group.id)), [savedSetup]);
+
+
     useEffect(() => {
         if (currentUser && currentUser.tenantIds.length > 0) {
             if (!currentTenantId || !currentUser.tenantIds.includes(currentTenantId)) {
@@ -207,6 +238,11 @@ const App: React.FC = () => {
 
     const { teachers, academicStructure, phaseStructures, classGroups, allocations, leaveRequests, observations, procurementRequests, parentQueries, timeGrids, timeConstraints, timetableHistory, taskBoards, workflows, allocationSettings, generalSettings, monitoringTemplates, auditLog, notifications, documents, changeRequests, parentQuerySlaSettings, leavePolicies, vendors, budgets, rateCards, payrollHistory, workflowTemplates, vacancies, applications, interviews, cpdCourses, teacherCpdRecords, assets, assetAssignments, programs } = tenantData;
     
+    const pilotGroups = allClassGroups.filter(group => group.tenantId === currentTenantId);
+    const unsavedSharedSetup = Boolean(savedSetup && currentTenantId === seniorPlanScope.tenantId &&
+        JSON.stringify(academicSetupDraft(academicStructure, phaseStructures, pilotGroups, allocationSettings, teachers)) !==
+            JSON.stringify(savedSetup));
+
     const permissions = useMemo(() => {
         const userPermissions = currentUser ? getUserPermissions(currentUser, academicStructure.positions) : [];
         if (canManageSandbox) return userPermissions;
@@ -334,7 +370,7 @@ const App: React.FC = () => {
                 return <AcademicTeam teachers={teachers} setTeachers={setAllTeachers} academicStructure={academicStructure} phaseStructures={phaseStructures} workloads={workloads} allocations={allocations} classGroups={classGroups} leaveRequests={leaveRequests} observations={observations} monitoringTemplates={monitoringTemplates} timeGrids={timeGrids} timetableHistory={timetableHistory} permissions={permissions} currentUser={currentUser} logAction={logAction} initialFilters={teacherListFilters} onClearInitialFilters={() => setTeacherListFilters(null)} documents={documents} setDocuments={setAllDocuments} changeRequests={changeRequests} setChangeRequests={setAllChangeRequests} auditLog={auditLog} currentTenantId={currentTenantId} cpdCourses={cpdCourses} teacherCpdRecords={teacherCpdRecords} setTeacherCpdRecords={setAllTeacherCpdRecords} assets={assets} setAssets={setAllAssets} assetAssignments={assetAssignments} setAssetAssignments={setAllAssetAssignments} />;
             case 'allocations':
                 // FIX: Pass currentTenantId to Allocations component
-                return <Allocations key={`${currentTenantId}:${currentAcademicYear}`} currentAcademicYear={currentAcademicYear} teachers={teachers} setTeachers={setAllTeachers} classGroups={classGroups} allocations={allocations} academicStructure={academicStructure} phaseStructures={phaseStructures} setAllocations={setAllAllocations} teacherWorkloads={workloads} allocationSettings={allocationSettings} generalSettings={generalSettings} timeGrids={timeGrids} timetableHistory={timetableHistory} permissions={permissions} currentTenantId={currentTenantId}/>;
+                return <Allocations key={`${currentTenantId}:${currentAcademicYear}`} sharedGroupIds={sharedGroupIds} settingsVersion={academicSetup.saved?.version} settingsError={academicSetup.error} unsavedSharedSetup={unsavedSharedSetup} currentAcademicYear={currentAcademicYear} teachers={teachers} setTeachers={setAllTeachers} classGroups={classGroups} allocations={allocations} academicStructure={academicStructure} phaseStructures={phaseStructures} setAllocations={setAllAllocations} teacherWorkloads={workloads} allocationSettings={allocationSettings} generalSettings={generalSettings} timeGrids={timeGrids} timetableHistory={timetableHistory} permissions={permissions} currentTenantId={currentTenantId}/>;
             case 'timetable':
                 // FIX: Pass currentTenantId to Timetable component
                 return <Timetable timeGrids={timeGrids} setTimeGrids={setAllTimeGrids} timeConstraints={timeConstraints} setTimeConstraints={setAllTimeConstraints} timetableHistory={timetableHistory} setTimetableHistory={setAllTimetableHistory} teachers={teachers} classGroups={classGroups} setClassGroups={setAllClassGroups} allocations={allocations} academicStructure={academicStructure} currentAcademicYear={currentAcademicYear} permissions={permissions} logAction={logAction} currentTenantId={currentTenantId} />;
@@ -369,7 +405,14 @@ const App: React.FC = () => {
                 }
                 // FIX: Pass currentTenantId to Settings component
                 // FIX: Pass programs and setAllPrograms to Settings component
-                return <Settings teachers={teachers} setTeachers={setAllTeachers} academicStructure={academicStructure} setAcademicStructure={setAllAcademicStructure} phaseStructures={phaseStructures} setPhaseStructures={setAllPhaseStructures} classGroups={classGroups} setClassGroups={setAllClassGroups} allocationSettings={allocationSettings} setAllocationSettings={handleSetAllocationSettings} generalSettings={generalSettings} setGeneralSettings={handleSetGeneralSettings} currentUser={currentUser} onResetState={resetStateToDefault} currentAcademicYear={currentAcademicYear} permissions={permissions} auditLog={auditLog} logAction={logAction} allocations={allocations} workloads={workloads} vacancies={vacancies} setVacancies={setAllVacancies} budgets={budgets} currentTenantId={currentTenantId} cpdCourses={cpdCourses} setCpdCourses={setAllCpdCourses} programs={programs} setAllPrograms={setAllPrograms} />;
+                if (isHostedSandbox && currentTenantId === seniorPlanScope.tenantId && !academicSetup.saved) {
+                    return <section aria-busy={academicSetup.busy}>
+                        <p role={academicSetup.error ? 'alert' : 'status'}>{academicSetup.error || 'Opening shared Academic Setup…'}</p>
+                        {!academicSetup.busy && <button className="mt-3 rounded-md border px-3 py-2" onClick={() => void academicSetup.load()}>Try again</button>}
+                    </section>;
+                }
+                return <Settings key={currentTenantId} sharedSetup={isHostedSandbox && currentTenantId === seniorPlanScope.tenantId ? academicSetup : undefined}
+                    setupGroups={pilotGroups} teachers={teachers} setTeachers={setAllTeachers} academicStructure={academicStructure} setAcademicStructure={setAllAcademicStructure} phaseStructures={phaseStructures} setPhaseStructures={setAllPhaseStructures} classGroups={classGroups} setClassGroups={setAllClassGroups} allocationSettings={allocationSettings} setAllocationSettings={handleSetAllocationSettings} generalSettings={generalSettings} setGeneralSettings={handleSetGeneralSettings} currentUser={currentUser} onResetState={resetStateToDefault} currentAcademicYear={currentAcademicYear} permissions={permissions} auditLog={auditLog} logAction={logAction} allocations={allocations} workloads={workloads} vacancies={vacancies} setVacancies={setAllVacancies} budgets={budgets} currentTenantId={currentTenantId} cpdCourses={cpdCourses} setCpdCourses={setAllCpdCourses} programs={programs} setAllPrograms={setAllPrograms} />;
             case 'recruitment':
                  // FIX: Pass currentTenantId to Recruitment component
                  return <Recruitment vacancies={vacancies} setVacancies={setAllVacancies} candidates={candidates} applications={applications} setApplications={setAllApplications} interviews={interviews} academicStructure={academicStructure} teachers={teachers} setTeachers={setAllTeachers} permissions={permissions} logAction={logAction} currentTenantId={currentTenantId} />;

@@ -8,7 +8,7 @@ import { AllocationRole, AllocationStrategy } from '../types';
 import { hasPermission } from '../permissions';
 import { canTeachSubject, getSubjectPeriods, getEffectiveLearnerCount } from '../utils';
 import { saveSampleAllocationPlan } from '../utils/allocationPlan';
-import { seniorPlanGroupIds, seniorPlanScope } from '../utils/sharedAllocationPlan';
+import { seniorPlanScope } from '../utils/sharedAllocationPlan';
 import { useSharedAllocationPlan } from '../utils/useSharedAllocationPlan';
 import AllocationCell from './AllocationCell';
 import AllocationTeacherDashboard from './AllocationTeacherDashboard';
@@ -32,6 +32,10 @@ interface AllocationsProps {
     permissions: Permission[];
     currentTenantId: string;
     currentAcademicYear: string;
+    sharedGroupIds: ReadonlySet<string>;
+    settingsVersion?: number;
+    settingsError: string;
+    unsavedSharedSetup: boolean;
 }
 
 type AllocationsTab = 'builder' | 'data';
@@ -51,7 +55,7 @@ function slotKey(groupId: string, subjectId: string): string {
 
 const Allocations = ({
     teachers, setTeachers, classGroups, allocations, academicStructure, phaseStructures, setAllocations,
-    teacherWorkloads, allocationSettings, generalSettings, timeGrids, timetableHistory, permissions, currentTenantId, currentAcademicYear,
+    teacherWorkloads, allocationSettings, generalSettings, timeGrids, timetableHistory, permissions, currentTenantId, currentAcademicYear, sharedGroupIds, settingsVersion, settingsError, unsavedSharedSetup,
 }: AllocationsProps) => {
     const [activeTab, setActiveTab] = useState<AllocationsTab>('builder');
     const [phaseId, setPhaseId] = useState(() => phaseStructures[0]?.id ?? 'all');
@@ -65,9 +69,9 @@ const Allocations = ({
     const sharedYear = import.meta.env.PROD && currentTenantId === seniorPlanScope.tenantId &&
         currentAcademicYear === seniorPlanScope.academicYear;
     const sharedPhase = sharedYear && phase?.id === seniorPlanScope.phaseId;
-    const sharedPlan = useSharedAllocationPlan(sharedYear, setAllocations);
-    const sharedBusy = sharedYear && (sharedPlan.status === 'loading' || sharedPlan.status === 'saving');
-    const editingDisabled = sharedBusy || (sharedYear && sharedPlan.status === 'error');
+    const sharedPlan = useSharedAllocationPlan(sharedYear && settingsVersion !== undefined, sharedGroupIds, settingsVersion, setAllocations);
+    const sharedBusy = sharedYear && (settingsVersion === undefined || sharedPlan.status === 'loading' || sharedPlan.status === 'saving');
+    const editingDisabled = sharedBusy || (sharedYear && (unsavedSharedSetup || sharedPlan.status === 'error'));
     const phaseGroups = classGroups.filter(group =>
         !phase || (phase.grades.includes(group.grade) && phase.curriculumIds.includes(group.curriculumId))
     );
@@ -208,17 +212,17 @@ const Allocations = ({
     async function handleSave() {
         if (sharedPhase) {
             setFeedback(undefined);
-            if (phaseGroups.some(group => !seniorPlanGroupIds.has(group.id))) {
-                setFeedback({ text: 'The shared plan supports the built-in Senior Phase classes. Custom classes last for this session.', error: true });
+            if (phaseGroups.some(group => !sharedGroupIds.has(group.id))) {
+                setFeedback({ text: 'Save your class changes in Academic Setup before saving the shared plan.', error: true });
                 return;
             }
-            const assignments = allocations.filter(allocation => seniorPlanGroupIds.has(allocation.classGroupId));
+            const assignments = allocations.filter(allocation => sharedGroupIds.has(allocation.classGroupId));
             if (await sharedPlan.save(assignments)) {
                 setFeedback({ text: 'Shared plan saved. Staff can open this version on any device.' });
             }
             return;
         }
-        if (sharedYear && phaseGroups.some(group => seniorPlanGroupIds.has(group.id))) return;
+        if (sharedYear && phaseGroups.some(group => sharedGroupIds.has(group.id))) return;
         try {
             saveSampleAllocationPlan(allocations, phaseGroups);
             setFeedback({ text: 'Plan saved in this browser. It will reopen here after a reload.' });
@@ -233,7 +237,7 @@ const Allocations = ({
         void sharedPlan.load({ resetDraft: true });
     }
 
-    const localSaveAvailable = !sharedYear || !phaseGroups.some(group => seniorPlanGroupIds.has(group.id));
+    const localSaveAvailable = !sharedYear || !phaseGroups.some(group => sharedGroupIds.has(group.id));
     const changeFilter = (name: FilterName, selectedValues: string[]) =>
         setFilters(previous => ({ ...previous, [name]: selectedValues }));
 
@@ -264,10 +268,10 @@ const Allocations = ({
                             </div>
                             <div className="flex flex-wrap gap-2">
                                 {canAutoAllocate && <button className={secondaryButton} disabled={editingDisabled || !openSlots.length} onClick={handleAutoAllocate}>Fill open slots</button>}
-                                {sharedPhase && <button className={secondaryButton} disabled={sharedBusy} onClick={reopenSharedPlan}>Open latest plan</button>}
+                                {sharedPhase && <button className={secondaryButton} disabled={sharedBusy || unsavedSharedSetup} onClick={reopenSharedPlan}>Open latest plan</button>}
                                 {canEdit && (sharedPhase || localSaveAvailable) && (
                                     <button className={primaryButton}
-                                        disabled={!phaseGroups.length || (sharedPhase && sharedPlan.status !== 'ready')}
+                                        disabled={!phaseGroups.length || (sharedPhase && (editingDisabled || sharedPlan.status !== 'ready'))}
                                         onClick={handleSave}>{sharedPhase ? 'Save shared plan' : 'Save plan'}</button>
                                 )}
                             </div>
@@ -277,12 +281,18 @@ const Allocations = ({
                         </p>
                         {sharedPhase && (
                             <p className="mt-2 text-sm text-brand-text-light dark:text-slate-300">
-                                {sharedPlan.status === 'loading' ? 'Opening shared plan…' :
+                                {(settingsVersion === undefined || sharedPlan.status === 'loading') ? 'Opening shared plan…' :
                                     sharedPlan.status === 'saving' ? 'Saving shared plan…' :
                                     sharedPlan.plan?.savedAt ? `Shared version ${sharedPlan.plan.version} · saved ${new Date(sharedPlan.plan.savedAt).toLocaleString()}` :
                                     canEdit ? 'Save this plan to share it with staff who can access SMT.' :
                                     'A Super Admin can save the shared plan.'}
                             </p>
+                        )}
+                        {sharedPhase && unsavedSharedSetup && (
+                            <p role="status" className="mt-2 text-sm text-brand-text-light dark:text-slate-300">Save or reopen Academic Setup in Settings before editing the shared plan.</p>
+                        )}
+                        {sharedPhase && settingsVersion === undefined && settingsError && (
+                            <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">Academic Setup could not be opened. Reload SMT to try again.</p>
                         )}
                         {sharedYear && sharedPlan.error && (
                             <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{sharedPlan.error}</p>
