@@ -5,12 +5,13 @@ import Dashboard from './components/Dashboard';
 
 // FIX: Add Vendor and Budget to type imports
 // FIX: Add Program to type imports to resolve downstream prop error
-import type { Teacher, AcademicStructure, TeacherWorkload, PhaseStructure, TeacherAllocation, ClassGroup, LeaveRequest, Observation, MonitoringTemplate, TimetableHistoryEntry, TimeGrid, Permission, Page, Subject, AllocationSettings, GeneralSettings, TimeConstraint, ParentQuery, TaskBoard, Workflow, AuditLog, Notification, ProcurementRequest, TeacherDocument, ProfileChangeRequest, ParentQuerySlaSetting, LeavePolicy, Vendor, Budget, RateCard, PayrollRun, WorkflowTemplate, Vacancy, Candidate, Application, Interview, Tenant, CpdCourse, TeacherCpdRecord, Asset, AssetAssignment, Program } from './types';
+import type { Teacher, AcademicStructure, PhaseStructure, TeacherAllocation, ClassGroup, LeaveRequest, Observation, MonitoringTemplate, TimetableHistoryEntry, TimeGrid, Permission, Page, Subject, AllocationSettings, GeneralSettings, TimeConstraint, ParentQuery, TaskBoard, Workflow, AuditLog, Notification, ProcurementRequest, TeacherDocument, ProfileChangeRequest, ParentQuerySlaSetting, LeavePolicy, Vendor, Budget, RateCard, PayrollRun, WorkflowTemplate, Vacancy, Candidate, Application, Interview, Tenant, CpdCourse, TeacherCpdRecord, Asset, AssetAssignment, Program } from './types';
 
 // FIX: Add MOCK_PROGRAMS to imports
 import { MOCK_TEACHERS, MOCK_CLASS_GROUPS, MOCK_ACADEMIC_STRUCTURE, MOCK_PHASE_STRUCTURES, DEFAULT_TIME_GRIDS, DEFAULT_ALLOCATION_SETTINGS, DEFAULT_GENERAL_SETTINGS, DEFAULT_MONITORING_TEMPLATES, MOCK_TASK_BOARDS, MOCK_WORKFLOWS, MOCK_DOCUMENTS, MOCK_CHANGE_REQUESTS, MOCK_PARENT_QUERIES, MOCK_PARENT_QUERY_SLA_SETTINGS, MOCK_LEAVE_POLICIES, MOCK_VENDORS, MOCK_BUDGETS, MOCK_PROCUREMENT_REQUESTS, MOCK_RATE_CARDS, MOCK_WORKFLOW_TEMPLATES, MOCK_VACANCIES, MOCK_CANDIDATES, MOCK_APPLICATIONS, MOCK_INTERVIEWS, MOCK_TENANTS, MOCK_CPD_COURSES, MOCK_TEACHER_CPD_RECORDS, MOCK_ASSETS, MOCK_ASSET_ASSIGNMENTS, MOCK_PROGRAMS } from './constants';
 import { getUserPermissions, hasPermission } from './permissions';
-import { getSubjectPeriods, getEffectiveLearnerCount } from './utils';
+import { calculateTeacherWorkloads } from './utils/teacherWorkloads';
+import { useSharedAllocationPlan } from './utils/useSharedAllocationPlan';
 import { loadSampleAllocationPlan } from './utils/allocationPlan';
 import { academicSetupDraft, initialAcademicSetup, seniorGroups, type AcademicSetup } from './utils/academicSetup';
 import { seniorPlanScope } from './utils/sharedAllocationPlan';
@@ -161,7 +162,12 @@ const App: React.FC = () => {
     const academicSetup = useAcademicSetup(isHostedSandbox, applyAcademicSetup);
     const savedSetup = academicSetup.saved?.setup;
     const sharedGroupIds = useMemo(() => new Set(seniorGroups(savedSetup ?? initialAcademicSetup.setup).map(group => group.id)), [savedSetup]);
-
+    const sharedPlan = useSharedAllocationPlan(
+        isHostedSandbox && academicSetup.saved !== undefined,
+        sharedGroupIds,
+        academicSetup.saved?.version,
+        setAllAllocations,
+    );
 
     useEffect(() => {
         if (currentUser && currentUser.tenantIds.length > 0) {
@@ -283,39 +289,35 @@ const App: React.FC = () => {
         console.log(`Mock DB Update: Set notifications ${notificationIds.join(', ')} to read=${readStatus}`);
     }, []);
 
-    const workloads = useMemo(() => {
-        const newWorkloads = new Map<string, TeacherWorkload>();
-        const subjectMap = new Map(academicStructure.subjects.map(s => [s.id, s]));
-        const groupMap = new Map(classGroups.map(g => [g.id, g]));
-        const curriculumMap = new Map(academicStructure.curricula.map(c => [c.id, c.name]));
-
-        teachers.forEach(teacher => {
-            const workload: TeacherWorkload = {
-                totalPeriods: 0, totalLearners: 0, totalClasses: 0, periodsByMode: {},
-            };
-            const teacherAllocations = allocations.filter(a => a.teacherId === teacher.id);
-            const assignedGroupIds = new Set<string>();
-
-            teacherAllocations.forEach(alloc => {
-                const group = groupMap.get(alloc.classGroupId);
-                const subject = subjectMap.get(alloc.subjectId);
-                if (group && subject) {
-                    const curriculumName = curriculumMap.get(group.curriculumId) || '';
-                    const periods = getSubjectPeriods(subject, group.curriculumId, group.grade, group.mode);
-                    workload.totalPeriods += periods;
-                    workload.periodsByMode[group.mode] = (workload.periodsByMode[group.mode] || 0) + periods;
-                    if (!assignedGroupIds.has(group.id)) {
-                        workload.totalLearners += getEffectiveLearnerCount(subject, group, subjectMap);
-                        workload.totalClasses++;
-                        assignedGroupIds.add(group.id);
-                    }
-                }
-            });
-            newWorkloads.set(teacher.id, workload);
+    const workloads = useMemo(() => calculateTeacherWorkloads(teachers, allocations, classGroups, academicStructure.subjects),
+        [teachers, allocations, classGroups, academicStructure.subjects]);
+    const isSeniorWorkspace = isHostedSandbox && currentTenantId === seniorPlanScope.tenantId &&
+        currentAcademicYear === seniorPlanScope.academicYear;
+    const savedClassGroups = useMemo(() => savedSetup?.classGroups.filter(group => group.academicYear === currentAcademicYear),
+        [savedSetup, currentAcademicYear]);
+    const savedSeniorGroups = useMemo(() => savedSetup ? seniorGroups(savedSetup) : [], [savedSetup]);
+    const savedTeachers = useMemo(() => {
+        if (!isSeniorWorkspace || !savedSetup) return teachers;
+        const capacities = new Map<string, AcademicSetup['teacherCapacity'][number]>(
+            savedSetup.teacherCapacity.map(capacity => [capacity.teacherId, capacity]),
+        );
+        return teachers.map(teacher => {
+            const capacity = capacities.get(teacher.id);
+            return capacity ? { ...teacher, maxLearners: capacity.maxLearners, maxPeriodsByMode: capacity.maxPeriodsByMode } : teacher;
         });
-        return newWorkloads;
-    }, [teachers, allocations, classGroups, academicStructure.subjects, academicStructure.curricula]);
-    
+    }, [isSeniorWorkspace, savedSetup, teachers]);
+    const publishedPlan = isSeniorWorkspace && sharedPlan.plan?.settingsVersion === academicSetup.saved?.version ? sharedPlan.plan : undefined;
+    const publishedAllocations = useMemo(() => publishedPlan ? [
+        ...allocations.filter(allocation => !sharedGroupIds.has(allocation.classGroupId)),
+        ...publishedPlan.allocations,
+    ] : allocations, [allocations, sharedGroupIds, publishedPlan]);
+    const publishedClassGroups = publishedPlan && savedClassGroups ? savedClassGroups : classGroups;
+    const publishedSubjects = publishedPlan && savedSetup ? savedSetup.subjects : academicStructure.subjects;
+    const publishedPhases = publishedPlan && savedSetup ? savedSetup.phases : phaseStructures;
+    const publishedWorkloads = useMemo(() => publishedPlan ?
+        calculateTeacherWorkloads(savedTeachers, publishedAllocations, publishedClassGroups, publishedSubjects) : workloads,
+        [publishedPlan, publishedAllocations, publishedClassGroups, publishedSubjects, savedTeachers, workloads]);
+
     const logAction = useCallback((action: string, details: any) => {
         if (!currentUser || !currentTenantId) return;
         const newLog: AuditLog = {
@@ -363,14 +365,28 @@ const App: React.FC = () => {
     const renderPage = () => {
         switch (activePage) {
             case 'dashboard':
-                return <Dashboard teachers={teachers} workloads={workloads} phaseStructures={phaseStructures} allocations={allocations} classGroups={classGroups} onShowOverloaded={hasPermission(permissions, 'view:academic-team') ? showOverloadedTeachers : undefined} selectedPhaseId={selectedPhaseId} selectedCurriculum={selectedCurriculum} selectedMode={selectedMode} cpdCourses={cpdCourses} teacherCpdRecords={teacherCpdRecords}/>;
+                if (isSeniorWorkspace && !publishedPlan) {
+                    const error = academicSetup.error || sharedPlan.error;
+                    return <section className="max-w-xl rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900">
+                        <h2 className="font-semibold">Senior Phase dashboard</h2>
+                        <p className="mt-2 text-sm" role={error ? 'alert' : 'status'}>{error || 'Opening the saved allocation plan…'}</p>
+                        {error && <button type="button" className="mt-3 rounded-md border px-3 py-2 text-sm" onClick={() => {
+                            if (academicSetup.error || !academicSetup.saved) void academicSetup.load();
+                            else if (sharedPlan.error.startsWith('Academic Settings changed.')) window.location.reload();
+                            else void sharedPlan.load();
+                        }}>Try again</button>}
+                    </section>;
+                }
+                return <Dashboard publishedPlan={publishedPlan} onOpenAllocations={() => setActivePage('allocations')} canEditAllocations={hasPermission(permissions, 'edit:allocations')} teachers={savedTeachers} workloads={publishedWorkloads} phaseStructures={publishedPhases} allocations={publishedAllocations} classGroups={publishedClassGroups} onShowOverloaded={hasPermission(permissions, 'view:academic-team') ? showOverloadedTeachers : undefined} selectedPhaseId={selectedPhaseId} selectedCurriculum={selectedCurriculum} selectedMode={selectedMode} cpdCourses={cpdCourses} teacherCpdRecords={teacherCpdRecords}/>;
             case 'academic-team':
                 // FIX: Pass currentTenantId to AcademicTeam component
                 // FIX: Pass the 'setAssets' prop down to the AcademicTeam component to resolve a downstream missing prop error.
                 return <AcademicTeam teachers={teachers} setTeachers={setAllTeachers} academicStructure={academicStructure} phaseStructures={phaseStructures} workloads={workloads} allocations={allocations} classGroups={classGroups} leaveRequests={leaveRequests} observations={observations} monitoringTemplates={monitoringTemplates} timeGrids={timeGrids} timetableHistory={timetableHistory} permissions={permissions} currentUser={currentUser} logAction={logAction} initialFilters={teacherListFilters} onClearInitialFilters={() => setTeacherListFilters(null)} documents={documents} setDocuments={setAllDocuments} changeRequests={changeRequests} setChangeRequests={setAllChangeRequests} auditLog={auditLog} currentTenantId={currentTenantId} cpdCourses={cpdCourses} teacherCpdRecords={teacherCpdRecords} setTeacherCpdRecords={setAllTeacherCpdRecords} assets={assets} setAssets={setAllAssets} assetAssignments={assetAssignments} setAssetAssignments={setAllAssetAssignments} />;
             case 'allocations':
                 // FIX: Pass currentTenantId to Allocations component
-                return <Allocations key={`${currentTenantId}:${currentAcademicYear}`} sharedGroupIds={sharedGroupIds} settingsVersion={academicSetup.saved?.version} settingsError={academicSetup.error} unsavedSharedSetup={unsavedSharedSetup} currentAcademicYear={currentAcademicYear} teachers={teachers} setTeachers={setAllTeachers} classGroups={classGroups} allocations={allocations} academicStructure={academicStructure} phaseStructures={phaseStructures} setAllocations={setAllAllocations} teacherWorkloads={workloads} allocationSettings={allocationSettings} generalSettings={generalSettings} timeGrids={timeGrids} timetableHistory={timetableHistory} permissions={permissions} currentTenantId={currentTenantId}/>;
+                return <Allocations key={`${currentTenantId}:${currentAcademicYear}`} sharedGroupIds={sharedGroupIds} sharedPlan={sharedPlan}
+                    published={{ classGroups: savedSeniorGroups, subjects: publishedSubjects, teachers: savedTeachers, workloads: publishedWorkloads }}
+                    onOpenSettings={hasPermission(permissions, 'view:settings') ? () => setActivePage('settings') : undefined} settingsVersion={academicSetup.saved?.version} settingsError={academicSetup.error} unsavedSharedSetup={unsavedSharedSetup} currentAcademicYear={currentAcademicYear} teachers={teachers} setTeachers={setAllTeachers} classGroups={classGroups} allocations={allocations} academicStructure={academicStructure} phaseStructures={phaseStructures} setAllocations={setAllAllocations} teacherWorkloads={workloads} allocationSettings={allocationSettings} generalSettings={generalSettings} timeGrids={timeGrids} timetableHistory={timetableHistory} permissions={permissions} currentTenantId={currentTenantId}/>;
             case 'timetable':
                 // FIX: Pass currentTenantId to Timetable component
                 return <Timetable timeGrids={timeGrids} setTimeGrids={setAllTimeGrids} timeConstraints={timeConstraints} setTimeConstraints={setAllTimeConstraints} timetableHistory={timetableHistory} setTimetableHistory={setAllTimetableHistory} teachers={teachers} classGroups={classGroups} setClassGroups={setAllClassGroups} allocations={allocations} academicStructure={academicStructure} currentAcademicYear={currentAcademicYear} permissions={permissions} logAction={logAction} currentTenantId={currentTenantId} />;
@@ -411,7 +427,7 @@ const App: React.FC = () => {
                         {!academicSetup.busy && <button className="mt-3 rounded-md border px-3 py-2" onClick={() => void academicSetup.load()}>Try again</button>}
                     </section>;
                 }
-                return <Settings key={currentTenantId} sharedSetup={isHostedSandbox && currentTenantId === seniorPlanScope.tenantId ? academicSetup : undefined}
+                return <Settings onOpenAllocations={isSeniorWorkspace ? () => setActivePage('allocations') : undefined} key={currentTenantId} sharedSetup={isHostedSandbox && currentTenantId === seniorPlanScope.tenantId ? academicSetup : undefined}
                     setupGroups={pilotGroups} teachers={teachers} setTeachers={setAllTeachers} academicStructure={academicStructure} setAcademicStructure={setAllAcademicStructure} phaseStructures={phaseStructures} setPhaseStructures={setAllPhaseStructures} classGroups={classGroups} setClassGroups={setAllClassGroups} allocationSettings={allocationSettings} setAllocationSettings={handleSetAllocationSettings} generalSettings={generalSettings} setGeneralSettings={handleSetGeneralSettings} currentUser={currentUser} onResetState={resetStateToDefault} currentAcademicYear={currentAcademicYear} permissions={permissions} auditLog={auditLog} logAction={logAction} allocations={allocations} workloads={workloads} vacancies={vacancies} setVacancies={setAllVacancies} budgets={budgets} currentTenantId={currentTenantId} cpdCourses={cpdCourses} setCpdCourses={setAllCpdCourses} programs={programs} setAllPrograms={setAllPrograms} />;
             case 'recruitment':
                  // FIX: Pass currentTenantId to Recruitment component

@@ -4,6 +4,7 @@ import type { Teacher, TeacherWorkload, PhaseStructure, ClassGroup, TeacherAlloc
 import { EmploymentStatus } from '../types';
 import { UserGroupIcon, ClockIcon, ExclamationTriangleIcon } from './Icons';
 import { isTeacherOverloaded } from '../utils';
+import { seniorPlanScope, type SharedAllocationPlan } from '../utils/sharedAllocationPlan';
 import KpiCard from './KpiCard';
 import CpdExpiryWidget from './CpdExpiryWidget';
 
@@ -15,6 +16,9 @@ interface DashboardProps {
     phaseStructures: PhaseStructure[];
     allocations: TeacherAllocation[];
     classGroups: ClassGroup[];
+    publishedPlan?: SharedAllocationPlan;
+    onOpenAllocations: () => void;
+    canEditAllocations: boolean;
     onShowOverloaded?: (teacherIds: string[]) => void;
     selectedPhaseId: string;
     selectedCurriculum: string;
@@ -26,6 +30,7 @@ interface DashboardProps {
 const Dashboard = ({
     teachers, workloads, phaseStructures, allocations, classGroups, onShowOverloaded,
     selectedPhaseId, selectedCurriculum, selectedMode, cpdCourses, teacherCpdRecords,
+    publishedPlan, onOpenAllocations, canEditAllocations,
 }: DashboardProps) => {
     const phase = phaseStructures.find(item => item.id === selectedPhaseId);
     const hasFilters = Boolean(phase) || selectedCurriculum !== 'all' || selectedMode !== 'all';
@@ -60,6 +65,21 @@ const Dashboard = ({
 
     return (
         <div className="mx-auto max-w-screen-2xl space-y-5">
+            {publishedPlan && (
+                <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-brand-navy p-5 text-white sm:p-6">
+                    <div>
+                        <p className="text-sm font-medium text-slate-200">Senior Phase · {seniorPlanScope.academicYear}</p>
+                        <h2 className="mt-1 text-2xl font-semibold">Shared allocation plan</h2>
+                        <p className="mt-1 text-sm text-slate-200">
+                            {publishedPlan.savedAt ? `Version ${publishedPlan.version} · Saved ${new Date(publishedPlan.savedAt).toLocaleString()}` : 'Sample plan'}
+                        </p>
+                    </div>
+                    <button type="button" onClick={onOpenAllocations}
+                        className="rounded-md bg-white px-3 py-2 text-sm font-semibold text-brand-navy hover:bg-slate-100">
+                        {canEditAllocations ? 'Open allocations' : 'Open shared plan'}
+                    </button>
+                </section>
+            )}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <KpiCard title="Active Teachers" value={activeTeachers.length} icon={<UserGroupIcon />} iconBgColor="bg-sky-100 dark:bg-sky-900/50" iconTextColor="text-sky-600 dark:text-sky-400" />
                 <KpiCard title="Learners in Class Groups" value={learners.toLocaleString()} icon={<ClockIcon />} iconBgColor="bg-indigo-100 dark:bg-indigo-900/50" iconTextColor="text-indigo-600 dark:text-indigo-400" />

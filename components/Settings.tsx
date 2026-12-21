@@ -40,6 +40,7 @@ interface SettingsProps {
   classGroups: ClassGroup[];
   setupGroups: ClassGroup[];
   sharedSetup?: ReturnType<typeof useAcademicSetup>;
+  onOpenAllocations?: () => void;
   setClassGroups: React.Dispatch<React.SetStateAction<ClassGroup[]>>;
   allocationSettings: AllocationSettings;
   setAllocationSettings: (settings: AllocationSettings) => void;
@@ -72,7 +73,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
     teachers, setTeachers, 
     academicStructure, setAcademicStructure, 
     phaseStructures, setPhaseStructures,
-    classGroups, setClassGroups, setupGroups, sharedSetup,
+    classGroups, setClassGroups, setupGroups, sharedSetup, onOpenAllocations,
     allocationSettings, setAllocationSettings,
     generalSettings, setGeneralSettings,
     currentUser,
@@ -198,7 +199,8 @@ const Settings: React.FC<SettingsProps> = (props) => {
               <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900 sm:p-5" aria-busy={sharedSetup.busy}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="font-semibold">Shared academic setup</h2>
+                    <h2 className="text-lg font-semibold">Shared academic setup</h2>
+                    <p className="mt-1 text-sm text-brand-text-light dark:text-slate-300">Set up classes, subjects, and teacher capacity for allocations.</p>
                     <p role="status" className="mt-1 text-sm text-brand-text-light dark:text-slate-300">
                       {sharedSetup.busy ? 'Updating academic setup…' :
                         setupHasChanges ? 'You have unsaved changes.' :
@@ -207,6 +209,9 @@ const Settings: React.FC<SettingsProps> = (props) => {
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
+                    {onOpenAllocations && <button type="button" disabled={sharedSetup.busy || !sharedSetup.saved || setupHasChanges}
+                      onClick={onOpenAllocations}
+                      className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50 dark:border-slate-600">Open allocations</button>}
                     <button type="button" disabled={sharedSetup.busy} onClick={openSavedSetup}
                       className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50 dark:border-slate-600">Open saved setup</button>
                     <button type="button" disabled={sharedSetup.busy || !setupHasChanges} onClick={() => void sharedSetup.save(setupDraft)}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { TeacherAllocation } from '../types';
 import { sharedPlanPath, type SharedAllocationPlan } from './sharedAllocationPlan';
 
@@ -23,6 +23,12 @@ export function useSharedAllocationPlan(
     const [status, setStatus] = useState<PlanStatus>(enabled ? 'loading' : 'ready');
     const [error, setError] = useState('');
     const [dirty, setDirty] = useState(false);
+    const draft = useRef(false);
+    const draftBase = useRef<SharedAllocationPlan>();
+    const markChanged = () => {
+        draft.current = true;
+        setDirty(true);
+    };
 
     const load = useCallback(async ({ signal, resetDraft }: { signal?: AbortSignal; resetDraft?: boolean } = {}) => {
         setStatus('loading');
@@ -36,11 +42,18 @@ export function useSharedAllocationPlan(
                 return;
             }
             setPlan(data);
-            if (data.version > 0 || resetDraft) {
+            if (draft.current && !resetDraft && draftBase.current?.version !== data.version) {
+                setStatus('conflict');
+                setError('Someone saved a newer plan. Your edits are still on this device. Open the latest plan before saving again.');
+                return;
+            }
+            draftBase.current = data;
+            if (!draft.current || resetDraft) {
                 setAllocations(previous => [
                     ...previous.filter(allocation => !groupIds.has(allocation.classGroupId)),
                     ...data.allocations,
                 ]);
+                draft.current = false;
                 setDirty(false);
             }
             setStatus('ready');
@@ -60,14 +73,15 @@ export function useSharedAllocationPlan(
     }, [enabled, load]);
 
     async function save(allocations: TeacherAllocation[]): Promise<boolean> {
-        if (!plan || status !== 'ready') return false;
+        const base = draftBase.current;
+        if (!base || status !== 'ready' || base.settingsVersion !== settingsVersion) return false;
         setStatus('saving');
         setError('');
         try {
             const response = await fetch(sharedPlanPath, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ version: plan.version, settingsVersion: plan.settingsVersion, allocations }),
+                body: JSON.stringify({ version: base.version, settingsVersion: base.settingsVersion, allocations }),
             });
             if (response.status === 409) {
                 setStatus('conflict');
@@ -75,8 +89,11 @@ export function useSharedAllocationPlan(
                 setError(result.error || 'Someone saved a newer plan. Open the latest plan before saving again.');
                 return false;
             }
-            setPlan(await readPlan(response));
+            const saved = await readPlan(response);
+            draftBase.current = saved;
+            setPlan(saved);
             setStatus('ready');
+            draft.current = false;
             setDirty(false);
             return true;
         } catch (cause) {
@@ -87,5 +104,5 @@ export function useSharedAllocationPlan(
         }
     }
 
-    return { plan, status, error, dirty, markChanged: () => setDirty(true), load, save };
+    return { plan, status, error, dirty, markChanged, load, save };
 }

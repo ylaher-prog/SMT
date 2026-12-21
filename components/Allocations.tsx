@@ -9,8 +9,9 @@ import { hasPermission } from '../permissions';
 import { canTeachSubject, getSubjectPeriods, getEffectiveLearnerCount } from '../utils';
 import { saveSampleAllocationPlan } from '../utils/allocationPlan';
 import { seniorPlanScope } from '../utils/sharedAllocationPlan';
-import { useSharedAllocationPlan } from '../utils/useSharedAllocationPlan';
+import type { useSharedAllocationPlan } from '../utils/useSharedAllocationPlan';
 import AllocationCell from './AllocationCell';
+import SharedPlanView from './SharedPlanView';
 import AllocationTeacherDashboard from './AllocationTeacherDashboard';
 import TabButton from './TabButton';
 import MultiSelectFilter from './MultiSelectFilter';
@@ -33,12 +34,15 @@ interface AllocationsProps {
     currentTenantId: string;
     currentAcademicYear: string;
     sharedGroupIds: ReadonlySet<string>;
+    sharedPlan: ReturnType<typeof useSharedAllocationPlan>;
+    published: { classGroups: ClassGroup[]; subjects: Subject[]; teachers: Teacher[]; workloads: Map<string, TeacherWorkload> };
+    onOpenSettings?: () => void;
     settingsVersion?: number;
     settingsError: string;
     unsavedSharedSetup: boolean;
 }
 
-type AllocationsTab = 'builder' | 'data';
+type AllocationsTab = 'builder' | 'data' | 'shared';
 type FilterName = 'curricula' | 'grades' | 'modes' | 'subjects';
 const emptyFilters: Record<FilterName, string[]> = { curricula: [], grades: [], modes: [], subjects: [] };
 const secondaryButton = 'rounded-md border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
@@ -55,10 +59,12 @@ function slotKey(groupId: string, subjectId: string): string {
 
 const Allocations = ({
     teachers, setTeachers, classGroups, allocations, academicStructure, phaseStructures, setAllocations,
-    teacherWorkloads, allocationSettings, generalSettings, timeGrids, timetableHistory, permissions, currentTenantId, currentAcademicYear, sharedGroupIds, settingsVersion, settingsError, unsavedSharedSetup,
+    teacherWorkloads, allocationSettings, generalSettings, timeGrids, timetableHistory, permissions, currentTenantId, currentAcademicYear, sharedGroupIds, sharedPlan, published, onOpenSettings, settingsVersion, settingsError, unsavedSharedSetup,
 }: AllocationsProps) => {
+    const sharedYear = import.meta.env.PROD && currentTenantId === seniorPlanScope.tenantId &&
+        currentAcademicYear === seniorPlanScope.academicYear;
     const [activeTab, setActiveTab] = useState<AllocationsTab>('builder');
-    const [phaseId, setPhaseId] = useState(() => phaseStructures[0]?.id ?? 'all');
+    const [phaseId, setPhaseId] = useState(() => sharedYear ? seniorPlanScope.phaseId : phaseStructures[0]?.id ?? 'all');
     const [filters, setFilters] = useState(emptyFilters);
     const [clearDialogOpen, setClearDialogOpen] = useState(false);
     const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>();
@@ -66,12 +72,10 @@ const Allocations = ({
     const { subjects, curricula, grades, modes } = academicStructure;
     const subjectMap = useMemo(() => new Map(subjects.map(subject => [subject.id, subject])), [subjects]);
     const phase = phaseStructures.find(item => item.id === phaseId);
-    const sharedYear = import.meta.env.PROD && currentTenantId === seniorPlanScope.tenantId &&
-        currentAcademicYear === seniorPlanScope.academicYear;
     const sharedPhase = sharedYear && phase?.id === seniorPlanScope.phaseId;
-    const sharedPlan = useSharedAllocationPlan(sharedYear && settingsVersion !== undefined, sharedGroupIds, settingsVersion, setAllocations);
+    const matchingPlan = sharedPlan.plan && sharedPlan.plan.settingsVersion === settingsVersion ? sharedPlan.plan : undefined;
     const sharedBusy = sharedYear && (settingsVersion === undefined || sharedPlan.status === 'loading' || sharedPlan.status === 'saving');
-    const editingDisabled = sharedBusy || (sharedYear && (unsavedSharedSetup || sharedPlan.status === 'error'));
+    const editingDisabled = sharedBusy || (sharedYear && (!matchingPlan || unsavedSharedSetup || sharedPlan.status === 'error'));
     const phaseGroups = classGroups.filter(group =>
         !phase || (phase.grades.includes(group.grade) && phase.curriculumIds.includes(group.curriculumId))
     );
@@ -100,6 +104,7 @@ const Allocations = ({
     const visibleKeys = new Set(slots.map(({ group, subject }) => slotKey(group.id, subject.id)));
     const openSlots = slots.filter(({ group, subject }) => !allocationBySlot.has(slotKey(group.id, subject.id)));
     const canEdit = hasPermission(permissions, 'edit:allocations');
+    const activeView = sharedYear && !canEdit ? 'shared' : activeTab;
     const canAutoAllocate = hasPermission(permissions, 'auto:allocations');
     const canClear = hasPermission(permissions, 'reset:allocations');
 
@@ -210,6 +215,7 @@ const Allocations = ({
     }
 
     async function handleSave() {
+        if (!canEdit || editingDisabled) return;
         if (sharedPhase) {
             setFeedback(undefined);
             if (phaseGroups.some(group => !sharedGroupIds.has(group.id))) {
@@ -218,7 +224,7 @@ const Allocations = ({
             }
             const assignments = allocations.filter(allocation => sharedGroupIds.has(allocation.classGroupId));
             if (await sharedPlan.save(assignments)) {
-                setFeedback({ text: 'Shared plan saved. Staff can open this version on any device.' });
+                setActiveTab('shared');
             }
             return;
         }
@@ -243,17 +249,24 @@ const Allocations = ({
 
     return (
         <div className="mx-auto max-w-screen-2xl space-y-4">
-            <div className="inline-flex rounded-lg bg-slate-100 p-1 dark:bg-slate-800/50">
-                <TabButton label="Allocation Builder" tabId="builder" activeTab={activeTab} setActiveTab={setActiveTab as (tab: string) => void} />
-                <TabButton label="Teacher Workloads" tabId="data" activeTab={activeTab} setActiveTab={setActiveTab as (tab: string) => void} />
-            </div>
+            {!(sharedYear && !canEdit) && (
+                <nav aria-label="Allocation views" className="inline-flex flex-wrap rounded-lg bg-slate-100 p-1 dark:bg-slate-800/50">
+                    <TabButton label="Allocation Builder" tabId="builder" activeTab={activeView} setActiveTab={() => setActiveTab('builder')} />
+                    {sharedYear && <TabButton label="Shared plan" tabId="shared" activeTab={activeView} setActiveTab={() => setActiveTab('shared')} />}
+                    <TabButton label="Teacher Workloads" tabId="data" activeTab={activeView} setActiveTab={() => setActiveTab('data')} />
+                </nav>
+            )}
 
-            {activeTab === 'builder' ? (
+            {activeView === 'shared' ? (
+                <SharedPlanView shared={sharedPlan} plan={matchingPlan} {...published} settingsError={settingsError}
+                    onEdit={canEdit ? () => { setPhaseId(seniorPlanScope.phaseId); setFilters(emptyFilters); setActiveTab('builder'); } : undefined} />
+            ) : activeView === 'builder' ? (
                 <>
                     <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900 sm:p-5">
                         <div className="flex flex-wrap items-end justify-between gap-4">
                             <div>
-                                <h2 className="text-lg font-semibold text-brand-text-dark dark:text-white">Teacher allocation plan</h2>
+                                <h2 className="text-lg font-semibold text-brand-text-dark dark:text-white">{sharedPhase ? 'Senior Phase allocations' : 'Teacher allocation plan'}</h2>
+                                {sharedPhase && <p className="mt-1 text-sm text-brand-text-light dark:text-slate-300">Assign teachers and save a shared version for staff.</p>}
                                 <label className="mt-3 block text-sm font-medium">
                                     Phase
                                     <select
@@ -267,22 +280,32 @@ const Allocations = ({
                                 </label>
                             </div>
                             <div className="flex flex-wrap gap-2">
+                                {sharedPhase && onOpenSettings && <button className={secondaryButton} onClick={onOpenSettings}>Academic setup</button>}
                                 {canAutoAllocate && <button className={secondaryButton} disabled={editingDisabled || !openSlots.length} onClick={handleAutoAllocate}>Fill open slots</button>}
                                 {sharedPhase && <button className={secondaryButton} disabled={sharedBusy || unsavedSharedSetup} onClick={reopenSharedPlan}>Open latest plan</button>}
                                 {canEdit && (sharedPhase || localSaveAvailable) && (
                                     <button className={primaryButton}
-                                        disabled={!phaseGroups.length || (sharedPhase && (editingDisabled || sharedPlan.status !== 'ready'))}
+                                        disabled={!phaseGroups.length || (sharedPhase && (editingDisabled || sharedPlan.status !== 'ready' || (!sharedPlan.dirty && Boolean(sharedPlan.plan?.savedAt))))}
                                         onClick={handleSave}>{sharedPhase ? 'Save shared plan' : 'Save plan'}</button>
                                 )}
                             </div>
                         </div>
-                        <p className="mt-4 text-sm text-brand-text-light dark:text-slate-300">
-                            {rows.length} classes · {slots.length - openSlots.length} of {slots.length} subjects assigned · {openSlots.length} open
-                        </p>
+                        {sharedPhase ? (
+                            <dl aria-label="Visible allocation slots" className="mt-4 grid grid-cols-3 gap-2 rounded-lg bg-slate-100 px-3 py-3 text-sm dark:bg-slate-800 sm:px-4">
+                                <div><dt>Classes</dt><dd className="mt-1 text-lg font-semibold tabular-nums">{rows.length}</dd></div>
+                                <div><dt>Assigned</dt><dd className="mt-1 text-lg font-semibold tabular-nums">{slots.length - openSlots.length} of {slots.length}</dd></div>
+                                <div><dt>Open slots</dt><dd className="mt-1 text-lg font-semibold tabular-nums">{openSlots.length}</dd></div>
+                            </dl>
+                        ) : (
+                            <p className="mt-4 text-sm text-brand-text-light dark:text-slate-300">
+                                {rows.length} classes · {slots.length - openSlots.length} of {slots.length} subjects assigned · {openSlots.length} open
+                            </p>
+                        )}
                         {sharedPhase && (
                             <p className="mt-2 text-sm text-brand-text-light dark:text-slate-300">
                                 {(settingsVersion === undefined || sharedPlan.status === 'loading') ? 'Opening shared plan…' :
                                     sharedPlan.status === 'saving' ? 'Saving shared plan…' :
+                                    sharedPlan.dirty ? 'Unsaved allocation changes' :
                                     sharedPlan.plan?.savedAt ? `Shared version ${sharedPlan.plan.version} · saved ${new Date(sharedPlan.plan.savedAt).toLocaleString()}` :
                                     canEdit ? 'Save this plan to share it with staff who can access SMT.' :
                                     'A Super Admin can save the shared plan.'}
@@ -315,7 +338,7 @@ const Allocations = ({
                             </div>
                         </details>
                     </section>
-                    {rows.map(({ group, subjects }) => (
+                    {(!sharedPhase || matchingPlan) && rows.map(({ group, subjects }) => (
                         <section key={group.id} className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900 sm:p-5">
                             <h3 className="font-semibold text-brand-text-dark dark:text-white">{group.name}</h3>
                             <p className="mt-1 text-sm text-brand-text-light dark:text-slate-300">
