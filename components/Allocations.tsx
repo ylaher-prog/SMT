@@ -280,7 +280,8 @@ const Allocations = ({
                                 {sharedPlan.status === 'loading' ? 'Opening shared plan…' :
                                     sharedPlan.status === 'saving' ? 'Saving shared plan…' :
                                     sharedPlan.plan?.savedAt ? `Shared version ${sharedPlan.plan.version} · saved ${new Date(sharedPlan.plan.savedAt).toLocaleString()}` :
-                                    'Save this plan to share it with staff who can access SMT.'}
+                                    canEdit ? 'Save this plan to share it with staff who can access SMT.' :
+                                    'A Super Admin can save the shared plan.'}
                             </p>
                         )}
                         {sharedYear && sharedPlan.error && (

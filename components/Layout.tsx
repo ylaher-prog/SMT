@@ -11,6 +11,7 @@ interface LayoutProps {
   activePage: Page;
   setActivePage: (page: Page) => void;
   currentUser: Teacher;
+  sandboxProfile?: { name: string; role?: string };
   setTeachers: React.Dispatch<React.SetStateAction<Teacher[]>>;
   isDarkMode: boolean;
   setIsDarkMode: React.Dispatch<React.SetStateAction<boolean>>;
@@ -64,6 +65,7 @@ const Layout: React.FC<LayoutProps> = (props) => {
         <Header
           pageTitle={pageTitles[activePage]}
           currentUser={currentUser}
+          sandboxProfile={props.sandboxProfile}
           showAcademicFilters={activePage === 'dashboard'}
           setTeachers={setTeachers}
           isDarkMode={isDarkMode}

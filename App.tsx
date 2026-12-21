@@ -1,9 +1,4 @@
-
-
-
-
-
-
+/// <reference types="vite/client" />
 import React, { lazy, Suspense, useState, useMemo, useEffect, useCallback } from 'react';
 import Layout from './components/Layout';
 import Dashboard from './components/Dashboard';
@@ -17,6 +12,7 @@ import { MOCK_TEACHERS, MOCK_CLASS_GROUPS, MOCK_ACADEMIC_STRUCTURE, MOCK_PHASE_S
 import { getUserPermissions, hasPermission } from './permissions';
 import { getSubjectPeriods, getEffectiveLearnerCount } from './utils';
 import { loadSampleAllocationPlan } from './utils/allocationPlan';
+import { sandboxSessionPath, type SandboxIdentity } from './utils/sandboxAccess';
 import { generateNotification } from './utils/notifications';
 import { formatLogDetails } from './utils/logging';
 import TeacherDashboard from './components/TeacherDashboard';
@@ -47,6 +43,22 @@ const LoadingFallback: React.FC = () => (
 
 const App: React.FC = () => {
     const [activePage, setActivePage] = useState<Page>('dashboard');
+    const [sandboxIdentity, setSandboxIdentity] = useState<SandboxIdentity>();
+    const isHostedSandbox = import.meta.env.PROD;
+    const canManageSandbox = !isHostedSandbox || sandboxIdentity?.isSuperAdmin === true;
+
+    useEffect(() => {
+        if (!isHostedSandbox) return;
+        const controller = new AbortController();
+        fetch(sandboxSessionPath, { signal: controller.signal, cache: 'no-store' })
+            .then(async response => {
+                if (response.ok && !response.redirected) setSandboxIdentity(await response.json());
+            })
+            .catch(() => {
+                // Keep administrative controls hidden if the live identity cannot be verified.
+            });
+        return () => controller.abort();
+    }, [isHostedSandbox]);
 
     const [isDarkMode, setIsDarkMode] = useState(() => {
         if (localStorage.getItem('theme') === 'dark') {
@@ -195,7 +207,13 @@ const App: React.FC = () => {
 
     const { teachers, academicStructure, phaseStructures, classGroups, allocations, leaveRequests, observations, procurementRequests, parentQueries, timeGrids, timeConstraints, timetableHistory, taskBoards, workflows, allocationSettings, generalSettings, monitoringTemplates, auditLog, notifications, documents, changeRequests, parentQuerySlaSettings, leavePolicies, vendors, budgets, rateCards, payrollHistory, workflowTemplates, vacancies, applications, interviews, cpdCourses, teacherCpdRecords, assets, assetAssignments, programs } = tenantData;
     
-    const permissions = useMemo(() => currentUser ? getUserPermissions(currentUser, academicStructure.positions) : [], [currentUser, academicStructure.positions]);
+    const permissions = useMemo(() => {
+        const userPermissions = currentUser ? getUserPermissions(currentUser, academicStructure.positions) : [];
+        if (canManageSandbox) return userPermissions;
+        return userPermissions.filter(permission => permission !== 'view:settings' &&
+            !permission.startsWith('edit:settings-') && permission !== 'action:reset-app' &&
+            permission !== 'edit:allocations' && permission !== 'auto:allocations' && permission !== 'reset:allocations');
+    }, [currentUser, academicStructure.positions, canManageSandbox]);
     
     useEffect(() => {
         if (!currentUser || !currentTenantId) return;
@@ -346,6 +364,9 @@ const App: React.FC = () => {
             case 'analytics':
                  return <Analytics teachers={teachers} workloads={workloads} observations={observations} payrollHistory={payrollHistory} applications={applications} candidates={candidates} />;
             case 'settings':
+                if (!hasPermission(permissions, 'view:settings')) {
+                    return <p role="status">Settings require Super Admin access.</p>;
+                }
                 // FIX: Pass currentTenantId to Settings component
                 // FIX: Pass programs and setAllPrograms to Settings component
                 return <Settings teachers={teachers} setTeachers={setAllTeachers} academicStructure={academicStructure} setAcademicStructure={setAllAcademicStructure} phaseStructures={phaseStructures} setPhaseStructures={setAllPhaseStructures} classGroups={classGroups} setClassGroups={setAllClassGroups} allocationSettings={allocationSettings} setAllocationSettings={handleSetAllocationSettings} generalSettings={generalSettings} setGeneralSettings={handleSetGeneralSettings} currentUser={currentUser} onResetState={resetStateToDefault} currentAcademicYear={currentAcademicYear} permissions={permissions} auditLog={auditLog} logAction={logAction} allocations={allocations} workloads={workloads} vacancies={vacancies} setVacancies={setAllVacancies} budgets={budgets} currentTenantId={currentTenantId} cpdCourses={cpdCourses} setCpdCourses={setAllCpdCourses} programs={programs} setAllPrograms={setAllPrograms} />;
@@ -390,6 +411,10 @@ const App: React.FC = () => {
             activePage={activePage}
             setActivePage={setActivePage}
             currentUser={currentUser}
+            sandboxProfile={isHostedSandbox ? {
+                name: sandboxIdentity?.email ?? 'Sandbox user',
+                role: sandboxIdentity ? (sandboxIdentity.isSuperAdmin ? 'Super Admin' : 'Staff') : undefined,
+            } : undefined}
             setTeachers={setAllTeachers}
             isDarkMode={isDarkMode}
             setIsDarkMode={setIsDarkMode}

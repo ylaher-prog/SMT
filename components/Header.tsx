@@ -8,6 +8,7 @@ import { hasPermission } from '../permissions';
 interface HeaderProps {
     pageTitle: string;
     currentUser: Teacher;
+    sandboxProfile?: { name: string; role?: string };
     showAcademicFilters: boolean;
     setTeachers: React.Dispatch<React.SetStateAction<Teacher[]>>;
     isDarkMode: boolean;
@@ -36,10 +37,13 @@ const Header: React.FC<HeaderProps> = (props) => {
   const [isEditProfileOpen, setEditProfileOpen] = useState(false);
   const [isNotificationCenterOpen, setNotificationCenterOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const userPositionName = academicStructure.positions.find(position => position.id === currentUser.positionId)?.name || 'User';
+  const displayName = props.sandboxProfile?.name ?? currentUser.fullName;
+  const userPositionName = props.sandboxProfile
+    ? props.sandboxProfile.role
+    : academicStructure.positions.find(position => position.id === currentUser.positionId)?.name || 'User';
   const unreadCount = notifications.filter(notification => !notification.read).length;
   const availableTenants = tenants.filter(tenant => currentUser.tenantIds.includes(tenant.id));
-  const initials = currentUser.fullName.trim().split(/\s+/).slice(0, 2).map(name => name[0]).join('');
+  const initials = displayName.trim().split(/\s+/).slice(0, 2).map(name => name[0]).join('');
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -81,10 +85,10 @@ const Header: React.FC<HeaderProps> = (props) => {
               {isDropdownOpen && (
                 <div className="absolute right-0 z-50 mt-2 w-56 rounded-lg border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-slate-800">
                   <div className="px-4 py-3">
-                    <p className="text-sm font-semibold">{currentUser.fullName}</p>
+                    <p className="text-sm font-semibold">{displayName}</p>
                     <p className="text-xs text-brand-text-light dark:text-gray-400">{userPositionName}</p>
                   </div>
-                  {hasPermission(permissions, 'edit:teacher') && (
+                  {!props.sandboxProfile && hasPermission(permissions, 'edit:teacher') && (
                     <button type="button" onClick={() => { setEditProfileOpen(true); setDropdownOpen(false); }} className="flex w-full items-center gap-2 border-t border-slate-200 px-4 py-2 text-sm hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-700">
                       <PencilSquareIcon className="h-4 w-4" /> Edit Profile
                     </button>

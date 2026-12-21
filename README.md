@@ -45,9 +45,11 @@ Run `npm test` and `npm run build` before pushing. To check the Worker bundle lo
 
 ### Shared Senior Phase plan
 
-On the Cloudflare sandbox, use **Allocations → Senior Phase → Save shared plan** to save the 2026 sample assignments for all staff admitted by the SMT Access policy. **Open latest plan** reloads the current shared version. If someone saves a newer version, SMT keeps your unsaved edits on screen and asks you to reopen the plan before you can save again. If a shared plan already exists, opening it takes precedence over any earlier browser-only sample plan.
+On the Cloudflare sandbox, the Super Admin can use **Allocations → Senior Phase → Save shared plan** to save the 2026 sample assignments. Staff admitted by the SMT Access policy can open the saved version and see teacher workloads. **Open latest plan** reloads the current shared version. If someone saves a newer version, SMT keeps your unsaved edits on screen and asks you to reopen the plan before you can save again. If a shared plan already exists, opening it takes precedence over any earlier browser-only sample plan.
 
-Cloudflare creates the plan’s SQLite-backed Durable Object during deployment from the migration in `wrangler.jsonc`. The API verifies the Cloudflare Access identity for the SMT application using the configured public issuer and audience. Keep the Worker’s **All traffic** Access policy enabled and update the issuer and audience if the Access application is replaced. The shared plan covers the built-in classes, subjects, and teachers for the Senior Phase sample. Staff admitted by the Access policy can save it.
+Cloudflare creates the plan’s SQLite-backed Durable Object during deployment from the migration in `wrangler.jsonc`. The API verifies the Cloudflare Access identity for the SMT application using the configured public issuer and audience. Keep the Worker’s **All traffic** Access policy enabled and update the issuer and audience if the Access application is replaced. The shared plan covers the built-in classes, subjects, and teachers for the Senior Phase sample.
+
+In Cloudflare **Workers & Pages → smt → Settings → Variables and secrets**, add `SUPERADMIN_EMAIL` as a secret containing the designated administrator’s Cloudflare sign-in email. SMT checks the verified email before loading Settings or accepting any shared-plan save. When the secret is absent, every signed-in user has read-only access to the shared plan.
 
 ### Future production release
 

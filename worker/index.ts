@@ -4,12 +4,14 @@ import { MOCK_ALLOCATIONS } from '../constants';
 import { isSampleAllocation } from '../utils/allocationPlan';
 import { seniorPlanGroupIds, sharedPlanPath, type SharedAllocationPlan } from '../utils/sharedAllocationPlan';
 import type { TeacherAllocation } from '../types';
+import { adminAssetsPath, sandboxSessionPath, type SandboxIdentity } from '../utils/sandboxAccess';
 
 interface Env {
     ASSETS: Fetcher;
     SENIOR_PLAN: DurableObjectNamespace;
     ACCESS_ISSUER: string;
     ACCESS_AUDIENCE: string;
+    SUPERADMIN_EMAIL?: string;
 }
 
 const jsonHeaders = { 'Cache-Control': 'no-store' };
@@ -20,9 +22,9 @@ const seededAllocations = MOCK_ALLOCATIONS.filter(allocation => seniorPlanGroupI
 let keyset: ReturnType<typeof createRemoteJWKSet> | undefined;
 let keysetIssuer: string | undefined;
 
-async function authorized(request: WorkerRequest, env: Env): Promise<boolean> {
+async function getIdentity(request: WorkerRequest, env: Env): Promise<SandboxIdentity | undefined> {
     const assertion = request.headers.get('Cf-Access-Jwt-Assertion');
-    if (!assertion || !env.ACCESS_ISSUER || !env.ACCESS_AUDIENCE) return false;
+    if (!assertion || !env.ACCESS_ISSUER || !env.ACCESS_AUDIENCE) return;
     try {
         if (!keyset || keysetIssuer !== env.ACCESS_ISSUER) {
             keyset = createRemoteJWKSet(new URL('/cdn-cgi/access/certs', env.ACCESS_ISSUER));
@@ -34,9 +36,11 @@ async function authorized(request: WorkerRequest, env: Env): Promise<boolean> {
             algorithms: ['RS256'],
             requiredClaims: ['exp', 'sub', 'email'],
         });
-        return typeof payload.email === 'string' && payload.email.length > 0;
+        if (typeof payload.email !== 'string' || !payload.email.trim()) return;
+        const email = payload.email.trim().toLowerCase();
+        return { email, isSuperAdmin: email === env.SUPERADMIN_EMAIL?.trim().toLowerCase() };
     } catch {
-        return false;
+        return;
     }
 }
 
@@ -103,15 +107,34 @@ export class SeniorPhasePlan {
 export default {
     async fetch(request: WorkerRequest, env: Env) {
         const url = new URL(request.url);
-        if (url.pathname !== sharedPlanPath) {
-            return env.ASSETS.fetch(request);
+        const sessionRequest = url.pathname === sandboxSessionPath;
+        const sharedPlanRequest = url.pathname === sharedPlanPath;
+        const settingsAsset = url.pathname.startsWith(adminAssetsPath);
+        if (!sessionRequest && !sharedPlanRequest && !settingsAsset) return env.ASSETS.fetch(request);
+
+        const identity = await getIdentity(request, env);
+        if (!identity) {
+            return respond({ error: 'Sign in to SMT with Cloudflare Access.' }, 401);
+        }
+
+        if (settingsAsset) {
+            if (!identity.isSuperAdmin) return respond({ error: 'Settings require Super Admin access.' }, 403);
+            const asset = await env.ASSETS.fetch(request);
+            const headers = new Headers(Object.fromEntries(asset.headers));
+            headers.set('Cache-Control', 'private, no-store');
+            return new Response(asset.body as unknown as BodyInit, { status: asset.status, headers });
+        }
+
+        if (sessionRequest) {
+            if (request.method === 'GET') return respond(identity);
+            return new Response(null, { status: 405, headers: { Allow: 'GET', ...jsonHeaders } });
         }
 
         if (request.method !== 'GET' && request.method !== 'PUT') {
             return new Response(null, { status: 405, headers: { Allow: 'GET, PUT', ...jsonHeaders } });
         }
-        if (!await authorized(request, env)) {
-            return respond({ error: 'Sign in to SMT with Cloudflare Access to use the shared plan.' }, 401);
+        if (request.method === 'PUT' && !identity.isSuperAdmin) {
+            return respond({ error: 'Only a Super Admin can save the shared plan.' }, 403);
         }
         const plan = env.SENIOR_PLAN.get(env.SENIOR_PLAN.idFromName('senior-phase-2026'));
         if (request.method === 'PUT') {

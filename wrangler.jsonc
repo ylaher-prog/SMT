@@ -4,10 +4,11 @@
   "compatibility_date": "2026-12-08",
   "workers_dev": true,
   "preview_urls": false,
+  "keep_vars": true,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/allocations/senior-phase"]
+    "run_worker_first": ["/api/allocations/senior-phase", "/api/session", "/admin-assets/*"]
   },
   "vars": {
     "ACCESS_ISSUER": "https://aged-sun-f5ad.cloudflareaccess.com",
