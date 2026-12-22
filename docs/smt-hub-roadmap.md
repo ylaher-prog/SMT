@@ -36,10 +36,18 @@ Integrate the existing dashboard from `QOA_Learner_Analytics_2027_Site_Source(1)
 
 Production acceptance requires authorized live Sheet access and completed tests against real figures.
 
-### Sandbox rollout
+### Shared feed for phase-scoped accounts
 
-The integration serves the original enrolment calculations through the SMT Worker at `/learner-analytics`. The source dashboard reads `Learner Dashboard 2027!BA2:BH3000`. The Worker checks the three authorized tab IDs and reads only that aggregate range. New and returning learners, subject combinations, class capacity and historical trends require separate source definitions and reconciliation before they can be added.
+The optional shared feed serves authorized aggregate rows through the SMT Worker. The source dashboard reads `Learner Dashboard 2027!BA2:BH3000`. The Worker checks the three authorized tab IDs and reads only that aggregate range. New and returning learners, subject combinations, class capacity and historical trends require separate source definitions and reconciliation before they can be added.
 
 Configure `LEARNER_ANALYTICS_GOOGLE_SERVICE_ACCOUNT` as a Cloudflare Worker **secret** using an existing service account with Viewer access to the workbook and the Google Sheets API enabled. The Worker uses a Sheets read-only token. Workbook sharing stays under QOA control. Keep the credential JSON out of GitHub and local configuration files.
 
 Open the protected sandbox link as Super Admin. Confirm the sync time and compare totals with the source dashboard using the same grade, curriculum and mode filters. Change a source figure through the normal QOA workflow and confirm it updates within the next refresh cycle. Compare one CSV export to the corresponding filtered rows. Use **Manage access** to assign a permitted phase and verify with a separate Cloudflare sign-in that another phase is absent from the page, API response and CSV. Remove the grant and confirm the signed-in account loses module access. Compare mobile, tablet and desktop before promotion.
+
+### In-app Google Sheet connection
+
+The sandbox opens the original dashboard from the source ZIP. Full-access SMT users can open **Connect Google Sheet**, paste a workbook link, sign in to Google, and choose a tab and range. The browser requests read-only data directly from Google. The OAuth web client ID, workbook and selection are remembered in that browser. Google access tokens and loaded data are held in memory only. Use an OAuth web client from a Google Cloud project with the Sheets API enabled, and authorize the sandbox origin `https://smt.ylaher.workers.dev`. Enter only the public client ID in the dashboard.
+
+For the original QOA figures, choose **Learner Dashboard 2027** and `BA2:BH3000`. The original dashboard’s source link points to **FQ DATA 2027**, but its calculations read that aggregate range. To select a different tab, choose a range with a class-group summary header row containing Class Group, Curriculum, Grade, Learning Mode, Learners, Male, Female and Group ID. The dashboard does not infer class-group figures from learner-level records.
+
+Phase-scoped staff continue to use the existing server-filtered feed. The direct Google connection is for full-access SMT accounts because Google authorizes at workbook level and SMT cannot enforce its phase permissions within Google Sheets.

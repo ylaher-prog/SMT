@@ -14,7 +14,7 @@ import { checkSetup, initialSetup2027, setup2027Path, setup2027Save, synchronize
 
 import { academicColourChange, academicColourKey, academicColoursPath, type AcademicPalette } from '../utils/academicColours';
 
-import { learnerAnalyticsAccessPath, learnerAnalyticsAssets, learnerAnalyticsPage, learnerAnalyticsPath } from '../utils/learnerAnalytics';
+import { learnerAnalyticsAccessPath, learnerAnalyticsAdminPage, learnerAnalyticsAssets, learnerAnalyticsPage, learnerAnalyticsPath } from '../utils/learnerAnalytics';
 import { LearnerAnalyticsService } from './learnerAnalytics';
 
 interface Env {
@@ -246,8 +246,9 @@ export default {
         const settingsAsset = url.pathname.startsWith(adminAssetsPath);
         const learnerAPI = url.pathname === learnerAnalyticsPath || url.pathname === learnerAnalyticsAccessPath;
         const learnerPage = url.pathname.replace(/\/$/, '') === learnerAnalyticsPage;
+        const learnerAdminPage = url.pathname.replace(/\/$/, '') === learnerAnalyticsAdminPage;
         const learnerAsset = url.pathname.startsWith(learnerAnalyticsAssets);
-        if (!learnerAPI && !learnerPage && !learnerAsset && !sessionRequest && !sharedPlanRequest && !setupRequest && !setup2027Request && !coloursRequest && !settingsAsset) return env.ASSETS.fetch(request);
+        if (!learnerAPI && !learnerAdminPage && !learnerPage && !learnerAsset && !sessionRequest && !sharedPlanRequest && !setupRequest && !setup2027Request && !coloursRequest && !settingsAsset) return env.ASSETS.fetch(request);
 
         const identity = await getIdentity(request, env);
         if (!identity) {
@@ -268,16 +269,23 @@ export default {
             if (new TextEncoder().encode(body).length > 8192) return respond({ error: 'The request is too large.' }, 413);
             return learnerRequest(env, url, identity, 'PUT', body);
         }
-        if (learnerAsset || learnerPage) {
+        if (learnerAsset || learnerPage || learnerAdminPage) {
             if (request.method !== 'GET' && request.method !== 'HEAD') {
                 return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD', ...jsonHeaders } });
             }
+            if (learnerAdminPage && !identity.isSuperAdmin) return respond({ error: 'Only Super Admin can manage learner analytics access.' }, 403);
             const access = await learnerRequest(env, new URL(learnerAnalyticsPath + '?access=check', url), identity);
             if (!access.ok) return access;
-            const assetRequest = learnerPage
-                ? new Request(new URL('/', url), { method: request.method }) as unknown as WorkerRequest
+            const assetPath = learnerPage ? learnerAnalyticsAssets + 'dashboard/' : learnerAdminPage ? '/' : undefined;
+            const assetRequest = assetPath
+                ? new Request(new URL(assetPath, url), { method: request.method }) as unknown as WorkerRequest
                 : request;
-            return privateAsset(await env.ASSETS.fetch(assetRequest));
+            const asset = privateAsset(await env.ASSETS.fetch(assetRequest));
+            if (learnerPage || url.pathname.startsWith(learnerAnalyticsAssets + 'dashboard/')) {
+                asset.headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+                asset.headers.set('Referrer-Policy', 'no-referrer');
+            }
+            return asset;
         }
 
         if (setup2027Request && !identity.isSuperAdmin) {

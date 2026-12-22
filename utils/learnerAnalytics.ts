@@ -1,4 +1,5 @@
 export const learnerAnalyticsPage = '/learner-analytics';
+export const learnerAnalyticsAdminPage = '/learner-analytics/access';
 export const learnerAnalyticsPath = '/api/learner-analytics';
 export const learnerAnalyticsAccessPath = `${learnerAnalyticsPath}/access`;
 export const learnerAnalyticsAssets = '/learner-assets/';

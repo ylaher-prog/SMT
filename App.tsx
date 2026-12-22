@@ -17,7 +17,7 @@ import { loadSampleAllocationPlan } from './utils/allocationPlan';
 import { academicSetupDraft, initialAcademicSetup, seniorGroups, type AcademicSetup } from './utils/academicSetup';
 import { seniorPlanScope } from './utils/sharedAllocationPlan';
 import { useAcademicSetup } from './utils/useAcademicSetup';
-import { learnerAnalyticsPage } from './utils/learnerAnalytics';
+import { learnerAnalyticsAdminPage, learnerAnalyticsPage } from './utils/learnerAnalytics';
 import { sandboxSessionPath, type SandboxIdentity } from './utils/sandboxAccess';
 import { generateNotification } from './utils/notifications';
 import { formatLogDetails } from './utils/logging';
@@ -50,10 +50,10 @@ const LoadingFallback: React.FC = () => (
 
 const App: React.FC = () => {
     const [activePage, setActivePage] = useState<Page>(() =>
-        window.location.pathname.replace(/\/$/, '') === learnerAnalyticsPage ? 'learner-analytics' : 'dashboard');
+        window.location.pathname.replace(/\/$/, '') === learnerAnalyticsAdminPage ? 'learner-analytics' : 'dashboard');
     const [sessionChecked, setSessionChecked] = useState(false);
     useEffect(() => {
-        const navigateBack = () => setActivePage(window.location.pathname.replace(/\/$/, '') === learnerAnalyticsPage
+        const navigateBack = () => setActivePage(window.location.pathname.replace(/\/$/, '') === learnerAnalyticsAdminPage
             ? 'learner-analytics' : 'dashboard');
         window.addEventListener('popstate', navigateBack);
         return () => window.removeEventListener('popstate', navigateBack);
@@ -488,7 +488,7 @@ const App: React.FC = () => {
             activePage={activePage}
             setActivePage={page => {
                 if (page === 'settings' && activePage !== 'settings') setSettingsEntryYear('2027');
-                if (page === 'learner-analytics' && activePage !== page) window.history.pushState(null, '', learnerAnalyticsPage);
+                if (page === 'learner-analytics') { window.location.assign(learnerAnalyticsPage); return; }
                 if (activePage === 'learner-analytics' && page !== activePage) window.history.pushState(null, '', '/');
                 setActivePage(page);
             }}
