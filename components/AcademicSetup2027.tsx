@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
     checkSetup, classSubjects, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues,
     type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
-import { allocateProgrammes, linkClassGroups } from '../utils/allocation2027';
-import { importAiStudioSetup } from '../utils/aiStudioSetup2027';
+import { allocateProgrammes, linkClassGroups, linkSetupRecords } from '../utils/allocation2027';
+import { importSetupTableCsv, nativeImportLabel, writeSetupTableCsv } from '../utils/setupTableCsv2027';
+import { setupViewColumns } from './setupTableColumns2027';
 import { readMasterData, writeMasterData } from '../utils/masterData2027';
 
 const button = 'rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
@@ -15,12 +16,8 @@ const collectionLabels: Partial<Record<CollectionName, string>> = {
     years: 'Academic years', curricula: 'Curricula', grades: 'Grades', modes: 'Delivery modes',
 };
 const pageSize = 12;
-const importSteps = { groups: 'Class Groups', positions: 'Hierarchy', teachers: 'Teachers', allocations: 'Allocations' } as const;
-type ImportStep = keyof typeof importSteps;
-
-function isImportStep(name: CollectionName): name is ImportStep {
-    return Object.hasOwn(importSteps, name);
-}
+const compactButton = 'inline-flex items-center rounded-md border border-slate-300 px-2.5 py-1.5 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
+const tableInput = 'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-900';
 
 async function readSavedSetup(response: Response): Promise<Setup2027> {
     if (response.redirected || response.status === 401) throw new Error('Sign in again to open the 2027 setup.');
@@ -29,21 +26,54 @@ async function readSavedSetup(response: Response): Promise<Setup2027> {
     return result;
 }
 
-function SetupTable({ name, data, onChange, onLinkSubject }: {
+function SetupTable({ name, data, onChange, onLinkSubject, onImport, downloadCsv, actions }: {
     name: CollectionName;
     data: SetupData;
     onChange: (rows: SetupRow[]) => void;
     onLinkSubject: (subject: SetupRow, programmeCodes: string[]) => void;
+    onImport: (file?: File) => Promise<void>;
+    downloadCsv: (name: string, csv: string) => void;
+    actions?: ReactNode;
 }) {
     const columns = Object.entries(setupCollections[name].fields);
     const [query, setQuery] = useState('');
     const [subjectProgrammes, setSubjectProgrammes] = useState<string[]>([]);
     const [page, setPage] = useState(0);
     const [editor, setEditor] = useState<{ index: number; row: SetupRow }>();
+    const viewColumns = useMemo(() => setupViewColumns(name, data), [name, data]);
+    const title = collectionLabels[name] ?? setupSteps.find(step => step.collections.includes(name))?.title ?? name;
+    const [filters, setFilters] = useState<Record<string, string>>({});
+    const [sort, setSort] = useState<{ key: string; direction: 'ascending' | 'descending' }>();
+    const filterColumns = viewColumns.filter(column => column.filter);
+    const options = useMemo(() => Object.fromEntries(filterColumns.map(column => [column.key, [...new Set(
+        data[name].flatMap(row => column.list ? splitValues(column.value(row)) : [column.value(row)]).filter(Boolean),
+    )].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))])), [data, name, viewColumns]);
+    const term = query.trim().toLowerCase();
     const rows = data[name].map((row, index) => ({ row, index })).filter(({ row }) =>
-        Object.values(row).some(value => value.toLowerCase().includes(query.trim().toLowerCase())));
+        (!term || viewColumns.some(column => column.value(row).toLowerCase().includes(term))) &&
+        filterColumns.every(column => {
+            const filter = filters[column.key];
+            if (!filter) return true;
+            const value = column.value(row);
+            return column.list ? splitValues(value).includes(filter) : value === filter;
+        }));
+    const sortColumn = viewColumns.find(column => column.key === sort?.key);
+    if (sort && sortColumn) rows.sort((a, b) => {
+        const left = sortColumn.value(a.row);
+        const right = sortColumn.value(b.row);
+        const result = sortColumn.numeric ? Number(left) - Number(right) : left.localeCompare(right, undefined, { numeric: true });
+        return sort.direction === 'ascending' ? result : -result;
+    });
     const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
     const currentPage = Math.min(page, pageCount - 1);
+    const filtering = Boolean(term) || Object.values(filters).some(Boolean);
+    const importControl = useRef<HTMLInputElement>(null);
+    const editorHeading = useRef<HTMLHeadingElement>(null);
+    const editing = Boolean(editor);
+    useEffect(() => {
+        if (editing) editorHeading.current?.focus();
+    }, [editing]);
+
     const primaryField = setupCollections[name].primary;
     const references: Record<string, [CollectionName, string]> = {
         AcademicYear: ['years', 'Year'], Curriculum: ['curricula', 'CurriculumName'], Grade: ['grades', 'Grade'],
@@ -80,15 +110,49 @@ function SetupTable({ name, data, onChange, onLinkSubject }: {
     }
 
     return (
-        <section className="min-w-0 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-                <h4 className="font-semibold">{collectionLabels[name] ?? setupSteps.find(step => step.collections.includes(name))?.title} <span className="ml-1 text-sm font-normal text-slate-500 dark:text-slate-400">({data[name].length})</span></h4>
-                <button type="button" className={button} onClick={() => openEditor(-1, {})}>Add entry</button>
-                {data[name].length > pageSize && <input type="search" aria-label="Filter entries" placeholder="Filter entries"
-                    className={fieldStyle} value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} />}
+        <section aria-label={title} className="min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                {collectionLabels[name]
+                    ? <h4 className="font-semibold">{title}</h4>
+                    : <p className="text-sm text-slate-600 dark:text-slate-300">{data[name].length} {data[name].length === 1 ? 'entry' : 'entries'}</p>}
+                <div className="flex flex-wrap gap-2">
+                    <input ref={importControl} type="file" accept=".csv,text/csv" className="sr-only" tabIndex={-1}
+                        aria-label={nativeImportLabel(name) ?? `Import ${title} CSV`}
+                        onChange={event => {
+                            const upload = event.currentTarget.files?.[0];
+                            event.currentTarget.value = '';
+                            void onImport(upload);
+                        }} />
+                    <button type="button" className={compactButton} onClick={() => importControl.current?.click()}>Import CSV</button>
+                    <button type="button" className={compactButton} disabled={!rows.length} onClick={() => downloadCsv(`${name}-2027.csv`, writeSetupTableCsv(name, rows.map(item => item.row)))}>
+                        {filtering ? 'Export filtered CSV' : 'Export CSV'}
+                    </button>
+                    <button type="button" className={compactButton} onClick={() => downloadCsv(`${name}-template.csv`, writeSetupTableCsv(name, []))}>Template</button>
+                    <button type="button" className={primary} onClick={() => openEditor(-1, {})}>Add entry</button>
+                </div>
             </div>
+            <div className="flex flex-wrap items-end gap-2 border-y border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/60">
+                <label className="min-w-40 grow basis-44 text-xs font-medium">Search
+                    <input type="search" placeholder={`Search ${title.toLowerCase()}`} className={`mt-1 ${tableInput}`}
+                        value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} />
+                </label>
+                {filterColumns.map(column => (
+                    <label key={column.key} className="min-w-28 grow basis-28 text-xs font-medium">
+                        {column.label}
+                        <select className={`mt-1 ${tableInput}`} value={filters[column.key] ?? ''}
+                            onChange={event => { setFilters({ ...filters, [column.key]: event.target.value }); setPage(0); }}>
+                            <option value="">All</option>
+                            {options[column.key]?.map(value => <option key={value}>{value}</option>)}
+                        </select>
+                    </label>
+                ))}
+                {filtering && <button type="button" className={compactButton}
+                    onClick={() => { setFilters({}); setQuery(''); setPage(0); }}>Clear filters</button>}
+            </div>
+            {actions && <div className="border-b border-slate-200 px-4 py-3 dark:border-slate-700">{actions}</div>}
             {editor && (
                 <form onSubmit={saveRow} className="border-y border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/60">
+                    <h5 ref={editorHeading} tabIndex={-1} className="mb-3 text-sm font-semibold">{editor.index < 0 ? 'New entry' : 'Edit entry'}</h5>
                     <div className="grid gap-3 md:grid-cols-2">
                         {columns.filter(([key]) => key !== 'SubjectNames').map(([key, label]) => {
                             const listReference = listReferences[key];
@@ -145,30 +209,55 @@ function SetupTable({ name, data, onChange, onLinkSubject }: {
                     </div>
                 </form>
             )}
-            {rows.length ? <ul className="divide-y divide-slate-200 border-t border-slate-200 dark:divide-slate-700 dark:border-slate-700">
-                {rows.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(({ row, index }) => (
-                    <li key={index} className="flex items-start justify-between gap-3 px-4 py-3 text-sm">
-                        <div className="min-w-0 break-words">
-                            <p className="font-medium">{row[columns[1]?.[0]] || row[primaryField]}</p>
-                            {name === 'groups' && <p className="text-xs text-slate-600 dark:text-slate-300">
-                                {row.Mode} · {row.Learners} learners · {classSubjects(row, data.programmes.find(programme => programme.Code === row.Programme)).length} subjects
-                            </p>}
-                            {name === 'teachers' && <p className="text-xs text-slate-600 dark:text-slate-300">{splitValues(row.Programmes).length} linked programmes</p>}
-                            {columns.length > 1 && <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
-                                {[row[primaryField], row.AcademicYear, row.Grade, row.Programme, row.Position, row.Teacher].filter(Boolean).join(' · ')}
-                            </p>}
-                        </div>
-                        <button type="button" className="shrink-0 rounded px-2 py-1 text-sm font-medium text-brand-primary hover:bg-slate-100 dark:text-rose-300 dark:hover:bg-slate-800"
-                            aria-label={`Edit ${row[primaryField]} ${name === 'allocations' ? row.Subject : ''}`.trim()}
-                            onClick={() => openEditor(index, row)}>Edit</button>
-                    </li>
-                ))}
-            </ul> : <p className="px-4 pb-4 text-sm text-slate-600 dark:text-slate-300">{query ? 'No matching entries.' : 'No entries yet.'}</p>}
-            {pageCount > 1 && <div className="flex items-center justify-between gap-2 border-t border-slate-200 p-3 dark:border-slate-700">
-                <button type="button" className={button} disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous</button>
-                <span className="text-sm">Page {currentPage + 1} of {pageCount}</span>
-                <button type="button" className={button} disabled={currentPage + 1 === pageCount} onClick={() => setPage(currentPage + 1)}>Next</button>
-            </div>}
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${title} table`}>
+                <table className="w-full text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                        <tr>
+                            {viewColumns.map(column => (
+                                <th key={column.key} scope="col" className="whitespace-nowrap px-3 py-2.5"
+                                    aria-sort={sort?.key === column.key ? sort.direction : undefined}>
+                                    <button type="button" className="inline-flex items-center gap-1 rounded text-left font-semibold hover:underline"
+                                        onClick={() => {
+                                            setSort({ key: column.key, direction: sort?.key === column.key && sort.direction === 'ascending' ? 'descending' : 'ascending' });
+                                            setPage(0);
+                                        }}>
+                                        {column.label}{sort?.key === column.key && <span aria-hidden="true">{sort.direction === 'ascending' ? '↑' : '↓'}</span>}
+                                    </button>
+                                </th>
+                            ))}
+                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {rows.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(({ row, index }) => (
+                            <tr key={index} className="align-top hover:bg-slate-50/80 dark:hover:bg-slate-800/50">
+                                {viewColumns.map((column, columnIndex) => {
+                                    const value = column.value(row);
+                                    const contents = column.list ? splitValues(value).join(', ') : value;
+                                    return <td key={column.key} className={`max-w-64 px-3 py-2.5 ${column.numeric ? 'tabular-nums' : ''} ${columnIndex < 2 ? 'font-medium' : 'text-slate-700 dark:text-slate-300'}`}>
+                                        {contents || '—'}
+                                    </td>;
+                                })}
+                                <td className="px-3 py-2.5 text-right">
+                                    <button type="button" className="rounded px-2 py-0.5 font-medium text-brand-primary hover:bg-slate-100 dark:text-rose-300 dark:hover:bg-slate-800"
+                                        aria-label={`Edit ${row[primaryField]} ${name === 'allocations' ? row.Subject : ''}`.trim()}
+                                        onClick={() => openEditor(index, row)}>Edit</button>
+                                </td>
+                            </tr>
+                        ))}
+                        {!rows.length && <tr><td colSpan={viewColumns.length + 1} className="px-4 py-10 text-center text-sm text-slate-600 dark:text-slate-300">
+                            {filtering ? 'No entries match these filters.' : 'No entries yet. Import a CSV or add an entry.'}
+                        </td></tr>}
+                    </tbody>
+                </table>
+            </div>
+            <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-2.5 text-sm text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                <span role="status">{rows.length ? `${currentPage * pageSize + 1}–${Math.min(rows.length, (currentPage + 1) * pageSize)} of ${rows.length}` : '0'} entries</span>
+                {pageCount > 1 && <div className="flex gap-2">
+                    <button type="button" className={compactButton} disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous</button>
+                    <button type="button" className={compactButton} disabled={currentPage + 1 === pageCount} onClick={() => setPage(currentPage + 1)}>Next</button>
+                </div>}
+            </footer>
         </section>
     );
 }
@@ -178,12 +267,14 @@ export default function AcademicSetup2027() {
     const [saved, setSaved] = useState<Setup2027>();
     const [data, setData] = useState(initialSetup2027.data);
     const [stepIndex, setStepIndex] = useState(0);
+    const [baseTable, setBaseTable] = useState<CollectionName>('years');
     const [busy, setBusy] = useState(hosted);
     const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
     const [showMaster, setShowMaster] = useState(false);
     const [programmeScope, setProgrammeScope] = useState('');
     const [stepNotice, setStepNotice] = useState('');
+    const [auditFilter, setAuditFilter] = useState('');
     const [pendingImport, setPendingImport] = useState<ReturnType<typeof readMasterData> & { csv: string }>();
     const file = useRef<HTMLInputElement>(null);
     const heading = useRef<HTMLHeadingElement>(null);
@@ -193,6 +284,7 @@ export default function AcademicSetup2027() {
     const allReady = totalReady === setupSteps.length - 1;
     const completed = Boolean(saved?.completedAt) && !changed;
     const step = setupSteps[stepIndex];
+    const auditRows = saved?.audit.filter(entry => !auditFilter || entry.action === auditFilter) ?? [];
     const stepIssues = step.collections.flatMap(name => validation[name]);
     const summary = stepIndex === setupSteps.length - 1;
 
@@ -247,6 +339,7 @@ export default function AcademicSetup2027() {
             }
             setSaved(record);
             setData(record.data);
+            setStepNotice('');
             setNotice(complete ? '2027 academic setup completed.' : `2027 setup saved as version ${record.version}.`);
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : 'The setup could not be saved.');
@@ -273,13 +366,13 @@ export default function AcademicSetup2027() {
         }
     }
 
-    async function importStep(name: ImportStep, upload?: File) {
+    async function importStep(name: CollectionName, upload?: File) {
         if (!upload) return;
         setError('');
         setStepNotice('');
         if (upload.size > 192 * 1024) { setError('Choose a CSV smaller than 192 KB.'); return; }
         try {
-            const result = importAiStudioSetup(name, await upload.text(), data);
+            const result = importSetupTableCsv(name, await upload.text(), data);
             if (!result.count) throw new Error(name === 'groups'
                 ? 'This file has no 2027 class groups. Export Class Groups with 2027 selected in AI Studio.'
                 : 'The CSV has no entries that match the current 2027 setup.');
@@ -299,6 +392,14 @@ export default function AcademicSetup2027() {
         setNotice('');
         if (result.linked) setData({ ...data, groups: result.groups });
         setStepNotice(`${result.linked} class groups updated · ${result.unresolved} need a programme selected.`);
+    }
+
+    function autoLinkRecords(name: 'programmes' | 'phases' | 'teachers') {
+        const result = linkSetupRecords(name, data);
+        setError('');
+        setNotice('');
+        if (result.linked) setData({ ...data, [name]: result.rows });
+        setStepNotice(`${result.linked} updated · ${result.unresolved} need a link selected.`);
     }
 
     function autoAllocate() {
@@ -394,43 +495,34 @@ export default function AcademicSetup2027() {
                             <summary className="cursor-pointer font-medium">{stepIssues.length} {stepIssues.length === 1 ? 'item needs' : 'items need'} attention</summary>
                             <ul className="mt-2 list-disc pl-4">{stepIssues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>
                         </details>}
-                        {step.collections.filter(isImportStep).map(name => (
-                            <div key={name} className="flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
-                                <label className="text-sm font-medium">Import AI Studio {importSteps[name]} CSV
-                                    <input type="file" accept=".csv,text/csv" className="mt-1 block max-w-full text-sm"
-                                        onChange={event => {
-                                            const upload = event.currentTarget.files?.[0];
-                                            event.currentTarget.value = '';
-                                            void importStep(name, upload);
-                                        }} />
-                                </label>
-                                {name === 'groups' && <>
-                                    <button type="button" className={button} disabled={!data.groups.length || !data.programmes.length}
-                                        onClick={autoLink}>Auto-Link Programmes</button>
-                                    <button type="button" className={button} onClick={() => {
-                                        const header = 'name,program,mode,learnerCapacity,subjects,academicYear,addToTimetable';
-                                        const rows = data.groups.map(row => [
-                                            row.Name, row.Programme, row.Mode, row.Learners, row.Subjects || '', setupYear, 'true',
-                                        ].map(value => `"${value.replace(/"/g, '""')}"`).join(','));
-                                        downloadCsv('class_groups_2027.csv', [header, ...rows].join('\n'));
-                                    }}>{data.groups.length ? 'Export Class Groups' : 'Download CSV template'}</button>
-                                </>}
-                                {name === 'allocations' && <>
-                                    <label className="text-sm font-medium">Programme to allocate
-                                        <select className={fieldStyle} value={programmeScope} onChange={event => setProgrammeScope(event.target.value)}>
-                                            <option value="">All 2027 programmes</option>
-                                            {data.programmes.filter(row => row.AcademicYear === setupYear).map(row => <option key={row.Code} value={row.Code}>{row.Code}</option>)}
-                                        </select>
-                                    </label>
-                                    <button type="button" className={primary} disabled={!data.groups.length || !data.teachers.length} onClick={autoAllocate}>Auto-Allocate</button>
-                                    {!data.groups.length || !data.teachers.length ? <p className="w-full text-sm text-slate-600 dark:text-slate-300">Add class groups in step 4 and link teachers to programmes in step 6.</p> : null}
-                                </>}
-                            </div>
-                        ))}
-                        {stepNotice && <p role="status" className="text-sm text-slate-700 dark:text-slate-300">{stepNotice}</p>}
-                        <div className={step.collections.length > 1 ? 'grid gap-3 lg:grid-cols-2' : ''}>
-                            {step.collections.map(name => <div key={name} className="min-w-0">
-                                <SetupTable name={name} data={data}
+                        {stepNotice && <p role="status" className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">{stepNotice}</p>}
+                        {step.collections.length > 1 && <nav aria-label="Base Items tables" className="flex flex-wrap gap-1 border-b border-slate-200 dark:border-slate-700">
+                            {step.collections.map(name => <button type="button" key={name} aria-pressed={baseTable === name}
+                                className={`border-b-2 px-3 py-2 text-sm font-medium ${baseTable === name
+                                    ? 'border-brand-primary text-brand-primary dark:text-rose-300' : 'border-transparent hover:bg-slate-50 dark:hover:bg-slate-800'}`}
+                                onClick={() => { setBaseTable(name); setStepNotice(''); }}>{collectionLabels[name]}</button>)}
+                        </nav>}
+                        {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">
+                                <SetupTable name={name} data={data} onImport={upload => importStep(name, upload)} downloadCsv={downloadCsv}
+                                    actions={name === 'groups' ? (
+                                        <button type="button" className={compactButton} disabled={!data.groups.length || !data.programmes.length}
+                                            onClick={autoLink}>Auto-Link Programmes</button>
+                                    ) : name === 'programmes' || name === 'phases' || name === 'teachers' ? (
+                                        <button type="button" className={compactButton}
+                                            disabled={!data[name].length || (name === 'programmes' ? !data.subjects.length : !data.programmes.length)}
+                                            onClick={() => autoLinkRecords(name)}>{name === 'programmes' ? 'Auto-Link Subjects' : 'Auto-Link Programmes'}</button>
+                                    ) : name === 'allocations' ? (
+                                        <div className="flex flex-wrap items-end gap-2">
+                                            <label className="min-w-44 text-xs font-medium">Programme to allocate
+                                                <select className={`mt-1 ${tableInput}`} value={programmeScope} onChange={event => setProgrammeScope(event.target.value)}>
+                                                    <option value="">All 2027 programmes</option>
+                                                    {data.programmes.filter(row => row.AcademicYear === setupYear).map(row => <option key={row.Code} value={row.Code}>{row.Code}</option>)}
+                                                </select>
+                                            </label>
+                                            <button type="button" className={primary} disabled={!data.groups.length || !data.teachers.length} onClick={autoAllocate}>Auto-Allocate</button>
+                                            {(!data.groups.length || !data.teachers.length) && <p className="w-full text-sm text-slate-600 dark:text-slate-300">Add class groups in step 4 and link teachers to programmes in step 6.</p>}
+                                        </div>
+                                    ) : undefined}
                                     onLinkSubject={(subject, codes) => setData(previous => ({
                                         ...previous,
                                         programmes: previous.programmes.map(programme => {
@@ -447,7 +539,6 @@ export default function AcademicSetup2027() {
                                     }))}
                                     onChange={rows => { setData(previous => ({ ...previous, [name]: rows })); setNotice(''); setError(''); }} />
                             </div>)}
-                        </div>
                         {summary && <>
                             <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 dark:divide-slate-700 dark:border-slate-700">
                                 {setupSteps.slice(0, -1).map((item, index) => {
@@ -459,12 +550,33 @@ export default function AcademicSetup2027() {
                                 })}
                             </ul>
                             <button type="button" className={primary} disabled={!allReady || completed} onClick={() => void save(true)}>Complete Setup</button>
-                            {saved.audit.length > 0 && <section className="border-t border-slate-200 pt-4 dark:border-slate-700">
-                                <h4 className="text-sm font-semibold">Save history</h4>
-                                <ul className="mt-2 space-y-1 text-sm text-slate-600 dark:text-slate-300">
-                                    {saved.audit.map(entry => <li key={entry.version}>{entry.action} version {entry.version} · {new Date(entry.at).toLocaleString()}</li>)}
-                                </ul>
-                            </section>}
+                            <section aria-label="Save history" className="overflow-hidden rounded-md border border-slate-200 dark:border-slate-700">
+                                <div className="flex flex-wrap items-end justify-between gap-3 px-4 py-3">
+                                    <h4 className="font-semibold">Save history</h4>
+                                    <div className="flex items-end gap-2">
+                                        <label className="text-xs font-medium">Action
+                                            <select className={`mt-1 ${tableInput}`} value={auditFilter} onChange={event => setAuditFilter(event.target.value)}>
+                                                <option value="">All actions</option>
+                                                <option value="Saved">Saved</option>
+                                                <option value="Completed">Completed</option>
+                                            </select>
+                                        </label>
+                                        <button type="button" className={compactButton} onClick={() => downloadCsv('setup-audit-2027.csv',
+                                            ['Version,Action,Date', ...auditRows.map(entry => `${entry.version},${entry.action},${entry.at}`)].join('\r\n'))}>Export CSV</button>
+                                    </div>
+                                </div>
+                                <table className="w-full border-t border-slate-200 text-left text-sm dark:border-slate-700">
+                                    <thead className="bg-slate-50 text-xs dark:bg-slate-800">
+                                        <tr><th scope="col" className="px-3 py-2">Version</th><th scope="col">Action</th><th scope="col">Date</th></tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                                        {auditRows.map(entry => <tr key={entry.version}>
+                                            <td className="px-3 py-2">{entry.version}</td><td>{entry.action}</td><td>{new Date(entry.at).toLocaleString()}</td>
+                                        </tr>)}
+                                        {!auditRows.length && <tr><td colSpan={3} className="p-4 text-center text-slate-600 dark:text-slate-300">No save history to show.</td></tr>}
+                                    </tbody>
+                                </table>
+                            </section>
                         </>}
                         {!summary && <div className="flex justify-end">
                             <button type="button" className={button} onClick={() => selectStep(stepIndex + 1)}>Next · {setupSteps[stepIndex + 1].title}</button>

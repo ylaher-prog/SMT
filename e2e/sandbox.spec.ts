@@ -137,16 +137,39 @@ test('imports the 2027 master archive into its own nine-step setup', async ({ pa
     'Old class,P1,Live,20,,2026,true',
   ].join('\n'));
   await expect(page.getByText('2 imported · 1 rows skipped. Save 2027 setup to keep the changes.')).toBeVisible();
-  await expect(page.getByText('Live · 18 learners · 1 subjects')).toHaveCount(2);
+  const groupTable = page.getByRole('region', { name: 'Class Groups table' });
+  await expect(groupTable.getByRole('columnheader', { name: 'Learners' })).toBeVisible();
+  await expect(groupTable.getByRole('cell', { name: '18', exact: true })).toHaveCount(2);
+  await page.getByRole('region', { name: 'Class Groups', exact: true }).getByRole('combobox', { name: 'Delivery mode', exact: true }).selectOption('Live');
+  await expect(page.getByRole('button', { name: 'Clear filters', exact: true })).toBeVisible();
+  await expect(groupTable.getByRole('cell', { name: 'Class A', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search' }).fill('Class B');
+  await expect(groupTable.getByRole('cell', { name: 'Class B', exact: true })).toBeVisible();
+  await expect(groupTable.getByRole('cell', { name: 'Class A', exact: true })).toHaveCount(0);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export filtered CSV', exact: true }).click();
+  const exported = await download;
+  expect(exported.suggestedFilename()).toBe('groups-2027.csv');
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await expect(groupTable.getByRole('cell', { name: 'Class A', exact: true })).toBeVisible();
+  const template = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Template', exact: true }).click();
+  expect((await template).suggestedFilename()).toBe('groups-template.csv');
+  await page.getByLabel('Import AI Studio Class Groups CSV', { exact: true }).setInputFiles({
+    name: 'groups-2027.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Code,Name,Programme,Mode,Learners,Subjects\nclass-b,Class B,P1,Live,19,'),
+  });
+  await expect(groupTable.getByRole('cell', { name: '19', exact: true })).toBeVisible();
   await upload('Hierarchy', 'ID,PositionName,ReportsTo,Permissions\ninst,Teacher,None,');
   await expect(page.getByText('1 imported. Save 2027 setup to keep the changes.')).toBeVisible();
   await upload('Teachers', 'Full Name,Employee Code,Position,Programmes,Max Learners,Max Periods By Mode\nDemo Teacher,T1,Teacher,P1,25,Live:4');
-  await expect(page.getByText('1 linked programmes')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Teachers table' }).getByRole('cell', { name: 'P1', exact: true })).toBeVisible();
   await steps.getByRole('button', { name: /Allocations/ }).click();
   await page.getByRole('button', { name: 'Auto-Allocate', exact: true }).click();
   await expect(page.getByText('1 open slots filled · 0 need linked teachers · 1 exceed capacity · 0 need weekly periods.')).toBeVisible();
   await page.getByRole('button', { name: 'Auto-Allocate', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Allocations (1)', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Allocations table' }).getByRole('row')).toHaveCount(2);
   await page.getByRole('button', { name: 'Save 2027 setup', exact: true }).click();
   await expect(page.getByText('2027 setup saved as version 2.')).toBeVisible();
   await page.getByRole('button', { name: '2026 Senior Phase', exact: true }).click();

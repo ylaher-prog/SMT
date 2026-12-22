@@ -119,3 +119,33 @@ export function allocateProgrammes(data: SetupData, programmeCode = '') {
 
     return { additions, unlinked, overCapacity, missingPeriods };
 }
+
+export function linkSetupRecords(name: 'programmes' | 'phases' | 'teachers', data: SetupData) {
+    const yearProgrammes = data.programmes.filter(programme => programme.AcademicYear === setupYear);
+    const phases = new Map(data.phases.map(phase => [phase.Code, phase]));
+    let linked = 0;
+    let unresolved = 0;
+    const rows = data[name].map(row => {
+        if (name === 'programmes') {
+            if (row.AcademicYear !== setupYear || splitValues(row.SubjectCodes).length) return row;
+            const candidates = data.subjects.filter(subject =>
+                splitValues(subject.Grades).includes(row.Grade) && splitValues(subject.Curricula).includes(row.Curriculum));
+            if (!candidates.length) { unresolved++; return row; }
+            linked++;
+            return { ...row, SubjectCodes: candidates.map(subject => subject.CourseCode).join(';'),
+                SubjectNames: candidates.map(subject => subject.CourseSubjectName).join(';') };
+        }
+        if (splitValues(row.Programmes).length) return row;
+        const codes = name === 'phases' ? yearProgrammes.filter(programme =>
+            splitValues(row.Grades).includes(programme.Grade) &&
+            data.phases.filter(phase => splitValues(phase.Grades).includes(programme.Grade)).length === 1,
+        ).map(programme => programme.Code) : splitValues(row.Phases).flatMap(code => {
+            const phase = phases.get(code);
+            return splitValues(phase?.Programmes);
+        });
+        if (!codes.length) { unresolved++; return row; }
+        linked++;
+        return { ...row, Programmes: [...new Set(codes)].join(';') };
+    });
+    return { rows, linked, unresolved };
+}
