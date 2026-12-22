@@ -1,6 +1,6 @@
 import { collectionNames, setupCollections, splitValues, type SetupData, type SetupRow } from './academicSetup2027';
 
-function readCsv(text: string) {
+export function readCsv(text: string) {
     const rows: string[][] = [];
     let row: string[] = [];
     let field = '';
@@ -51,7 +51,9 @@ export function readMasterData(csv: string, current: SetupData) {
         const { fields, primary, section } = setupCollections[name];
         const [header, ...rows] = sections.get(section!) ?? [];
         const columns = Object.keys(fields);
-        if (!header || header.length !== columns.length || !columns.every(column => header.includes(column))) {
+        const required = name === 'subjects' ? columns.filter(column => column !== 'Periods') : columns;
+        if (!header || new Set(header).size !== header.length || header.some(column => !columns.includes(column)) ||
+            !required.every(column => header.includes(column))) {
             throw new Error(`Check the column headings in the ${section} section.`);
         }
 
@@ -70,7 +72,7 @@ export function readMasterData(csv: string, current: SetupData) {
                 duplicates++;
             } else {
                 imported.set(key, row);
-                merged.set(key, row);
+                merged.set(key, { ...merged.get(key), ...row });
             }
         }
         data[name] = [...merged.values()];

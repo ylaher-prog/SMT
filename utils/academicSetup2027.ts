@@ -18,14 +18,19 @@ export const setupCollections = {
     }, 'Code', 'PROGRAMS'),
     subjects: collection({
         CourseCode: 'Subject code', CourseSubjectName: 'Subject', Type: 'Type', TeamName: 'Team',
-        TeamLeader: 'Team leader', Curricula: 'Curricula', Grades: 'Grades',
+        TeamLeader: 'Team leader', Curricula: 'Curricula', Grades: 'Grades', Periods: 'Weekly periods by mode (Live:4)',
     }, 'CourseCode', 'COURSE_SUBJECTS'),
     groups: collection({
         Code: 'Class code', Name: 'Class name', Programme: 'Programme code', Mode: 'Delivery mode', Learners: 'Learners',
+        Subjects: 'Class subject codes (blank uses programme subjects)',
     }, 'Code'),
     positions: collection({ Code: 'Position code', Name: 'Position', Manager: 'Reports to (position code)' }, 'Code'),
-    teachers: collection({ Code: 'Staff code', Name: 'Teacher', Position: 'Position code' }, 'Code'),
-    phases: collection({ Code: 'Phase code', Name: 'Phase', Grades: 'Grades', Lead: 'Phase lead (staff code)' }, 'Code'),
+    teachers: collection({
+        Code: 'Staff code', Name: 'Teacher', Position: 'Position code', Programmes: 'Programmes',
+        Phases: 'Phases', PreferredGrades: 'Preferred grades', MaxLearners: 'Learner capacity',
+        MaxPeriods: 'Weekly period limits by mode (Live:24)', Status: 'Employment status',
+    }, 'Code'),
+    phases: collection({ Code: 'Phase code', Name: 'Phase', Grades: 'Grades', Lead: 'Phase lead (staff code)', Programmes: 'Programmes' }, 'Code'),
     allocations: collection({ Class: 'Class code', Subject: 'Subject code', Teacher: 'Staff code' }, 'Class'),
 };
 
@@ -68,6 +73,16 @@ export const setupSteps: { title: string; collections: CollectionName[]; descrip
 
 export const splitValues = (value = '') => value.split(';').map(item => item.trim()).filter(Boolean);
 
+export const classSubjects = (group?: SetupRow, programme?: SetupRow) =>
+    [...new Set(splitValues(group?.Subjects?.trim() || programme?.SubjectCodes))];
+
+export function periodLimits(value = '') {
+    return new Map(splitValues(value).flatMap(entry => {
+        const match = /^(.+?)\s*[:=]\s*(\d+)$/.exec(entry);
+        return match ? [[match[1].trim(), Number(match[2])] as const] : [];
+    }));
+}
+
 function setupKey(name: CollectionName, row: SetupRow) {
     return name === 'allocations' ? JSON.stringify([row.Class, row.Subject]) : row[setupCollections[name].primary];
 }
@@ -84,6 +99,8 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
     const groups = lookup('groups', 'Code');
     const positions = lookup('positions', 'Code');
     const teachers = lookup('teachers', 'Code');
+    const phases = lookup('phases', 'Code');
+    const validPeriods = (value = '') => !value || periodLimits(value).size === splitValues(value).length;
     const allocatedSlots = new Set(data.allocations.map(row => setupKey('allocations', row)));
     const positionParents = new Map(data.positions.map(position => [position.Code, position.Manager]));
 
@@ -99,7 +116,7 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         const keys = new Set<string>();
         const fields = setupCollections[name].fields as Record<string, string>;
         for (const row of data[name]) {
-            const key = setupKey(name, row);
+            const key = name === 'allocations' ? JSON.stringify([row.Class, row.Subject, row.Teacher]) : setupKey(name, row);
             if (requiredFields[name].some(field => !row[field]?.trim()) ||
                 Object.keys(row).some(field => !Object.hasOwn(fields, field))) {
                 issues[name].push(`Check the fields for ${row[setupCollections[name].primary] || 'the new row'}.`);
@@ -125,13 +142,19 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
             issues.subjects.push(`Check the curricula and grades for ${row.CourseCode}.`);
         }
     }
+    for (const row of data.subjects) {
+        if (!validPeriods(row.Periods)) issues.subjects.push(`Check the weekly periods for ${row.CourseCode}.`);
+    }
     for (const row of data.groups) {
         const programme = programmes.get(row.Programme);
         if (programme?.AcademicYear !== setupYear || !modes.has(row.Mode) || !/^\d{1,5}$/.test(row.Learners)) {
             issues.groups.push(`Check the 2027 programme, mode, and learner count for ${row.Code}.`);
         }
+        const courses = classSubjects(row, programme);
+        if (courses.some(code => !subjects.has(code))) issues.groups.push(`Check the subjects for ${row.Code}.`);
+        if (requireRecords && !courses.length) issues.groups.push(`Link subjects to ${row.Code}.`);
         if (requireRecords) {
-            const unassigned = splitValues(programme?.SubjectCodes).filter(code =>
+            const unassigned = courses.filter(code =>
                 !allocatedSlots.has(setupKey('allocations', { Class: row.Code, Subject: code })));
             if (unassigned.length) issues.allocations.push(`${row.Code} has ${unassigned.length} unassigned subjects.`);
         }
@@ -147,14 +170,23 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
     }
     for (const row of data.teachers) {
         if (!positions.has(row.Position)) issues.teachers.push(`Choose a position for ${row.Code}.`);
+        if (splitValues(row.Programmes).some(code => !programmes.has(code)) ||
+            splitValues(row.Phases).some(code => !phases.has(code)) ||
+            splitValues(row.PreferredGrades).some(grade => !grades.has(grade))) {
+            issues.teachers.push(`Check the programme, phase, and preferred grade links for ${row.Code}.`);
+        }
+        if (!validPeriods(row.MaxPeriods) || (row.MaxLearners && !/^\d{1,5}$/.test(row.MaxLearners))) {
+            issues.teachers.push(`Check the capacity limits for ${row.Code}.`);
+        }
     }
     for (const row of data.phases) {
-        if (splitValues(row.Grades).some(grade => !grades.has(grade)) || ((row.Lead || requireRecords) && !teachers.has(row.Lead))) {
+        if (splitValues(row.Grades).some(grade => !grades.has(grade)) || splitValues(row.Programmes).some(code => !programmes.has(code)) || ((row.Lead || requireRecords) && !teachers.has(row.Lead))) {
             issues.phases.push(`Check the grades and phase lead for ${row.Code}.`);
         }
     }
     for (const row of data.allocations) {
-        if (!teachers.has(row.Teacher) || !splitValues(programmes.get(groups.get(row.Class)?.Programme ?? '')?.SubjectCodes).includes(row.Subject)) {
+        const group = groups.get(row.Class);
+        if (!teachers.has(row.Teacher) || !classSubjects(group, programmes.get(group?.Programme ?? '')).includes(row.Subject)) {
             issues.allocations.push(`Check the class, subject, and teacher for ${row.Class} / ${row.Subject}.`);
         }
     }

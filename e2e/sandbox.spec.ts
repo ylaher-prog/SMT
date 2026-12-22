@@ -111,9 +111,9 @@ test('imports the 2027 master archive into its own nine-step setup', async ({ pa
     '[MODES]', 'Mode', 'Live',
     '[PROGRAMS]', 'Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes,SubjectNames,Description',
     'P1,Demo Programme,2027 SH Jan-Dec,Demo Curriculum,5,S1,Mathematics,',
-    '[COURSE_SUBJECTS]', 'CourseCode,CourseSubjectName,Type,TeamName,TeamLeader,Curricula,Grades',
-    'S1,Mathematics,Core,,,Demo Curriculum,05',
-    'S1,Mathematics,Core,,,Demo Curriculum,05',
+    '[COURSE_SUBJECTS]', 'CourseCode,CourseSubjectName,Type,TeamName,TeamLeader,Curricula,Grades,Periods',
+    'S1,Mathematics,Core,,,Demo Curriculum,05,Live:4',
+    'S1,Mathematics,Core,,,Demo Curriculum,05,Live:4',
   ].join('\n');
   await page.getByLabel('Master Data CSV').setInputFiles({
     name: 'test-master.csv', mimeType: 'text/csv', buffer: Buffer.from(archive),
@@ -124,6 +124,31 @@ test('imports the 2027 master archive into its own nine-step setup', async ({ pa
   await steps.getByRole('button', { name: /Summary & Audit/ }).click();
   await expect(page.getByRole('button', { name: 'Complete Setup', exact: true })).toBeDisabled();
   await expect(page.getByText('3 of 8 sections ready')).toBeVisible();
+  const upload = async (section: string, content: string) => {
+    await steps.getByRole('button', { name: new RegExp(section) }).click();
+    await page.getByLabel(`Import AI Studio ${section} CSV`, { exact: true }).setInputFiles({
+      name: 'fixture.csv', mimeType: 'text/csv', buffer: Buffer.from(content),
+    });
+  };
+  await upload('Class Groups', [
+    'name,program,mode,learnerCapacity,subjects,academicYear,addToTimetable',
+    'Class A,P1,Live,18,,2027 SH Jan-Dec,true',
+    'Class B,P1,Live,18,,2027 SH Jan-Dec,true',
+    'Old class,P1,Live,20,,2026,true',
+  ].join('\n'));
+  await expect(page.getByText('2 imported · 1 rows skipped. Save 2027 setup to keep the changes.')).toBeVisible();
+  await expect(page.getByText('Live · 18 learners · 1 subjects')).toHaveCount(2);
+  await upload('Hierarchy', 'ID,PositionName,ReportsTo,Permissions\ninst,Teacher,None,');
+  await expect(page.getByText('1 imported. Save 2027 setup to keep the changes.')).toBeVisible();
+  await upload('Teachers', 'Full Name,Employee Code,Position,Programmes,Max Learners,Max Periods By Mode\nDemo Teacher,T1,Teacher,P1,25,Live:4');
+  await expect(page.getByText('1 linked programmes')).toBeVisible();
+  await steps.getByRole('button', { name: /Allocations/ }).click();
+  await page.getByRole('button', { name: 'Auto-Allocate', exact: true }).click();
+  await expect(page.getByText('1 open slots filled · 0 need linked teachers · 1 exceed capacity · 0 need weekly periods.')).toBeVisible();
+  await page.getByRole('button', { name: 'Auto-Allocate', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Allocations (1)', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Save 2027 setup', exact: true }).click();
+  await expect(page.getByText('2027 setup saved as version 2.')).toBeVisible();
   await page.getByRole('button', { name: '2026 Senior Phase', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Teacher capacity', exact: true })).toBeVisible();
 });
