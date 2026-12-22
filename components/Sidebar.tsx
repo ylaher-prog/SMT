@@ -20,6 +20,7 @@ const academicDestinations: Destination[] = [
   { id: 'dashboard', label: 'Dashboard', icon: ChartPieIcon, permission: 'view:dashboard' },
   { id: 'academic-team', label: 'Academic Team', icon: UsersIcon, permission: 'view:academic-team' },
   { id: 'allocations', label: 'Allocations', icon: ClipboardDocumentListIcon, permission: 'view:allocations' },
+  { id: 'learner-analytics', label: 'Learner Analytics', icon: ChartPieIcon, permission: 'view:learner-analytics' },
   { id: 'timetable', label: 'Timetable', icon: TableCellsIcon, permission: 'view:timetable' },
   { id: 'observations', label: 'Monitoring', icon: EyeIcon, permission: 'view:monitoring' },
 ];
@@ -53,6 +54,7 @@ export const pageTitles: Record<Page, string> = {
   assets: 'Assets',
   settings: 'Settings',
   analytics: 'Analytics',
+  'learner-analytics': 'Learner Analytics',
 };
 
 interface SidebarProps {

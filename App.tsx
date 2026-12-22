@@ -17,6 +17,7 @@ import { loadSampleAllocationPlan } from './utils/allocationPlan';
 import { academicSetupDraft, initialAcademicSetup, seniorGroups, type AcademicSetup } from './utils/academicSetup';
 import { seniorPlanScope } from './utils/sharedAllocationPlan';
 import { useAcademicSetup } from './utils/useAcademicSetup';
+import { learnerAnalyticsPage } from './utils/learnerAnalytics';
 import { sandboxSessionPath, type SandboxIdentity } from './utils/sandboxAccess';
 import { generateNotification } from './utils/notifications';
 import { formatLogDetails } from './utils/logging';
@@ -38,6 +39,7 @@ const Parents = lazy(() => import('./components/Parents'));
 const Settings = lazy(() => import('./components/Settings'));
 const Recruitment = lazy(() => import('./components/Recruitment'));
 const Assets = lazy(() => import('./components/Assets'));
+const LearnerAnalytics = lazy(() => import('./components/LearnerAnalyticsPage'));
 const Analytics = lazy(() => import('./components/Analytics.tsx'));
 
 const LoadingFallback: React.FC = () => (
@@ -47,11 +49,21 @@ const LoadingFallback: React.FC = () => (
 );
 
 const App: React.FC = () => {
-    const [activePage, setActivePage] = useState<Page>('dashboard');
+    const [activePage, setActivePage] = useState<Page>(() =>
+        window.location.pathname.replace(/\/$/, '') === learnerAnalyticsPage ? 'learner-analytics' : 'dashboard');
+    const [sessionChecked, setSessionChecked] = useState(false);
+    useEffect(() => {
+        const navigateBack = () => setActivePage(window.location.pathname.replace(/\/$/, '') === learnerAnalyticsPage
+            ? 'learner-analytics' : 'dashboard');
+        window.addEventListener('popstate', navigateBack);
+        return () => window.removeEventListener('popstate', navigateBack);
+    }, []);
     const [settingsEntryYear, setSettingsEntryYear] = useState<'2026' | '2027'>('2027');
     const [sandboxIdentity, setSandboxIdentity] = useState<SandboxIdentity>();
     const isHostedSandbox = import.meta.env.PROD;
     const canManageSandbox = !isHostedSandbox || sandboxIdentity?.isSuperAdmin === true;
+
+    const canViewLearnerAnalytics = sandboxIdentity?.canViewLearnerAnalytics === true;
 
     useEffect(() => {
         if (!isHostedSandbox) return;
@@ -62,7 +74,7 @@ const App: React.FC = () => {
             })
             .catch(() => {
                 // Keep administrative controls hidden if the live identity cannot be verified.
-            });
+            }).finally(() => { if (!controller.signal.aborted) setSessionChecked(true); });
         return () => controller.abort();
     }, [isHostedSandbox]);
 
@@ -253,11 +265,11 @@ const App: React.FC = () => {
 
     const permissions = useMemo(() => {
         const userPermissions = currentUser ? getUserPermissions(currentUser, academicStructure.positions) : [];
-        if (canManageSandbox) return userPermissions;
-        return userPermissions.filter(permission => permission !== 'view:settings' &&
+        const verifiedPermissions = canManageSandbox ? userPermissions : userPermissions.filter(permission => permission !== 'view:settings' &&
             !permission.startsWith('edit:settings-') && permission !== 'action:reset-app' &&
             permission !== 'edit:allocations' && permission !== 'auto:allocations' && permission !== 'reset:allocations');
-    }, [currentUser, academicStructure.positions, canManageSandbox]);
+        return canViewLearnerAnalytics ? [...verifiedPermissions, 'view:learner-analytics' as const] : verifiedPermissions;
+    }, [currentUser, academicStructure.positions, canManageSandbox, canViewLearnerAnalytics]);
     
     useEffect(() => {
         if (!currentUser || !currentTenantId) return;
@@ -420,6 +432,12 @@ const App: React.FC = () => {
                 return <Parents teachers={teachers} queries={parentQueries} setQueries={setAllQueries} currentAcademicYear={currentAcademicYear} permissions={permissions} logAction={logAction} sendNotification={sendNotification} slaSettings={parentQuerySlaSettings} currentUser={currentUser} currentTenantId={currentTenantId} />;
             case 'analytics':
                  return <Analytics teachers={teachers} workloads={workloads} observations={observations} payrollHistory={payrollHistory} applications={applications} candidates={candidates} />;
+            case 'learner-analytics':
+                if (!canViewLearnerAnalytics) {
+                    return <p role="status">{isHostedSandbox && !sessionChecked
+                        ? 'Checking learner analytics access…' : 'Ask Super Admin for learner analytics access.'}</p>;
+                }
+                return <LearnerAnalytics canManage={sandboxIdentity?.isSuperAdmin === true} />;
             case 'settings':
                 if (!hasPermission(permissions, 'view:settings')) {
                     return <p role="status">Settings require Super Admin access.</p>;
@@ -443,7 +461,7 @@ const App: React.FC = () => {
         return <div className="p-4">Could not log in. Please check initial data.</div>
     }
     
-    if (currentUser.positionId !== 'pos-super-admin' && activePage !== 'dashboard') {
+    if (currentUser.positionId !== 'pos-super-admin' && activePage !== 'dashboard' && activePage !== 'learner-analytics') {
         const workload = workloads.get(currentUser.id);
         const userLeave = leaveRequests.filter(lr => lr.teacherId === currentUser.id);
         const userObservations = observations.filter(o => o.teacherId === currentUser.id);
@@ -470,6 +488,8 @@ const App: React.FC = () => {
             activePage={activePage}
             setActivePage={page => {
                 if (page === 'settings' && activePage !== 'settings') setSettingsEntryYear('2027');
+                if (page === 'learner-analytics' && activePage !== page) window.history.pushState(null, '', learnerAnalyticsPage);
+                if (activePage === 'learner-analytics' && page !== activePage) window.history.pushState(null, '', '/');
                 setActivePage(page);
             }}
             currentUser={currentUser}

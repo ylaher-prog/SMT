@@ -78,7 +78,7 @@ export interface Teacher {
   tenantIds: string[];
 }
 
-export type Page = 'dashboard' | 'academic-team' | 'allocations' | 'leave' | 'observations' | 'procurement' | 'settings' | 'parents' | 'payroll' | 'timetable' | 'tasks' | 'workflow' | 'recruitment' | 'assets' | 'analytics';
+export type Page = 'dashboard' | 'academic-team' | 'allocations' | 'leave' | 'observations' | 'procurement' | 'settings' | 'parents' | 'payroll' | 'timetable' | 'tasks' | 'workflow' | 'recruitment' | 'assets' | 'analytics' | 'learner-analytics';
 
 export enum SubjectCategory {
   Core = 'Core',

@@ -14,12 +14,16 @@ import { checkSetup, initialSetup2027, setup2027Path, setup2027Save, synchronize
 
 import { academicColourChange, academicColourKey, academicColoursPath, type AcademicPalette } from '../utils/academicColours';
 
+import { learnerAnalyticsAccessPath, learnerAnalyticsAssets, learnerAnalyticsPage, learnerAnalyticsPath } from '../utils/learnerAnalytics';
+import { LearnerAnalyticsService } from './learnerAnalytics';
+
 interface Env {
     ASSETS: Fetcher;
     SENIOR_PLAN: DurableObjectNamespace;
     ACCESS_ISSUER: string;
     ACCESS_AUDIENCE: string;
     SUPERADMIN_EMAIL?: string;
+    LEARNER_ANALYTICS_GOOGLE_SERVICE_ACCOUNT?: string;
 }
 
 const jsonHeaders = { 'Cache-Control': 'no-store' };
@@ -87,10 +91,22 @@ const setupStorageKey = 'academic-setup';
 const setup2027StorageKey = 'academic-setup-2027';
 
 export class SeniorPhasePlan {
-    constructor(private readonly state: DurableObjectState) {}
+    private readonly learnerAnalytics: LearnerAnalyticsService;
+
+    constructor(private readonly state: DurableObjectState, env: Env) {
+        this.learnerAnalytics = new LearnerAnalyticsService(state.storage, env.LEARNER_ANALYTICS_GOOGLE_SERVICE_ACCOUNT);
+    }
 
     async fetch(request: WorkerRequest): Promise<Response> {
-        const pathname = new URL(request.url).pathname;
+        const url = new URL(request.url);
+        const { pathname } = url;
+        if (pathname === learnerAnalyticsPath || pathname === learnerAnalyticsAccessPath) {
+            const email = request.headers.get('X-Smt-Email');
+            if (!email) return respond({ error: 'Sign in to SMT.' }, 401);
+            return this.learnerAnalytics.fetch(url, request.method, {
+                email, isSuperAdmin: request.headers.get('X-Smt-Admin') === '1',
+            }, request.method === 'PUT' ? await request.text() : undefined);
+        }
         if (pathname === academicColoursPath) return this.academicColours(request);
         if (pathname === setup2027Path) return this.academicSetup2027(request);
         const setupRequest = pathname === academicSetupPath;
@@ -206,6 +222,19 @@ export class SeniorPhasePlan {
     }
 }
 
+function learnerRequest(env: Env, url: URL, identity: SandboxIdentity, method = 'GET', body?: string) {
+    const analytics = env.SENIOR_PLAN.get(env.SENIOR_PLAN.idFromName('learner-analytics-2027'));
+    return analytics.fetch(url.href, {
+        method, body, headers: { 'X-Smt-Email': identity.email, 'X-Smt-Admin': identity.isSuperAdmin ? '1' : '0' },
+    });
+}
+
+function privateAsset(asset: Awaited<ReturnType<Fetcher['fetch']>>) {
+    const headers = new Headers(Object.fromEntries(asset.headers));
+    headers.set('Cache-Control', 'private, no-store');
+    return new Response(asset.body as unknown as BodyInit, { status: asset.status, headers });
+}
+
 export default {
     async fetch(request: WorkerRequest, env: Env) {
         const url = new URL(request.url);
@@ -215,11 +244,40 @@ export default {
         const setup2027Request = url.pathname === setup2027Path;
         const coloursRequest = url.pathname === academicColoursPath;
         const settingsAsset = url.pathname.startsWith(adminAssetsPath);
-        if (!sessionRequest && !sharedPlanRequest && !setupRequest && !setup2027Request && !coloursRequest && !settingsAsset) return env.ASSETS.fetch(request);
+        const learnerAPI = url.pathname === learnerAnalyticsPath || url.pathname === learnerAnalyticsAccessPath;
+        const learnerPage = url.pathname.replace(/\/$/, '') === learnerAnalyticsPage;
+        const learnerAsset = url.pathname.startsWith(learnerAnalyticsAssets);
+        if (!learnerAPI && !learnerPage && !learnerAsset && !sessionRequest && !sharedPlanRequest && !setupRequest && !setup2027Request && !coloursRequest && !settingsAsset) return env.ASSETS.fetch(request);
 
         const identity = await getIdentity(request, env);
         if (!identity) {
             return respond({ error: 'Sign in to SMT with Cloudflare Access.' }, 401);
+        }
+
+        if (learnerAPI) {
+            if (request.method === 'GET') return learnerRequest(env, url, identity);
+            const canWrite = url.pathname === learnerAnalyticsAccessPath;
+            if (!canWrite || request.method !== 'PUT') {
+                return new Response(null, { status: 405, headers: { Allow: canWrite ? 'GET, PUT' : 'GET', ...jsonHeaders } });
+            }
+            if (!identity.isSuperAdmin) return respond({ error: 'Only Super Admin can manage learner analytics access.' }, 403);
+            if (request.headers.get('Origin') !== url.origin) return respond({ error: 'Manage access from SMT.' }, 403);
+            if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/json') return respond({ error: 'Submit changes as JSON.' }, 415);
+            if (Number(request.headers.get('Content-Length')) > 8192) return respond({ error: 'The request is too large.' }, 413);
+            const body = await request.text();
+            if (new TextEncoder().encode(body).length > 8192) return respond({ error: 'The request is too large.' }, 413);
+            return learnerRequest(env, url, identity, 'PUT', body);
+        }
+        if (learnerAsset || learnerPage) {
+            if (request.method !== 'GET' && request.method !== 'HEAD') {
+                return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD', ...jsonHeaders } });
+            }
+            const access = await learnerRequest(env, new URL(learnerAnalyticsPath + '?access=check', url), identity);
+            if (!access.ok) return access;
+            const assetRequest = learnerPage
+                ? new Request(new URL('/', url), { method: request.method }) as unknown as WorkerRequest
+                : request;
+            return privateAsset(await env.ASSETS.fetch(assetRequest));
         }
 
         if (setup2027Request && !identity.isSuperAdmin) {
@@ -227,14 +285,14 @@ export default {
         }
         if (settingsAsset) {
             if (!identity.isSuperAdmin) return respond({ error: 'Settings require Super Admin access.' }, 403);
-            const asset = await env.ASSETS.fetch(request);
-            const headers = new Headers(Object.fromEntries(asset.headers));
-            headers.set('Cache-Control', 'private, no-store');
-            return new Response(asset.body as unknown as BodyInit, { status: asset.status, headers });
+            return privateAsset(await env.ASSETS.fetch(request));
         }
 
         if (sessionRequest) {
-            if (request.method === 'GET') return respond(identity);
+            if (request.method === 'GET') {
+                const permission = await learnerRequest(env, new URL(learnerAnalyticsPath + '?access=check', url), identity).catch(() => undefined);
+                return respond({ ...identity, canViewLearnerAnalytics: permission?.ok === true });
+            }
             return new Response(null, { status: 405, headers: { Allow: 'GET', ...jsonHeaders } });
         }
 

@@ -1,3 +1,15 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+
+@font-face {
+    font-family: "League Spartan";
+    src: url("/fonts/LeagueSpartan.ttf") format("truetype");
+    font-weight: 100 900;
+    font-display: swap;
+}
+
+.learner-analytics {
+    font-family: "League Spartan", ui-sans-serif, system-ui, sans-serif;
+}

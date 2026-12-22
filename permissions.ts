@@ -2,6 +2,7 @@ import type { Teacher, Position } from './types';
 
 export type Permission = 
     // Dashboard
+    | 'view:learner-analytics'
     | 'view:dashboard'
     | 'view:dashboard-phase-filter'
     | 'view:header-phase-filter'

@@ -11,14 +11,14 @@ Integrate the existing dashboard from `QOA_Learner_Analytics_2027_Site_Source(1)
 ### Hosting and access
 
 - Serve the module through the existing SMT Cloudflare Worker and static assets, with a stable protected route such as `/learner-analytics` on the sandbox hostname. Use the same shell, navigation, Cloudflare Access identity and school scope. Use Cloudflare for the authorized production deployment and preserve the existing ChatGPT Site registration and other Cloudflare applications.
-- Resolve module permissions from a server-owned mapping keyed to verified identity. SMT administrators can grant and revoke staff permissions and choose allowed phases. SMT members get full module access. Phase heads and other staff get the scopes assigned to them. Keep the grant and change history with the existing storage infrastructure in a separate module scope.
+- Resolve module permissions from a server-owned mapping keyed to verified identity. SMT administrators can grant and revoke staff permissions and choose allowed phases. SMT members get full module access. Phase heads and other staff get the scopes assigned to them. Keep the grants with the existing storage infrastructure in a separate module scope.
 - Apply authorization in the Worker for the module and for every query, detail, export, and forced refresh. Return only rows or aggregates permitted for the caller. Exclude credentials, learner records and personal details from static assets, public cache, telemetry and error messages. Include limited retention, access review and operational checks for QOA’s POPIA requirements in production acceptance.
 - Use the existing asset build and free-plan infrastructure where feasible. Measure requests, CPU, storage operations and Google API usage with the expected number of open dashboards before production approval.
 
 ### Google Sheets integration
 
 - Confirm the ID, tab names, ranges, column definitions, unique learner identifier and source business rules for **FQ DATA 2027**. Use a dedicated Google reader with Viewer access to this Sheet and a read-only Sheets API scope. Configure credentials as Worker secrets. Keep workbook ownership, sharing and mutations with QOA.
-- Validate and normalize the Sheet response in the Worker. Deduplicate concurrent refreshes and keep the last verified snapshot in protected server-side storage. Include the successful sync time and freshness status in authorized responses. Never serve a shared HTTP cache of personalized data.
+- Validate and normalize the Sheet response in the Worker. Deduplicate concurrent refreshes and keep the last verified snapshot in Worker memory with bounded lifetime. Include the successful sync time and freshness status in authorized responses. Never serve a shared HTTP cache of personalized data.
 - Poll every 60 seconds while the module is open and visible, fetch promptly on return, and provide manual refresh. Keep the last valid figures with a stale status after temporary failures. Distinguish disconnected, syncing, current and stale states. Stop polling when the view is closed. Apply bounded retries and quota-aware backoff for transient errors.
 
 ### Dashboard integration
@@ -34,4 +34,12 @@ Integrate the existing dashboard from `QOA_Learner_Analytics_2027_Site_Source(1)
 3. Connect the private Sheet, implement scoped reads and exports, and test refresh and recovery in the sandbox.
 4. Reconcile figures with the source Sheet and run the access, device, usage and deployment acceptance checks before promoting to production.
 
-The module is planned. Production acceptance requires the original dashboard, authorized live Sheet access and completed tests against real data.
+Production acceptance requires authorized live Sheet access and completed tests against real figures.
+
+### Sandbox rollout
+
+The integration serves the original enrolment calculations through the SMT Worker at `/learner-analytics`. The source dashboard reads `Learner Dashboard 2027!BA2:BH3000`. The Worker checks the three authorized tab IDs and reads only that aggregate range. New and returning learners, subject combinations, class capacity and historical trends require separate source definitions and reconciliation before they can be added.
+
+Configure `LEARNER_ANALYTICS_GOOGLE_SERVICE_ACCOUNT` as a Cloudflare Worker **secret** using an existing service account with Viewer access to the workbook and the Google Sheets API enabled. The Worker uses a Sheets read-only token. Workbook sharing stays under QOA control. Keep the credential JSON out of GitHub and local configuration files.
+
+Open the protected sandbox link as Super Admin. Confirm the sync time and compare totals with the source dashboard using the same grade, curriculum and mode filters. Change a source figure through the normal QOA workflow and confirm it updates within the next refresh cycle. Compare one CSV export to the corresponding filtered rows. Use **Manage access** to assign a permitted phase and verify with a separate Cloudflare sign-in that another phase is absent from the page, API response and CSV. Remove the grant and confirm the signed-in account loses module access. Compare mobile, tablet and desktop before promotion.
