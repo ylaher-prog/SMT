@@ -1,4 +1,4 @@
-import { classSubjects, programmeModes, setupCollections, splitValues, subjectTeams, type CollectionName, type SetupData, type SetupRow } from '../utils/academicSetup2027';
+import { classSubjects, programmeModes, programmeNeedsModeReview, setupCollections, splitValues, subjectTeams, type CollectionName, type SetupData, type SetupRow } from '../utils/academicSetup2027';
 
 interface ViewColumn {
     key: string;
@@ -39,6 +39,7 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
                 field('Grade', true), derived('AllowedModes', 'Delivery modes',
                     row => programmeModes(data, row)?.join(';') || '', { filter: true, list: true }),
                 derived('RuleStatus', 'Programme rules', row => {
+                    if (programmeNeedsModeReview(data, row)) return 'Needs mode review';
                     const allowed = programmeModes(data, row);
                     return allowed ? allowed.length ? 'Configured' : 'Outside rules' : 'No rules set';
                 }, { filter: true }), count('SubjectCodes', 'Subjects')];

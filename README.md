@@ -68,3 +68,7 @@ Before publishing for QOA staff, implement authenticated accounts and school-sco
 In Settings, open Base Items and use **Colour** beside a curriculum or delivery mode. Colours are shared within the selected school. Curricula use their record IDs, and delivery modes use their names.
 
 Use `AcademicColourLabel` for curriculum and delivery-mode labels in new views. For charts, use `useAcademicPalette` with `displayColour` and keep the category names visible. Use a neutral fallback when a record has no custom colour.
+
+### SMT Hub roadmap
+
+See [SMT Hub roadmap](docs/smt-hub-roadmap.md) for the shared setup workflow and the Learner Analytics integration, access and release plan.

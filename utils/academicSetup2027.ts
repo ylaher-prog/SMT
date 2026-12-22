@@ -57,7 +57,7 @@ export const setup2027Save = z.object({
             curriculumId: z.string().min(1).max(160),
             grades: z.array(z.object({
                 grade: z.string().min(1).max(160),
-                modes: z.array(z.string().min(1).max(160)).min(1).max(100),
+                modes: z.array(z.string().min(1).max(160)).max(100),
             })).max(100),
         })).max(100).optional(),
     }).transform(data => data as SetupData),
@@ -89,12 +89,23 @@ export const isTeacherAvailable = (row: SetupRow) => !/^(on leave|exited|inactiv
 
 export const splitValues = (value = '') => value.split(';').map(item => item.trim()).filter(Boolean);
 
-/** Undefined means the curriculum still uses its existing programme setup. */
-export function programmeModes(data: SetupData, programme?: SetupRow): string[] | undefined {
-    if (!programme || programme.AcademicYear !== setupYear || !data.programmeRules?.length) return undefined;
+function findProgrammeRule(data: SetupData, programme?: SetupRow) {
+    if (!programme || programme.AcademicYear !== setupYear) return undefined;
     const curriculum = data.curricula.find(item => item.CurriculumName === programme.Curriculum);
-    const rule = data.programmeRules.find(item => item.curriculumId === curriculum?.ID);
-    return rule ? rule.grades.find(item => item.grade === programme.Grade)?.modes ?? [] : undefined;
+    return data.programmeRules?.find(item => item.curriculumId === curriculum?.ID);
+}
+
+export function programmeNeedsModeReview(data: SetupData, programme: SetupRow) {
+    const grade = findProgrammeRule(data, programme)?.grades.find(item => item.grade === programme.Grade);
+    return grade?.modes.length === 0;
+}
+
+/** Undefined preserves the existing class choices until the modes are confirmed. */
+export function programmeModes(data: SetupData, programme?: SetupRow): string[] | undefined {
+    const rule = findProgrammeRule(data, programme);
+    if (!rule) return undefined;
+    const grade = rule.grades.find(item => item.grade === programme?.Grade);
+    return grade ? (grade.modes.length ? grade.modes : undefined) : [];
 }
 
 export function programmeAllowsMode(data: SetupData, programme: SetupRow | undefined, mode: string) {
@@ -112,7 +123,8 @@ export function synchronizeProgrammes(data: SetupData): SetupData {
     for (const rule of data.programmeRules) {
         const curriculum = curricula.get(rule.curriculumId);
         if (!curriculum) continue;
-        for (const { grade } of rule.grades) {
+        for (const { grade, modes } of rule.grades) {
+            if (!modes.length) continue;
             const tuple = key(curriculum, grade);
             if (existing.has(tuple)) continue;
             const codePart = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -210,9 +222,12 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         ruleIds.add(rule.curriculumId);
         const ruleGrades = new Set<string>();
         for (const { grade, modes: allowed } of rule.grades) {
-            if (!grades.has(grade) || ruleGrades.has(grade) || !allowed.length ||
+            if (!grades.has(grade) || ruleGrades.has(grade) ||
                 allowed.some(mode => !modes.has(mode)) || new Set(allowed).size !== allowed.length) {
                 issues.curricula.push(`Check the grades and delivery modes in the programme rules for ${curriculum.CurriculumName}.`);
+            }
+            if (requireRecords && !allowed.length) {
+                issues.curricula.push(`Confirm delivery modes for ${curriculum.CurriculumName} · ${grade} in Programme Rules.`);
             }
             ruleGrades.add(grade);
         }

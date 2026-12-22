@@ -321,3 +321,45 @@ test('generates programmes from curriculum grades and protects existing class li
   });
   await expect(subjects.getByRole('cell', { name: 'Alex Morgan', exact: true })).toHaveCount(2);
 });
+
+test('prefills grade and mode rules from Master Data and flags programmes with no common mode', async ({ page }) => {
+  await page.goto('/');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Settings').click();
+  await button('2027 Master Data').click();
+  await page.getByLabel('Master Data CSV').setInputFiles({
+    name: 'master.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from([
+      '[ACADEMIC_YEARS]', 'Year', '2027 SH Jan-Dec',
+      '[CURRICULA]', 'ID,CurriculumName', 'CUR,Demo Curriculum',
+      '[GRADES]', 'Grade', '5', '6',
+      '[MODES]', 'Mode', 'Live', 'Flipped Morning',
+      '[PROGRAMS]', 'Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes,SubjectNames,Description',
+      'P5,Grade 5,2027 SH Jan-Dec,Demo Curriculum,5,,,',
+      'P6,Grade 6,2027 SH Jan-Dec,Demo Curriculum,6,S2;S3,Science;Art,',
+      '[COURSE_SUBJECTS]', 'CourseCode,CourseSubjectName,Type,TeamName,TeamLeader,Curricula,Grades,Periods',
+      'S1,Mathematics,Core,,,Demo Curriculum,5,Live:4',
+      'S2,Science,Core,,,Demo Curriculum,6,Live:4',
+      'S3,Art,Core,,,Demo Curriculum,6,Flipped Morning:4',
+    ].join('\n')),
+  });
+  await button('Import and save').click();
+  await expect(page.getByText('2027 setup saved as version 1.')).toBeVisible();
+  await button('2027 Master Data').click();
+  await button('Programme Rules').click();
+  await button('Prefill from Master Data').click();
+  await expect(page.getByText(/1 grades prefilled · 1 need delivery mode review · 1 programmes linked to subjects/)).toBeVisible();
+  const ruleTable = page.getByRole('table', { name: 'Grade and mode rules for Demo Curriculum' });
+  await expect(ruleTable.getByRole('checkbox', { name: 'Grade 5: Live', exact: true })).toBeChecked();
+  await expect(ruleTable.getByRole('checkbox', { name: 'Grade 6: Live', exact: true })).not.toBeChecked();
+  await ruleTable.getByRole('checkbox', { name: 'Grade 6: Live', exact: true }).check();
+  await button('Apply rules and generate programmes').click();
+  const steps = page.getByRole('navigation', { name: '2027 setup steps' });
+  await steps.getByRole('button', { name: /Programmes/ }).click();
+  const programmes = page.getByRole('region', { name: 'Programmes table' });
+  await expect(programmes.getByRole('row', { name: /P5/ })).toContainText('Configured');
+  await expect(programmes.getByRole('row', { name: /P5/ }).getByRole('cell', { name: '1', exact: true })).toBeVisible();
+  await button('Save 2027 setup').click();
+  await expect(page.getByText('2027 setup saved as version 2.')).toBeVisible();
+});
