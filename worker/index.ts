@@ -10,6 +10,8 @@ import {
 } from '../utils/academicSetup';
 import { adminAssetsPath, sandboxSessionPath, type SandboxIdentity } from '../utils/sandboxAccess';
 
+import { checkSetup, initialSetup2027, setup2027Path, setup2027Save, type Setup2027 } from '../utils/academicSetup2027';
+
 interface Env {
     ASSETS: Fetcher;
     SENIOR_PLAN: DurableObjectNamespace;
@@ -80,12 +82,15 @@ type StoredPlan = Omit<SharedAllocationPlan, 'settingsVersion'>;
 const initialPlan: StoredPlan = { version: 0, savedAt: null, allocations: MOCK_ALLOCATIONS };
 const storageKey = 'plan';
 const setupStorageKey = 'academic-setup';
+const setup2027StorageKey = 'academic-setup-2027';
 
 export class SeniorPhasePlan {
     constructor(private readonly state: DurableObjectState) {}
 
     async fetch(request: WorkerRequest): Promise<Response> {
-        const setupRequest = new URL(request.url).pathname === academicSetupPath;
+        const pathname = new URL(request.url).pathname;
+        if (pathname === setup2027Path) return this.academicSetup2027(request);
+        const setupRequest = pathname === academicSetupPath;
         if (request.method === 'GET') {
             return this.state.storage.transaction(async transaction => {
                 const setup = await transaction.get<SavedAcademicSetup>(setupStorageKey) ?? initialAcademicSetup;
@@ -145,6 +150,36 @@ export class SeniorPhasePlan {
             return respond({ ...updated, settingsVersion: setup.version });
         });
     }
+
+    private async academicSetup2027(request: WorkerRequest) {
+        if (request.method === 'GET') {
+            return respond(await this.state.storage.get<Setup2027>(setup2027StorageKey) ?? initialSetup2027);
+        }
+
+        const input = setup2027Save.safeParse(await request.json().catch(() => undefined));
+        if (!input.success) return respond({ error: 'Check the 2027 setup fields and file size.' }, 400);
+        const { version, data, complete } = input.data;
+        const firstIssue = Object.values(checkSetup(data, complete)).flat()[0];
+        if (firstIssue) return respond({ error: firstIssue }, 400);
+
+        return this.state.storage.transaction(async transaction => {
+            const current = await transaction.get<Setup2027>(setup2027StorageKey) ?? initialSetup2027;
+            if (version !== current.version) {
+                return respond({ error: 'A newer 2027 setup was saved. Open it before saving again.' }, 409);
+            }
+            const at = new Date().toISOString();
+            const nextVersion = version + 1;
+            const action: Setup2027['audit'][number]['action'] = complete ? 'Completed' : 'Saved';
+            const updated: Setup2027 = {
+                version: nextVersion,
+                data,
+                completedAt: complete ? at : null,
+                audit: [{ version: nextVersion, at, action }, ...current.audit].slice(0, 25),
+            };
+            await transaction.put(setup2027StorageKey, updated);
+            return respond(updated);
+        });
+    }
 }
 
 export default {
@@ -153,14 +188,18 @@ export default {
         const sessionRequest = url.pathname === sandboxSessionPath;
         const sharedPlanRequest = url.pathname === sharedPlanPath;
         const setupRequest = url.pathname === academicSetupPath;
+        const setup2027Request = url.pathname === setup2027Path;
         const settingsAsset = url.pathname.startsWith(adminAssetsPath);
-        if (!sessionRequest && !sharedPlanRequest && !setupRequest && !settingsAsset) return env.ASSETS.fetch(request);
+        if (!sessionRequest && !sharedPlanRequest && !setupRequest && !setup2027Request && !settingsAsset) return env.ASSETS.fetch(request);
 
         const identity = await getIdentity(request, env);
         if (!identity) {
             return respond({ error: 'Sign in to SMT with Cloudflare Access.' }, 401);
         }
 
+        if (setup2027Request && !identity.isSuperAdmin) {
+            return respond({ error: 'Academic Setup requires Super Admin access.' }, 403);
+        }
         if (settingsAsset) {
             if (!identity.isSuperAdmin) return respond({ error: 'Settings require Super Admin access.' }, 403);
             const asset = await env.ASSETS.fetch(request);
@@ -180,20 +219,21 @@ export default {
         if (request.method === 'PUT' && !identity.isSuperAdmin) {
             return respond({ error: setupRequest ? 'Only a Super Admin can save Academic Setup.' : 'Only a Super Admin can save the shared plan.' }, 403);
         }
-        const plan = env.SENIOR_PLAN.get(env.SENIOR_PLAN.idFromName('senior-phase-2026'));
+        const scope = setup2027Request ? 'academic-setup-2027' : 'senior-phase-2026';
+        const plan = env.SENIOR_PLAN.get(env.SENIOR_PLAN.idFromName(scope));
         if (request.method === 'PUT') {
             if (request.headers.get('Origin') !== url.origin) {
-                return respond({ error: 'Save the plan from the SMT sandbox.' }, 403);
+                return respond({ error: 'Save changes from the SMT sandbox.' }, 403);
             }
             if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/json') {
-                return respond({ error: 'The plan must be submitted as JSON.' }, 415);
+                return respond({ error: 'Submit changes as JSON.' }, 415);
             }
             if (Number(request.headers.get('Content-Length')) > maximumBodyBytes) {
-                return respond({ error: 'The plan is too large.' }, 413);
+                return respond({ error: 'The request is too large.' }, 413);
             }
             const body = await request.text();
             if (new TextEncoder().encode(body).length > maximumBodyBytes) {
-                return respond({ error: 'The plan is too large.' }, 413);
+                return respond({ error: 'The request is too large.' }, 413);
             }
             return plan.fetch(request.url, { method: 'PUT', body });
         }

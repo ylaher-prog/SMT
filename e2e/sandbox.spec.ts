@@ -89,10 +89,41 @@ test('fills an open subject using a teacher with capacity', async ({ page }) => 
 test('uses the configured teacher capacity in allocations', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: '2026 Senior Phase', exact: true }).click();
   await page.getByRole('button', { name: 'Teacher capacity', exact: true }).click();
   await page.getByRole('combobox', { name: 'Teacher', exact: true }).selectOption('teacher-01');
   await page.getByRole('spinbutton', { name: 'Live periods', exact: true }).fill('23');
 
   await page.getByRole('button', { name: 'Allocations', exact: true }).click();
   await expect(page.getByText('Live periods 21 of 23').first()).toBeVisible();
+});
+
+test('imports the 2027 master archive into its own nine-step setup', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const steps = page.getByRole('navigation', { name: '2027 setup steps' });
+  await expect(steps.getByRole('button')).toHaveCount(9);
+  await page.getByRole('button', { name: '2027 Master Data', exact: true }).click();
+  const archive = [
+    '[ACADEMIC_YEARS]', 'Year', '2027 SH Jan-Dec',
+    '[CURRICULA]', 'ID,CurriculumName', 'CUR,Demo Curriculum',
+    '[GRADES]', 'Grade', '5',
+    '[MODES]', 'Mode', 'Live',
+    '[PROGRAMS]', 'Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes,SubjectNames,Description',
+    'P1,Demo Programme,2027 SH Jan-Dec,Demo Curriculum,5,S1,Mathematics,',
+    '[COURSE_SUBJECTS]', 'CourseCode,CourseSubjectName,Type,TeamName,TeamLeader,Curricula,Grades',
+    'S1,Mathematics,Core,,,Demo Curriculum,05',
+    'S1,Mathematics,Core,,,Demo Curriculum,05',
+  ].join('\n');
+  await page.getByLabel('Master Data CSV').setInputFiles({
+    name: 'test-master.csv', mimeType: 'text/csv', buffer: Buffer.from(archive),
+  });
+  await expect(page.getByText('1 programmes · 1 subjects · 1 duplicate rows merged')).toBeVisible();
+  await page.getByRole('button', { name: 'Import and save', exact: true }).click();
+  await expect(page.getByText('2027 setup saved as version 1.')).toBeVisible();
+  await steps.getByRole('button', { name: /Summary & Audit/ }).click();
+  await expect(page.getByRole('button', { name: 'Complete Setup', exact: true })).toBeDisabled();
+  await expect(page.getByText('3 of 8 sections ready')).toBeVisible();
+  await page.getByRole('button', { name: '2026 Senior Phase', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Teacher capacity', exact: true })).toBeVisible();
 });

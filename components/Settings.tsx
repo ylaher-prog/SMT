@@ -28,6 +28,8 @@ import CpdManager from './CpdManager';
 import ProgramManager from './ProgramManager';
 import TeacherCapacitySettings from './TeacherCapacitySettings';
 import { academicSetupDraft, initialAcademicSetup } from '../utils/academicSetup';
+import { seniorPlanScope } from '../utils/sharedAllocationPlan';
+import AcademicSetup2027 from './AcademicSetup2027';
 import type { useAcademicSetup } from '../utils/useAcademicSetup';
 
 interface SettingsProps {
@@ -40,6 +42,7 @@ interface SettingsProps {
   classGroups: ClassGroup[];
   setupGroups: ClassGroup[];
   sharedSetup?: ReturnType<typeof useAcademicSetup>;
+  initialSetupYear: '2026' | '2027';
   onOpenAllocations?: () => void;
   setClassGroups: React.Dispatch<React.SetStateAction<ClassGroup[]>>;
   allocationSettings: AllocationSettings;
@@ -88,6 +91,8 @@ const Settings: React.FC<SettingsProps> = (props) => {
   } = props;
   
   const [activeTab, setActiveTab] = useState<SettingsTab>('academicSetup');
+  const supportsSetup2027 = currentTenantId === seniorPlanScope.tenantId;
+  const [setupYear, setSetupYear] = useState<string>(supportsSetup2027 ? props.initialSetupYear : '2026');
   const [activeAcademicTab, setActiveAcademicTab] = useState<AcademicSubTab>('baseItems');
   const [activeGeneralTab, setActiveGeneralTab] = useState<GeneralSubTab>('system');
 
@@ -193,7 +198,17 @@ const Settings: React.FC<SettingsProps> = (props) => {
         {hasPermission(permissions, 'edit:settings-general') && <TabButton tabId="general" label="System settings" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
       </nav>
 
-      {activeTab === 'academicSetup' && canViewAcademicSetup && (
+      {activeTab === 'academicSetup' && canViewAcademicSetup && supportsSetup2027 && (
+        <nav aria-label="Academic setup year" className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+          <TabButton tabId="2027" label="2027 Academic Setup" activeTab={setupYear} setActiveTab={setSetupYear} />
+          <TabButton tabId="2026" label="2026 Senior Phase" activeTab={setupYear} setActiveTab={setSetupYear} />
+        </nav>
+      )}
+      <div hidden={activeTab !== 'academicSetup' || setupYear !== '2027'}>
+        {canViewAcademicSetup && supportsSetup2027 && <AcademicSetup2027 />}
+      </div>
+
+      {activeTab === 'academicSetup' && canViewAcademicSetup && setupYear === '2026' && (
         <div className="space-y-4">
             {sharedSetup && (
               <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900 sm:p-5" aria-busy={sharedSetup.busy}>
@@ -218,10 +233,11 @@ const Settings: React.FC<SettingsProps> = (props) => {
                       className="rounded-md bg-brand-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Save academic setup</button>
                   </div>
                 </div>
+                {!sharedSetup.saved && !sharedSetup.busy && !sharedSetup.error && <p className="mt-3 text-sm">Open the saved setup to continue.</p>}
                 {sharedSetup.error && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{sharedSetup.error}</p>}
               </section>
             )}
-            <fieldset disabled={sharedSetup?.busy} className="space-y-4">
+            <fieldset disabled={Boolean(sharedSetup && (sharedSetup.busy || !sharedSetup.saved))} className="space-y-4">
             <nav aria-label="Academic setup sections" className="p-1.5 bg-gray-100 dark:bg-slate-800/50 rounded-lg flex flex-wrap gap-1 self-start">
                 {hasPermission(permissions, 'edit:settings-base') && <TabButton tabId="baseItems" label="Years & curriculum" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
                 {hasPermission(permissions, 'edit:settings-subjects') && <TabButton tabId="subjects" label="Subjects" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}

@@ -47,6 +47,7 @@ const LoadingFallback: React.FC = () => (
 
 const App: React.FC = () => {
     const [activePage, setActivePage] = useState<Page>('dashboard');
+    const [settingsEntryYear, setSettingsEntryYear] = useState<'2026' | '2027'>('2027');
     const [sandboxIdentity, setSandboxIdentity] = useState<SandboxIdentity>();
     const isHostedSandbox = import.meta.env.PROD;
     const canManageSandbox = !isHostedSandbox || sandboxIdentity?.isSuperAdmin === true;
@@ -386,7 +387,10 @@ const App: React.FC = () => {
                 // FIX: Pass currentTenantId to Allocations component
                 return <Allocations key={`${currentTenantId}:${currentAcademicYear}`} sharedGroupIds={sharedGroupIds} sharedPlan={sharedPlan}
                     published={{ classGroups: savedSeniorGroups, subjects: publishedSubjects, teachers: savedTeachers, workloads: publishedWorkloads }}
-                    onOpenSettings={hasPermission(permissions, 'view:settings') ? () => setActivePage('settings') : undefined} settingsVersion={academicSetup.saved?.version} settingsError={academicSetup.error} unsavedSharedSetup={unsavedSharedSetup} currentAcademicYear={currentAcademicYear} teachers={teachers} setTeachers={setAllTeachers} classGroups={classGroups} allocations={allocations} academicStructure={academicStructure} phaseStructures={phaseStructures} setAllocations={setAllAllocations} teacherWorkloads={workloads} allocationSettings={allocationSettings} generalSettings={generalSettings} timeGrids={timeGrids} timetableHistory={timetableHistory} permissions={permissions} currentTenantId={currentTenantId}/>;
+                    onOpenSettings={hasPermission(permissions, 'view:settings') ? () => {
+                        setSettingsEntryYear('2026');
+                        setActivePage('settings');
+                    } : undefined} settingsVersion={academicSetup.saved?.version} settingsError={academicSetup.error} unsavedSharedSetup={unsavedSharedSetup} currentAcademicYear={currentAcademicYear} teachers={teachers} setTeachers={setAllTeachers} classGroups={classGroups} allocations={allocations} academicStructure={academicStructure} phaseStructures={phaseStructures} setAllocations={setAllAllocations} teacherWorkloads={workloads} allocationSettings={allocationSettings} generalSettings={generalSettings} timeGrids={timeGrids} timetableHistory={timetableHistory} permissions={permissions} currentTenantId={currentTenantId}/>;
             case 'timetable':
                 // FIX: Pass currentTenantId to Timetable component
                 return <Timetable timeGrids={timeGrids} setTimeGrids={setAllTimeGrids} timeConstraints={timeConstraints} setTimeConstraints={setAllTimeConstraints} timetableHistory={timetableHistory} setTimetableHistory={setAllTimetableHistory} teachers={teachers} classGroups={classGroups} setClassGroups={setAllClassGroups} allocations={allocations} academicStructure={academicStructure} currentAcademicYear={currentAcademicYear} permissions={permissions} logAction={logAction} currentTenantId={currentTenantId} />;
@@ -421,13 +425,7 @@ const App: React.FC = () => {
                 }
                 // FIX: Pass currentTenantId to Settings component
                 // FIX: Pass programs and setAllPrograms to Settings component
-                if (isHostedSandbox && currentTenantId === seniorPlanScope.tenantId && !academicSetup.saved) {
-                    return <section aria-busy={academicSetup.busy}>
-                        <p role={academicSetup.error ? 'alert' : 'status'}>{academicSetup.error || 'Opening shared Academic Setup…'}</p>
-                        {!academicSetup.busy && <button className="mt-3 rounded-md border px-3 py-2" onClick={() => void academicSetup.load()}>Try again</button>}
-                    </section>;
-                }
-                return <Settings onOpenAllocations={isSeniorWorkspace ? () => setActivePage('allocations') : undefined} key={currentTenantId} sharedSetup={isHostedSandbox && currentTenantId === seniorPlanScope.tenantId ? academicSetup : undefined}
+                return <Settings initialSetupYear={settingsEntryYear} onOpenAllocations={isSeniorWorkspace ? () => setActivePage('allocations') : undefined} key={currentTenantId} sharedSetup={isHostedSandbox && currentTenantId === seniorPlanScope.tenantId ? academicSetup : undefined}
                     setupGroups={pilotGroups} teachers={teachers} setTeachers={setAllTeachers} academicStructure={academicStructure} setAcademicStructure={setAllAcademicStructure} phaseStructures={phaseStructures} setPhaseStructures={setAllPhaseStructures} classGroups={classGroups} setClassGroups={setAllClassGroups} allocationSettings={allocationSettings} setAllocationSettings={handleSetAllocationSettings} generalSettings={generalSettings} setGeneralSettings={handleSetGeneralSettings} currentUser={currentUser} onResetState={resetStateToDefault} currentAcademicYear={currentAcademicYear} permissions={permissions} auditLog={auditLog} logAction={logAction} allocations={allocations} workloads={workloads} vacancies={vacancies} setVacancies={setAllVacancies} budgets={budgets} currentTenantId={currentTenantId} cpdCourses={cpdCourses} setCpdCourses={setAllCpdCourses} programs={programs} setAllPrograms={setAllPrograms} />;
             case 'recruitment':
                  // FIX: Pass currentTenantId to Recruitment component
@@ -468,7 +466,10 @@ const App: React.FC = () => {
     return (
         <Layout
             activePage={activePage}
-            setActivePage={setActivePage}
+            setActivePage={page => {
+                if (page === 'settings' && activePage !== 'settings') setSettingsEntryYear('2027');
+                setActivePage(page);
+            }}
             currentUser={currentUser}
             sandboxProfile={isHostedSandbox ? {
                 name: sandboxIdentity?.email ?? 'Sandbox user',
