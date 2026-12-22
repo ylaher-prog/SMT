@@ -266,7 +266,7 @@ export default function AcademicSetup2027() {
     const hosted = import.meta.env.PROD;
     const [saved, setSaved] = useState<Setup2027>();
     const [data, setData] = useState(initialSetup2027.data);
-    const [stepIndex, setStepIndex] = useState(0);
+    const [requestedStep, setRequestedStep] = useState(0);
     const [baseTable, setBaseTable] = useState<CollectionName>('years');
     const [busy, setBusy] = useState(hosted);
     const [error, setError] = useState('');
@@ -278,15 +278,20 @@ export default function AcademicSetup2027() {
     const [pendingImport, setPendingImport] = useState<ReturnType<typeof readMasterData> & { csv: string }>();
     const file = useRef<HTMLInputElement>(null);
     const heading = useRef<HTMLHeadingElement>(null);
+    const guide = useRef<HTMLDialogElement>(null);
     const changed = Boolean(saved && data !== saved.data);
     const validation = useMemo(() => checkSetup(data, true), [data]);
-    const totalReady = setupSteps.slice(0, -1).filter(step => step.collections.every(name => !validation[name].length)).length;
-    const allReady = totalReady === setupSteps.length - 1;
-    const completed = Boolean(saved?.completedAt) && !changed;
+    const issuesByStep = setupSteps.map(item => item.collections.flatMap(name => validation[name]));
+    const firstIncomplete = issuesByStep.findIndex(issues => issues.length > 0);
+    const lastStep = setupSteps.length - 1;
+    const lastUnlocked = firstIncomplete === -1 ? lastStep : firstIncomplete;
+    const stepIndex = Math.min(requestedStep, lastUnlocked);
+    const allReady = firstIncomplete === -1;
+    const completed = Boolean(saved?.completedAt) && allReady && !changed;
     const step = setupSteps[stepIndex];
     const auditRows = saved?.audit.filter(entry => !auditFilter || entry.action === auditFilter) ?? [];
-    const stepIssues = step.collections.flatMap(name => validation[name]);
-    const summary = stepIndex === setupSteps.length - 1;
+    const stepIssues = issuesByStep[stepIndex];
+    const summary = stepIndex === lastStep;
 
     async function openLatest(signal?: AbortSignal) {
         if (changed && !window.confirm('Open the saved setup and discard your draft changes?')) return;
@@ -312,8 +317,13 @@ export default function AcademicSetup2027() {
         return () => controller.abort();
     }, []);
 
+    useEffect(() => {
+        if (requestedStep > lastUnlocked) setRequestedStep(lastUnlocked);
+    }, [requestedStep, lastUnlocked]);
+
     function selectStep(index: number) {
-        setStepIndex(index);
+        if (index < 0 || index > lastUnlocked) return;
+        setRequestedStep(index);
         setStepNotice('');
         requestAnimationFrame(() => heading.current?.focus());
     }
@@ -430,12 +440,33 @@ export default function AcademicSetup2027() {
                     </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                    <button className={button} type="button" aria-haspopup="dialog" onClick={() => guide.current?.showModal()}>Setup guide</button>
                     <button className={button} type="button" disabled={busy || !saved} aria-expanded={showMaster}
                         onClick={() => { setShowMaster(!showMaster); setPendingImport(undefined); }}>2027 Master Data</button>
                     <button className={button} type="button" disabled={busy} onClick={() => void openLatest()}>Open saved setup</button>
                     <button className={primary} type="button" disabled={busy || !changed} onClick={() => void save()}>Save 2027 setup</button>
                 </div>
             </header>
+            <dialog ref={guide} aria-labelledby="academic-setup-guide" className="max-h-[85vh] w-[calc(100%-2rem)] max-w-xl rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/50 dark:border-slate-700 dark:bg-slate-900 dark:text-white">
+                <header className="sticky top-0 flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4 dark:border-slate-700 dark:bg-slate-900">
+                    <div>
+                        <h3 id="academic-setup-guide" className="text-lg font-semibold">Complete Academic Setup</h3>
+                        <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Each step unlocks when the previous step passes all its checks.</p>
+                    </div>
+                    <form method="dialog"><button className={button} type="submit">Close guide</button></form>
+                </header>
+                <ol className="divide-y divide-slate-200 px-5 dark:divide-slate-700">
+                    {setupSteps.map((item, index) => (
+                        <li key={item.title} className="py-3">
+                            <p className="text-sm font-semibold">{index + 1}. {item.title}{index === stepIndex && ' · Current step'}</p>
+                            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{item.guide}</p>
+                        </li>
+                    ))}
+                </ol>
+                <footer className="border-t border-slate-200 px-5 py-4 text-sm dark:border-slate-700">
+                    Use <strong>Save 2027 setup</strong> to keep your progress before leaving Settings.
+                </footer>
+            </dialog>
             {error && <p className="border-b border-red-200 bg-red-50 px-5 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200" role="alert">{error}</p>}
             {showMaster && <section className="space-y-3 border-b border-slate-200 bg-slate-50 p-5 dark:border-slate-700 dark:bg-slate-800/60">
                 <h3 className="font-semibold">Import or export base items</h3>
@@ -465,21 +496,22 @@ export default function AcademicSetup2027() {
             </section>}
             <div className="grid md:grid-cols-[14rem_minmax(0,1fr)]">
                 <nav aria-label="2027 setup steps" className="border-b border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/40 md:border-b-0 md:border-r">
-                    <p className="px-2 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">{totalReady} of {setupSteps.length - 1} sections ready</p>
+                    <p className="px-2 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">{lastUnlocked} of {lastStep} steps complete</p>
                     <label className="block px-2 text-sm font-medium md:hidden">Setup step
                         <select className={fieldStyle} value={stepIndex} onChange={event => selectStep(Number(event.target.value))}>
-                            {setupSteps.map((item, index) => <option key={item.title} value={index}>{index + 1}. {item.title}</option>)}
+                            {setupSteps.map((item, index) => <option key={item.title} value={index} disabled={index > lastUnlocked}>{index + 1}. {item.title}{index > lastUnlocked ? ' (locked)' : ''}</option>)}
                         </select>
                     </label>
                     <ol className="hidden space-y-0.5 md:block">
                         {setupSteps.map((item, index) => (
                             <li key={item.title}>
-                                <button type="button" aria-current={index === stepIndex ? 'step' : undefined} onClick={() => selectStep(index)}
-                                    className={`flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm ${index === stepIndex
+                                <button type="button" aria-current={index === stepIndex ? 'step' : undefined} disabled={index > lastUnlocked} onClick={() => selectStep(index)}
+                                    className={`flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-50 ${index === stepIndex
                                         ? 'bg-white font-semibold text-brand-navy shadow-sm ring-1 ring-slate-200 dark:bg-slate-700 dark:text-white dark:ring-slate-600'
                                         : 'hover:bg-slate-100 dark:hover:bg-slate-700'}`}>
                                     <span className="w-5 shrink-0 text-xs tabular-nums text-slate-500 dark:text-slate-300">{index + 1}</span>
                                     <span>{item.title}</span>
+                                    {index > lastUnlocked && <span className="ml-auto text-xs text-slate-500 dark:text-slate-400">Locked</span>}
                                 </button>
                             </li>
                         ))}
@@ -492,7 +524,7 @@ export default function AcademicSetup2027() {
                     </div>
                     {saved && <fieldset disabled={busy} className="min-w-0 space-y-4">
                         {stepIssues.length > 0 && <details className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-                            <summary className="cursor-pointer font-medium">{stepIssues.length} {stepIssues.length === 1 ? 'item needs' : 'items need'} attention</summary>
+                            <summary className="cursor-pointer font-medium">Complete {stepIssues.length} {stepIssues.length === 1 ? 'item' : 'items'} to unlock the next step</summary>
                             <ul className="mt-2 list-disc pl-4">{stepIssues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>
                         </details>}
                         {stepNotice && <p role="status" className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">{stepNotice}</p>}
@@ -579,7 +611,7 @@ export default function AcademicSetup2027() {
                             </section>
                         </>}
                         {!summary && <div className="flex justify-end">
-                            <button type="button" className={button} onClick={() => selectStep(stepIndex + 1)}>Next · {setupSteps[stepIndex + 1].title}</button>
+                            <button type="button" className={button} disabled={stepIndex + 1 > lastUnlocked} onClick={() => selectStep(stepIndex + 1)}>Next · {setupSteps[stepIndex + 1].title}</button>
                         </div>}
                     </fieldset>}
                 </section>

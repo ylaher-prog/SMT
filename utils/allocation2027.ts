@@ -1,4 +1,4 @@
-import { classSubjects, periodLimits, setupYear, splitValues, type SetupData, type SetupRow } from './academicSetup2027';
+import { classSubjects, isTeacherAvailable, periodLimits, setupYear, splitValues, type SetupData, type SetupRow } from './academicSetup2027';
 
 export const normalized = (text = '') => text.trim().toLowerCase();
 
@@ -44,7 +44,7 @@ export function allocateProgrammes(data: SetupData, programmeCode = '') {
     const programmes = new Map(data.programmes.map(row => [row.Code, row]));
     const groups = new Map(data.groups.map(row => [row.Code, row]));
     const subjects = new Map(data.subjects.map(row => [row.CourseCode, periodLimits(row.Periods)]));
-    const staff = new Map(data.teachers.filter(row => !/^(on leave|exited|inactive)$/i.test(row.Status ?? ''))
+    const staff = new Map(data.teachers.filter(isTeacherAvailable)
         .map(row => [row.Code, {
             row, programmes: new Set(splitValues(row.Programmes)), phases: new Set(splitValues(row.Phases)),
             grades: new Set(splitValues(row.PreferredGrades)), limits: periodLimits(row.MaxPeriods),
@@ -93,7 +93,7 @@ export function allocateProgrammes(data: SetupData, programmeCode = '') {
     for (const { group, programme, phases, subject, periods } of open) {
         const pool = [...staff.values()].filter(teacher => teacher.programmes.has(programme.Code));
         if (!pool.length) { unlinked++; continue; }
-        if (periods === undefined || pool.every(teacher => teacher.missingPeriods)) { missingPeriods++; continue; }
+        if (!periods || pool.every(teacher => teacher.missingPeriods)) { missingPeriods++; continue; }
         const programmeSubject = slotKey(programme.Code, subject);
         const choices = pool.filter(teacher => !teacher.missingPeriods).flatMap(teacher => {
             const nextLearners = teacher.learners + (teacher.classes.has(group.Code) ? 0 : Number(group.Learners));

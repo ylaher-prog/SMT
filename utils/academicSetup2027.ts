@@ -59,17 +59,19 @@ export interface Setup2027 {
 
 export const initialSetup2027: Setup2027 = { version: 0, data: emptySetup, completedAt: null, audit: [] };
 
-export const setupSteps: { title: string; collections: CollectionName[]; description: string }[] = [
-    { title: 'Base Items', collections: ['years', 'curricula', 'grades', 'modes'], description: 'Set the academic years, curricula, grades, and delivery modes.' },
-    { title: 'Programmes', collections: ['programmes'], description: 'Link each programme to an academic year, curriculum, grade, and subjects.' },
-    { title: 'Subjects', collections: ['subjects'], description: 'Check subject codes, curriculum and grade coverage, and teaching teams.' },
-    { title: 'Class Groups', collections: ['groups'], description: 'Set up class groups for the 2027 programmes.' },
-    { title: 'Hierarchy', collections: ['positions'], description: 'Define staff positions and reporting lines.' },
-    { title: 'Teachers', collections: ['teachers'], description: 'Add staff who will teach or lead a phase.' },
-    { title: 'Phases', collections: ['phases'], description: 'Group grades into phases and assign phase leads.' },
-    { title: 'Allocations', collections: ['allocations'], description: 'Assign teachers to the subjects each class takes.' },
-    { title: 'Summary & Audit', collections: [], description: 'Check what is still outstanding and complete the setup.' },
+export const setupSteps: { title: string; collections: CollectionName[]; description: string; guide: string }[] = [
+    { title: 'Base Items', collections: ['years', 'curricula', 'grades', 'modes'], description: 'Set the academic years, curricula, grades, and delivery modes.', guide: 'Import 2027 Master Data, or add the 2027 academic year, curricula, grades, and delivery modes.' },
+    { title: 'Programmes', collections: ['programmes'], description: 'Link each programme to an academic year, curriculum, grade, and subjects.', guide: 'Confirm the year, curriculum, and grade for each programme. You can add its subject links in the next step.' },
+    { title: 'Subjects', collections: ['subjects'], description: 'Check subject codes, curriculum and grade coverage, and teaching teams.', guide: 'Link subjects to each 2027 programme and enter weekly periods. The Master Data import can populate both.' },
+    { title: 'Class Groups', collections: ['groups'], description: 'Set up class groups for the 2027 programmes.', guide: 'Import the AI Studio Class Groups CSV. Match each class to a programme, choose its delivery mode, and check inherited subjects.' },
+    { title: 'Hierarchy', collections: ['positions'], description: 'Define staff positions and reporting lines.', guide: 'Import or add staff positions and check their reporting lines before adding teachers.' },
+    { title: 'Teachers', collections: ['teachers'], description: 'Add staff who will teach or lead a phase.', guide: 'Import the teacher roster, assign positions, and link available teachers to each programme that has classes.' },
+    { title: 'Phases', collections: ['phases'], description: 'Group grades into phases and assign phase leads.', guide: 'Add phases, select their grades or programmes, and choose an existing teacher as phase lead.' },
+    { title: 'Allocations', collections: ['allocations'], description: 'Assign teachers to the subjects each class takes.', guide: 'Run Auto-Allocate and review capacity and missing links. Every class subject needs a teacher before you continue.' },
+    { title: 'Summary & Audit', collections: [], description: 'Check what is still outstanding and complete the setup.', guide: 'Review the save history and choose Complete Setup to save the verified 2027 configuration.' },
 ];
+
+export const isTeacherAvailable = (row: SetupRow) => !/^(on leave|exited|inactive)$/i.test(row.Status?.trim() ?? '');
 
 export const splitValues = (value = '') => value.split(';').map(item => item.trim()).filter(Boolean);
 
@@ -128,13 +130,23 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
     }
     if (curricula.size !== data.curricula.length) issues.curricula.push('Curriculum names must be unique.');
     if (requireRecords && !years.has(setupYear)) issues.years.push(`Add ${setupYear} to the academic years.`);
+    if (requireRecords && !data.programmes.some(programme => programme.AcademicYear === setupYear)) {
+        issues.programmes.push(`Add at least one programme for ${setupYear}.`);
+    }
+    const linkedSubjectCodes = new Set(data.programmes.filter(row => row.AcademicYear === setupYear)
+        .flatMap(row => splitValues(row.SubjectCodes)));
+    const subjectPeriods = new Map(data.subjects.map(row => [row.CourseCode, periodLimits(row.Periods)]));
     for (const row of data.programmes) {
         if (!years.has(row.AcademicYear) || !curricula.has(row.Curriculum) || !grades.has(row.Grade)) {
             issues.programmes.push(`Check the year, curriculum, and grade for ${row.Code}.`);
         }
         const codes = splitValues(row.SubjectCodes);
-        if ((requireRecords && !codes.length) || codes.some(code => !subjects.has(code))) {
-            issues.programmes.push(`Check the subject codes for ${row.Code}.`);
+        if (requireRecords) {
+            const missing = codes.filter(code => !subjects.has(code));
+            if (missing.length) issues.subjects.push(`Add or correct the subjects for programme ${row.Code}: ${missing.join(', ')}.`);
+        }
+        if (requireRecords && row.AcademicYear === setupYear && !codes.length) {
+            issues.subjects.push(`Link at least one subject to programme ${row.Code}.`);
         }
     }
     for (const row of data.subjects) {
@@ -143,7 +155,10 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         }
     }
     for (const row of data.subjects) {
-        if (!validPeriods(row.Periods)) issues.subjects.push(`Check the weekly periods for ${row.CourseCode}.`);
+        const hasPeriods = [...(subjectPeriods.get(row.CourseCode)?.values() ?? [])].some(periods => periods > 0);
+        if (!validPeriods(row.Periods) || (requireRecords && linkedSubjectCodes.has(row.CourseCode) && !hasPeriods)) {
+            issues.subjects.push(`Set weekly periods for ${row.CourseCode} in at least one delivery mode.`);
+        }
     }
     for (const row of data.groups) {
         const programme = programmes.get(row.Programme);
@@ -154,6 +169,8 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         if (courses.some(code => !subjects.has(code))) issues.groups.push(`Check the subjects for ${row.Code}.`);
         if (requireRecords && !courses.length) issues.groups.push(`Link subjects to ${row.Code}.`);
         if (requireRecords) {
+            const missingPeriods = courses.filter(code => !(Number(subjectPeriods.get(code)?.get(row.Mode)) > 0));
+            if (missingPeriods.length) issues.groups.push(`${row.Code} needs ${row.Mode} periods for ${missingPeriods.join(', ')}. Edit Subjects or adjust the class subject list.`);
             const unassigned = courses.filter(code =>
                 !allocatedSlots.has(setupKey('allocations', { Class: row.Code, Subject: code })));
             if (unassigned.length) issues.allocations.push(`${row.Code} has ${unassigned.length} unassigned subjects.`);
@@ -179,15 +196,33 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
             issues.teachers.push(`Check the capacity limits for ${row.Code}.`);
         }
     }
+    if (requireRecords) {
+        const linkedProgrammes = new Set(data.teachers.filter(isTeacherAvailable).flatMap(row => splitValues(row.Programmes)));
+        for (const code of new Set(data.groups.map(group => group.Programme))) {
+            if (programmes.has(code) && !linkedProgrammes.has(code)) issues.teachers.push(`Link an available teacher to programme ${code}.`);
+        }
+    }
     for (const row of data.phases) {
         if (splitValues(row.Grades).some(grade => !grades.has(grade)) || splitValues(row.Programmes).some(code => !programmes.has(code)) || ((row.Lead || requireRecords) && !teachers.has(row.Lead))) {
             issues.phases.push(`Check the grades and phase lead for ${row.Code}.`);
         }
     }
+    if (requireRecords) {
+        for (const code of new Set(data.groups.map(group => group.Programme))) {
+            const programme = programmes.get(code);
+            if (programme && !data.phases.some(phase => {
+                const linked = splitValues(phase.Programmes);
+                return linked.length ? linked.includes(code) : splitValues(phase.Grades).includes(programme.Grade);
+            })) issues.phases.push(`Assign programme ${code} to a phase.`);
+        }
+    }
     for (const row of data.allocations) {
         const group = groups.get(row.Class);
-        if (!teachers.has(row.Teacher) || !classSubjects(group, programmes.get(group?.Programme ?? '')).includes(row.Subject)) {
+        const teacher = teachers.get(row.Teacher);
+        if (!teacher || !classSubjects(group, programmes.get(group?.Programme ?? '')).includes(row.Subject)) {
             issues.allocations.push(`Check the class, subject, and teacher for ${row.Class} / ${row.Subject}.`);
+        } else if (requireRecords && (!isTeacherAvailable(teacher) || !splitValues(teacher.Programmes).includes(group?.Programme ?? ''))) {
+            issues.allocations.push(`Use an available teacher linked to the programme for ${row.Class} / ${row.Subject}.`);
         }
     }
     return issues;
