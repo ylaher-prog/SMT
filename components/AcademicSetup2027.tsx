@@ -1,8 +1,10 @@
+import SubjectPeriodsFields, { type SubjectPeriodInput } from './SubjectPeriodsFields';
+import ProgrammeRules2027 from './ProgrammeRules2027';
 import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-    checkSetup, classSubjects, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues,
+    checkSetup, classSubjects, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, programmeAllowsMode, synchronizeProgrammes,
     type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
 import { allocateProgrammes, linkClassGroups, linkSetupRecords } from '../utils/allocation2027';
@@ -40,6 +42,7 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, downloadCsv
     const columns = Object.entries(setupCollections[name].fields);
     const [query, setQuery] = useState('');
     const [subjectProgrammes, setSubjectProgrammes] = useState<string[]>([]);
+    const [subjectPeriods, setSubjectPeriods] = useState<SubjectPeriodInput[]>([]);
     const [page, setPage] = useState(0);
     const [editor, setEditor] = useState<{ index: number; row: SetupRow }>();
     const viewColumns = useMemo(() => setupViewColumns(name, data), [name, data]);
@@ -77,6 +80,8 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, downloadCsv
     }, [editing]);
 
     const primaryField = setupCollections[name].primary;
+    const automated = name === 'programmes' && Boolean(data.programmeRules?.length);
+    const managed = automated && editor && programmeModes(data, editor.row) !== undefined;
     const curriculumIds = useMemo(() => new Map(data.curricula.map(row => [row.CurriculumName, row.ID])), [data.curricula]);
     const references: Record<string, [CollectionName, string]> = {
         AcademicYear: ['years', 'Year'], Curriculum: ['curricula', 'CurriculumName'], Grade: ['grades', 'Grade'],
@@ -85,6 +90,8 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, downloadCsv
         Subject: ['subjects', 'CourseCode'], Teacher: ['teachers', 'Code'],
     };
     const listReferences: Record<string, [CollectionName, string, string]> = {
+        TeachingSubjects: ['subjects', 'CourseCode', 'CourseSubjectName'],
+        LeadSubjects: ['subjects', 'CourseCode', 'CourseSubjectName'],
         SubjectCodes: ['subjects', 'CourseCode', 'CourseSubjectName'],
         Subjects: ['subjects', 'CourseCode', 'CourseSubjectName'],
         Curricula: ['curricula', 'CurriculumName', 'CurriculumName'],
@@ -95,6 +102,7 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, downloadCsv
         event.preventDefault();
         if (!editor) return;
         const row = Object.fromEntries(columns.map(([key]) => [key, (editor.row[key] ?? '').trim()]));
+        if (name === 'subjects') row.Periods = subjectPeriods.map(entry => `${entry.mode}:${entry.periods}`).join(';');
         if (name === 'programmes') {
             const subjects = new Map(data.subjects.map(subject => [subject.CourseCode, subject.CourseSubjectName]));
             row.SubjectNames = splitValues(row.SubjectCodes).map(code => subjects.get(code) ?? code).join(';');
@@ -107,6 +115,7 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, downloadCsv
     }
 
     function openEditor(index: number, row: SetupRow) {
+        if (name === 'subjects') setSubjectPeriods([...periodLimits(row.Periods)].map(([mode, periods]) => ({ mode, periods: String(periods) })));
         setSubjectProgrammes(data.programmes.filter(programme => splitValues(programme.SubjectCodes).includes(row.CourseCode))
             .map(programme => programme.Code));
         setEditor({ index, row });
@@ -127,11 +136,11 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, downloadCsv
                             void onImport(upload);
                         }} />
                     <button type="button" className={compactButton} onClick={() => importControl.current?.click()}>Import CSV</button>
-                    <button type="button" className={compactButton} disabled={!rows.length} onClick={() => downloadCsv(`${name}-2027.csv`, writeSetupTableCsv(name, rows.map(item => item.row)))}>
+                    <button type="button" className={compactButton} disabled={!rows.length} onClick={() => downloadCsv(`${name}-2027.csv`, writeSetupTableCsv(name, rows.map(item => item.row), data))}>
                         {filtering ? 'Export filtered CSV' : 'Export CSV'}
                     </button>
                     <button type="button" className={compactButton} onClick={() => downloadCsv(`${name}-template.csv`, writeSetupTableCsv(name, []))}>Template</button>
-                    <button type="button" className={primary} onClick={() => openEditor(-1, {})}>Add entry</button>
+                    {!automated && <button type="button" className={primary} onClick={() => openEditor(-1, {})}>Add entry</button>}
                 </div>
             </div>
             <div className="flex flex-wrap items-end gap-2 border-y border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/60">
@@ -157,13 +166,23 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, downloadCsv
                 <form onSubmit={saveRow} className="border-y border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/60">
                     <h5 ref={editorHeading} tabIndex={-1} className="mb-3 text-sm font-semibold">{editor.index < 0 ? 'New entry' : 'Edit entry'}</h5>
                     <div className="grid gap-3 md:grid-cols-2">
-                        {columns.filter(([key]) => key !== 'SubjectNames').map(([key, label]) => {
+                        {columns.filter(([key]) => key !== 'SubjectNames' && key !== 'SourceCode' && (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Periods'].includes(key))).map(([key, label]) => {
                             const listReference = listReferences[key];
                             const reference = (key !== primaryField || name === 'allocations') && references[key];
                             const value = editor.row[key] ?? '';
-                            const update = (next: string) => setEditor({ ...editor, row: { ...editor.row, [key]: next } });
+                            const fixed = Boolean(managed && ['Code', 'AcademicYear', 'Curriculum', 'Grade'].includes(key));
+                            const update = (next: string) => {
+                                const row = { ...editor.row, [key]: next };
+                                if (name === 'groups' && key === 'Programme' &&
+                                    !programmeAllowsMode(data, data.programmes.find(item => item.Code === next), row.Mode)) row.Mode = '';
+                                setEditor({ ...editor, row });
+                            };
                             const options = reference ? data[reference[0]].filter(row => {
-                                if (key === 'Programme') return row.AcademicYear === setupYear;
+                                if (key === 'Programme' && name === 'groups') return row.AcademicYear === setupYear && programmeModes(data, row)?.length !== 0;
+                                if (key === 'Mode' && name === 'groups') {
+                                    const programme = data.programmes.find(programme => programme.Code === editor.row.Programme);
+                                    return programmeAllowsMode(data, programme, row.Mode);
+                                }
                                 if (key === 'Teacher') {
                                     const owner = data.groups.find(group => group.Code === editor.row.Class);
                                     return splitValues(row.Programmes).includes(owner?.Programme ?? '');
@@ -178,7 +197,7 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, downloadCsv
                                 return display && display !== code ? `${code} · ${display}` : code;
                             };
                             return <label key={key} className="text-sm font-medium">{label}
-                                {listReference ? <select multiple size={5} className={fieldStyle} value={splitValues(value)}
+                                {fixed ? <input className={fieldStyle} readOnly value={value} /> : listReference ? <select multiple size={5} className={fieldStyle} value={splitValues(value)}
                                     onChange={event => update(Array.from(event.currentTarget.selectedOptions as HTMLCollectionOf<HTMLOptionElement>, option => option.value).join(';'))}>
                                     {data[listReference[0]].map(row => <option key={row[listReference[1]]} value={row[listReference[1]]}>
                                         {optionLabel(row, row[listReference[1]])}
@@ -202,10 +221,14 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, downloadCsv
                             <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">Classes using these programmes inherit the subject unless they have a custom subject list.</span>
                         </label>}
                     </div>
+                    {name === 'subjects' && <div className="mt-4 space-y-4">
+                        <p className="text-sm text-slate-600 dark:text-slate-300">Team and team leader are set in Teachers.</p>
+                        <SubjectPeriodsFields modes={data.modes.map(row => row.Mode)} entries={subjectPeriods} onChange={setSubjectPeriods} />
+                    </div>}
                     <div className="mt-4 flex flex-wrap gap-2">
                         <button className={primary} type="submit">Apply entry</button>
                         <button className={button} type="button" onClick={() => setEditor(undefined)}>Cancel</button>
-                        {editor.index >= 0 && <button className={button} type="button" onClick={() => {
+                        {editor.index >= 0 && !managed && <button className={button} type="button" onClick={() => {
                             onChange(data[name].filter((_, index) => index !== editor.index));
                             setEditor(undefined);
                         }}>Remove entry</button>}
@@ -239,10 +262,10 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, downloadCsv
                                     const contents = column.list ? splitValues(value).join(', ') : value;
                                     return <td key={column.key} className={`max-w-64 px-3 py-2.5 ${column.numeric ? 'tabular-nums' : ''} ${columnIndex < 2 ? 'font-medium' : 'text-slate-700 dark:text-slate-300'}`}>
                                         {contents && (column.key === 'Curriculum' || column.key === 'CurriculumName' ||
-                                            column.key === 'Curricula' || column.key === 'Mode')
+                                            column.key === 'Curricula' || column.key === 'Mode' || (column.key === 'AllowedModes' && column.list))
                                             ? <span className="inline-flex flex-wrap gap-1">{(column.list ? splitValues(value) : [value]).map(label =>
-                                                <span key={label}><AcademicColourLabel kind={column.key === 'Mode' ? 'mode' : 'curriculum'}
-                                                    value={column.key === 'Mode' ? label : curriculumIds.get(label) ?? label}>{label}</AcademicColourLabel></span>)}</span>
+                                                <span key={label}><AcademicColourLabel kind={column.key === 'Mode' || column.key === 'AllowedModes' ? 'mode' : 'curriculum'}
+                                                    value={column.key === 'Mode' || column.key === 'AllowedModes' ? label : curriculumIds.get(label) ?? label}>{label}</AcademicColourLabel></span>)}</span>
                                             : contents || '—'}
                                     </td>;
                                 })}
@@ -277,7 +300,7 @@ export default function AcademicSetup2027() {
     const [saved, setSaved] = useState<Setup2027>();
     const [data, setData] = useState(initialSetup2027.data);
     const [requestedStep, setRequestedStep] = useState(0);
-    const [baseTable, setBaseTable] = useState<CollectionName>('years');
+    const [baseTable, setBaseTable] = useState<CollectionName | 'programmeRules'>('years');
     const [busy, setBusy] = useState(hosted);
     const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
@@ -340,6 +363,7 @@ export default function AcademicSetup2027() {
 
     async function save(complete = false, nextData = data) {
         if (!saved || busy || (complete && !allReady)) return;
+        nextData = synchronizeProgrammes(nextData);
         const issue = Object.values(checkSetup(nextData, complete)).flat()[0];
         if (issue) { setError(issue); return; }
         setBusy(true);
@@ -543,22 +567,34 @@ export default function AcademicSetup2027() {
                                 className={`border-b-2 px-3 py-2 text-sm font-medium ${baseTable === name
                                     ? 'border-brand-primary text-brand-primary dark:text-rose-300' : 'border-transparent hover:bg-slate-50 dark:hover:bg-slate-800'}`}
                                 onClick={() => { setBaseTable(name); setStepNotice(''); }}>{collectionLabels[name]}</button>)}
+                            <button type="button" aria-pressed={baseTable === 'programmeRules'}
+                                className={`border-b-2 px-3 py-2 text-sm font-medium ${baseTable === 'programmeRules'
+                                    ? 'border-brand-primary text-brand-primary dark:text-rose-300' : 'border-transparent hover:bg-slate-50 dark:hover:bg-slate-800'}`}
+                                onClick={() => { setBaseTable('programmeRules'); setStepNotice(''); }}>Programme Rules</button>
                         </nav>}
+                        {stepIndex === 0 && baseTable === 'programmeRules' && <ProgrammeRules2027 data={data}
+                            onApply={(next, message) => { setData(next); setStepNotice(message); setError(''); setNotice(''); }} />}
                         {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">
                                 <SetupTable name={name} data={data} onImport={upload => importStep(name, upload)} downloadCsv={downloadCsv}
                                     actions={name === 'groups' ? (
                                         <button type="button" className={compactButton} disabled={!data.groups.length || !data.programmes.length}
                                             onClick={autoLink}>Auto-Link Programmes</button>
                                     ) : name === 'programmes' || name === 'phases' || name === 'teachers' ? (
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            {name === 'programmes' && <button type="button" className={compactButton} onClick={() => {
+                                                setBaseTable('programmeRules');
+                                                selectStep(0);
+                                            }}>Programme Rules</button>}
                                         <button type="button" className={compactButton}
                                             disabled={!data[name].length || (name === 'programmes' ? !data.subjects.length : !data.programmes.length)}
                                             onClick={() => autoLinkRecords(name)}>{name === 'programmes' ? 'Auto-Link Subjects' : 'Auto-Link Programmes'}</button>
+                                        </div>
                                     ) : name === 'allocations' ? (
                                         <div className="flex flex-wrap items-end gap-2">
                                             <label className="min-w-44 text-xs font-medium">Programme to allocate
                                                 <select className={`mt-1 ${tableInput}`} value={programmeScope} onChange={event => setProgrammeScope(event.target.value)}>
                                                     <option value="">All 2027 programmes</option>
-                                                    {data.programmes.filter(row => row.AcademicYear === setupYear).map(row => <option key={row.Code} value={row.Code}>{row.Code}</option>)}
+                                                    {data.programmes.filter(row => row.AcademicYear === setupYear && programmeModes(data, row)?.length !== 0).map(row => <option key={row.Code} value={row.Code}>{row.Code}</option>)}
                                                 </select>
                                             </label>
                                             <button type="button" className={primary} disabled={!data.groups.length || !data.teachers.length} onClick={autoAllocate}>Auto-Allocate</button>

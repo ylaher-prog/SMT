@@ -1,4 +1,5 @@
-import { collectionNames, setupCollections, splitValues, type SetupData, type SetupRow } from './academicSetup2027';
+import { mergeSubjectPeriods, subjectPeriodHeaders, subjectPeriodRows, writeCsvRows } from './subjectPeriods2027';
+import { collectionNames, setupCollections, setupYear, splitValues, synchronizeProgrammes, type ProgrammeRule, type SetupData, type SetupRow } from './academicSetup2027';
 
 export function readCsv(text: string) {
     const rows: string[][] = [];
@@ -30,6 +31,9 @@ export function readCsv(text: string) {
 
 const archiveSections = collectionNames.filter(name => setupCollections[name].section);
 const normalizeCode = (code: string) => code.toLowerCase();
+const ruleSection = 'PROGRAMME_RULES';
+const periodSection = 'SUBJECT_PERIODS';
+const ruleHeader = ['CurriculumId', 'Grade', 'Modes'];
 
 export function readMasterData(csv: string, current: SetupData) {
     const sections = new Map<string, string[][]>();
@@ -45,13 +49,13 @@ export function readMasterData(csv: string, current: SetupData) {
         }
     }
 
-    const data = { ...current };
+    let data = { ...current };
     let duplicates = 0;
     for (const name of archiveSections) {
         const { fields, primary, section } = setupCollections[name];
         const [header, ...rows] = sections.get(section!) ?? [];
         const columns = Object.keys(fields);
-        const required = name === 'subjects' ? columns.filter(column => column !== 'Periods') : columns;
+        const required = columns.filter(column => column !== 'Periods' && column !== 'SourceCode');
         if (!header || new Set(header).size !== header.length || header.some(column => !columns.includes(column)) ||
             !required.every(column => header.includes(column))) {
             throw new Error(`Check the column headings in the ${section} section.`);
@@ -72,7 +76,20 @@ export function readMasterData(csv: string, current: SetupData) {
                 duplicates++;
             } else {
                 imported.set(key, row);
-                merged.set(key, { ...merged.get(key), ...row });
+                const stored = merged.get(key);
+                if (name === 'programmes' && row.AcademicYear === setupYear) {
+                    const matches = [...merged.values()].filter(programme => programme.AcademicYear === setupYear &&
+                        programme.Curriculum === row.Curriculum && programme.Grade === row.Grade);
+                    if (stored && (stored.AcademicYear !== row.AcademicYear || stored.Curriculum !== row.Curriculum || stored.Grade !== row.Grade)) {
+                        throw new Error(`Programme code ${row.Code} already belongs to a different year, curriculum, or grade.`);
+                    }
+                    if (!stored && matches.length === 1) {
+                        const existing = matches[0];
+                        merged.set(normalizeCode(existing.Code), { ...existing, ...row, Code: existing.Code, SourceCode: row.Code });
+                        continue;
+                    }
+                }
+                merged.set(key, { ...stored, ...row });
             }
         }
         data[name] = [...merged.values()];
@@ -92,14 +109,41 @@ export function readMasterData(csv: string, current: SetupData) {
         ...row,
         SubjectCodes: [...new Set(splitValues(row.SubjectCodes).map(code => subjects.get(normalizeCode(code)) ?? code))].join(';'),
     }));
-    return { data, duplicates };
+    if (sections.has(periodSection)) {
+        const [header, ...rows] = sections.get(periodSection)!;
+        if (JSON.stringify(header) !== JSON.stringify(subjectPeriodHeaders)) throw new Error('Check the Subject Periods CSV headings.');
+        data = mergeSubjectPeriods(data, rows);
+    }
+    if (sections.has(ruleSection)) {
+        const [header, ...rows] = sections.get(ruleSection)!;
+        if (JSON.stringify(header) !== JSON.stringify(ruleHeader)) throw new Error('Check the Programme Rules CSV headings.');
+        const imported = new Map<string, ProgrammeRule>();
+        for (const [curriculumId, grade, modeList, ...extra] of rows) {
+            if (!curriculumId || modeList === undefined || extra.length || (!grade && modeList)) {
+                throw new Error('Check the curriculum, grade, and modes in Programme Rules.');
+            }
+            const rule = imported.get(curriculumId) ?? { curriculumId, grades: [] };
+            if (grade) rule.grades.push({ grade, modes: splitValues(modeList) });
+            imported.set(curriculumId, rule);
+        }
+        data.programmeRules = [...(current.programmeRules ?? []).filter(rule => !imported.has(rule.curriculumId)), ...imported.values()];
+    }
+    return { data: synchronizeProgrammes(data), duplicates };
 }
 
 export function writeMasterData(data: SetupData) {
     const quote = (value = '') => `"${value.replace(/"/g, '""')}"`;
-    return archiveSections.map(name => {
+    const sections = archiveSections.map(name => {
         const { fields, section } = setupCollections[name];
-        const columns = Object.keys(fields);
+        const columns = Object.keys(fields).filter(column => column !== 'Periods');
         return [`[${section}]`, columns.join(','), ...data[name].map(row => columns.map(column => quote(row[column])).join(','))].join('\n');
-    }).join('\n\n');
+    });
+    sections.push(`[${periodSection}]\n${writeCsvRows([subjectPeriodHeaders, ...subjectPeriodRows(data.subjects)])}`);
+    if (data.programmeRules?.length) {
+        const rows = data.programmeRules.flatMap(rule => rule.grades.length
+            ? rule.grades.map(grade => [rule.curriculumId, grade.grade, grade.modes.join(';')])
+            : [[rule.curriculumId, '', '']]);
+        sections.push([`[${ruleSection}]`, ruleHeader.join(','), ...rows.map(row => row.map(quote).join(','))].join('\n'));
+    }
+    return sections.join('\n\n');
 }

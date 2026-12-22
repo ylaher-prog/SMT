@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
@@ -229,4 +230,94 @@ test('shares curriculum and mode colours across Base Items, Allocations, and Das
   await page.getByRole('button', { name: 'Choose colour for Live', exact: true }).click();
   await page.getByRole('dialog', { name: 'Colour for Live', exact: true }).getByRole('button', { name: 'Remove colour' }).click();
   await expect(page.getByRole('region', { name: 'Delivery modes table' }).locator('[data-academic-colour]')).toHaveCount(0);
+});
+
+test('generates programmes from curriculum grades and protects existing class links', async ({ page }) => {
+  await page.goto('/');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Settings').click();
+  await button('2027 Master Data').click();
+  await page.getByLabel('Master Data CSV').setInputFiles({
+    name: 'master.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from([
+      '[ACADEMIC_YEARS]', 'Year', '2027 SH Jan-Dec',
+      '[CURRICULA]', 'ID,CurriculumName', 'CUR,Demo Curriculum',
+      '[GRADES]', 'Grade', '5', '6',
+      '[MODES]', 'Mode', 'Live', 'Flipped Morning',
+      '[PROGRAMS]', 'Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes,SubjectNames,Description',
+      'KEEP-P5,Existing Grade 5,2027 SH Jan-Dec,Demo Curriculum,5,S1,Mathematics,',
+      '[COURSE_SUBJECTS]', 'CourseCode,CourseSubjectName,Type,TeamName,TeamLeader,Curricula,Grades,Periods',
+      'S1,Mathematics,Core,,,Demo Curriculum,5;6,Live:4;Flipped Morning:4',
+    ].join('\n')),
+  });
+  await button('Import and save').click();
+  await expect(page.getByText('2027 setup saved as version 1.')).toBeVisible();
+  await button('2027 Master Data').click();
+  await button('Programme Rules').click();
+  const rules = page.getByRole('table', { name: 'Grade and mode rules for Demo Curriculum' });
+  await rules.getByRole('checkbox', { name: 'Offer grade 5' }).check();
+  await expect(button('Apply rules and generate programmes')).toBeDisabled();
+  await rules.getByRole('checkbox', { name: 'Grade 5: Live' }).check();
+  await rules.getByRole('checkbox', { name: 'Offer grade 6' }).check();
+  await rules.getByRole('checkbox', { name: 'Grade 6: Flipped Morning' }).check();
+  await button('Apply rules and generate programmes').click();
+  await expect(page.getByText(/1 programme generated/)).toBeVisible();
+  const steps = page.getByRole('navigation', { name: '2027 setup steps' });
+  await steps.getByRole('button', { name: /Programmes/ }).click();
+  const programmeTable = page.getByRole('table', { name: '' });
+  await expect(programmeTable.getByRole('row', { name: /KEEP-P5/ })).toContainText('Live');
+  await expect(programmeTable.getByRole('row', { name: /CUR-6-Y27/ })).toContainText('Flipped Morning');
+  await expect(programmeTable.getByRole('row', { name: /KEEP-P5/ })).toContainText('1');
+  await button('Auto-Link Subjects').click();
+  await steps.getByRole('button', { name: /Subjects/ }).click();
+  const subjects = page.getByRole('region', { name: 'Subjects table' });
+  await button('Edit S1').click();
+  await page.getByRole('spinbutton', { name: 'Weekly periods', exact: true }).first().fill('5');
+  await button('Apply entry').click();
+  await expect(subjects.getByText('Live:5;Flipped Morning:4')).toBeVisible();
+  const templateDownload = page.waitForEvent('download');
+  await button('Template').click();
+  expect(await readFile((await (await templateDownload).path())!, 'utf8')).toContain('"Mode","WeeklyPeriods"');
+  await page.getByLabel('Import Subjects CSV').setInputFiles({
+    name: 'subjects.csv', mimeType: 'text/csv', buffer: Buffer.from('CourseCode,Mode,WeeklyPeriods\nS1,Live,6\nS1,Flipped Morning,4'),
+  });
+  await expect(subjects.getByText('Live:6;Flipped Morning:4')).toBeVisible();
+  await steps.getByRole('button', { name: /Class Groups/ }).click();
+  const groupImport = page.getByLabel('Import AI Studio Class Groups CSV');
+  const uploadClass = async (mode: string) => groupImport.setInputFiles({
+    name: 'classes.csv', mimeType: 'text/csv',
+    buffer: Buffer.from(`name,program,mode,learnerCapacity,subjects,academicYear,addToTimetable\nGroup A,KEEP-P5,${mode},20,,2027 SH Jan-Dec,true`),
+  });
+  await uploadClass('Flipped Morning');
+  await expect(page.getByRole('alert')).toContainText('outside the rules');
+  await uploadClass('Live');
+  await expect(page.getByRole('region', { name: 'Class Groups table' }).getByRole('cell', { name: 'Group A' })).toBeVisible();
+  await steps.getByRole('button', { name: /Base Items/ }).click();
+  await rules.getByRole('checkbox', { name: 'Grade 5: Live' }).uncheck();
+  await rules.getByRole('checkbox', { name: 'Grade 5: Flipped Morning' }).check();
+  await button('Apply rules and generate programmes').click();
+  await expect(page.getByRole('alert')).toContainText('Group A');
+  await button('Save 2027 setup').click();
+  await expect(page.getByText('2027 setup saved as version 2.')).toBeVisible();
+  await steps.getByRole('button', { name: /Hierarchy/ }).click();
+  await page.getByLabel('Import AI Studio Hierarchy CSV').setInputFiles({
+    name: 'positions.csv', mimeType: 'text/csv', buffer: Buffer.from('ID,PositionName,ReportsTo,Permissions\nlead,Subject Lead,None,'),
+  });
+  await steps.getByRole('button', { name: /Teachers/ }).click();
+  await page.getByLabel('Import AI Studio Teachers CSV').setInputFiles({
+    name: 'teachers.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Code,Name,Position,Programmes,TeachingSubjects,LeadSubjects\nT1,Alex Morgan,lead,KEEP-P5,S1,S1'),
+  });
+  await steps.getByRole('button', { name: /Subjects/ }).click();
+  await expect(subjects.getByRole('cell', { name: 'Alex Morgan', exact: true })).toHaveCount(2);
+  const exportDownload = page.waitForEvent('download');
+  await button('Export CSV').click();
+  const exported = await readFile((await (await exportDownload).path())!, 'utf8');
+  expect(exported).toContain('"Mode","WeeklyPeriods","Team","TeamLeader"');
+  expect(exported).toContain('"Live","6","Alex Morgan","Alex Morgan"');
+  await page.getByLabel('Import Subjects CSV').setInputFiles({
+    name: 'roundtrip.csv', mimeType: 'text/csv', buffer: Buffer.from(exported),
+  });
+  await expect(subjects.getByRole('cell', { name: 'Alex Morgan', exact: true })).toHaveCount(2);
 });

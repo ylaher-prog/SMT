@@ -10,7 +10,7 @@ import {
 } from '../utils/academicSetup';
 import { adminAssetsPath, sandboxSessionPath, type SandboxIdentity } from '../utils/sandboxAccess';
 
-import { checkSetup, initialSetup2027, setup2027Path, setup2027Save, type Setup2027 } from '../utils/academicSetup2027';
+import { checkSetup, initialSetup2027, setup2027Path, setup2027Save, synchronizeProgrammes, type Setup2027 } from '../utils/academicSetup2027';
 
 import { academicColourChange, academicColourKey, academicColoursPath, type AcademicPalette } from '../utils/academicColours';
 
@@ -181,7 +181,8 @@ export class SeniorPhasePlan {
 
         const input = setup2027Save.safeParse(await request.json().catch(() => undefined));
         if (!input.success) return respond({ error: 'Check the 2027 setup fields and file size.' }, 400);
-        const { version, data, complete } = input.data;
+        const { version, complete } = input.data;
+        const data = synchronizeProgrammes(input.data.data);
         const firstIssue = Object.values(checkSetup(data, complete)).flat()[0];
         if (firstIssue) return respond({ error: firstIssue }, 400);
 

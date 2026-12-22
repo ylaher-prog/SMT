@@ -1,4 +1,4 @@
-import { classSubjects, setupCollections, splitValues, type CollectionName, type SetupData, type SetupRow } from '../utils/academicSetup2027';
+import { classSubjects, programmeModes, setupCollections, splitValues, subjectTeams, type CollectionName, type SetupData, type SetupRow } from '../utils/academicSetup2027';
 
 interface ViewColumn {
     key: string;
@@ -15,6 +15,7 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
     const positions = new Map(data.positions.map(row => [row.Code, row]));
     const teachers = new Map(data.teachers.map(row => [row.Code, row]));
     const subjects = new Map(data.subjects.map(row => [row.CourseCode, row]));
+    const teams = name === 'subjects' ? subjectTeams(data) : undefined;
     const subjectProgrammes = new Map<string, string[]>();
     for (const programme of data.programmes) {
         for (const subject of splitValues(programme.SubjectCodes)) {
@@ -35,11 +36,18 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
     switch (name) {
         case 'programmes':
             return [field('Code'), field('ProgramName'), field('AcademicYear', true), field('Curriculum', true),
-                field('Grade', true), count('SubjectCodes', 'Subjects')];
+                field('Grade', true), derived('AllowedModes', 'Delivery modes',
+                    row => programmeModes(data, row)?.join(';') || '', { filter: true, list: true }),
+                derived('RuleStatus', 'Programme rules', row => {
+                    const allowed = programmeModes(data, row);
+                    return allowed ? allowed.length ? 'Configured' : 'Outside rules' : 'No rules set';
+                }, { filter: true }), count('SubjectCodes', 'Subjects')];
         case 'subjects':
             return [field('CourseCode'), field('CourseSubjectName'), field('Type', true), field('Curricula', true, true),
                 field('Grades', true, true), derived('ProgrammeLinks', 'Programmes', row => (subjectProgrammes.get(row.CourseCode) ?? []).join(';'), { filter: true, list: true }),
-                field('TeamName', true), field('Periods')];
+                derived('TeamName', 'Team', row => data.teachers.length ? teams?.get(row.CourseCode)?.members.join(';') ?? '' : row.TeamName ?? '', { filter: true, list: true }),
+                derived('TeamLeader', 'Team leader', row => data.teachers.length ? teams?.get(row.CourseCode)?.leads.join(';') ?? '' : row.TeamLeader ?? '', { filter: true, list: true }),
+                field('Periods')];
         case 'groups':
             return [field('Code'), field('Name'), field('Programme', true),
                 derived('Curriculum', 'Curriculum', row => programmes.get(row.Programme)?.Curriculum ?? '', { filter: true }),
@@ -50,7 +58,7 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
             return [field('Code'), field('Name'), derived('Manager', 'Reports to', row => positions.get(row.Manager)?.Name ?? row.Manager ?? '', { filter: true })];
         case 'teachers':
             return [field('Code'), field('Name'), derived('PositionName', 'Position', row => positions.get(row.Position)?.Name ?? row.Position ?? '', { filter: true }),
-                field('Programmes', true, true), field('Phases', true, true), field('Status', true), field('MaxLearners', false, false, true), field('MaxPeriods')];
+                field('Programmes', true, true), field('Phases', true, true), field('Status', true), field('TeachingSubjects', true, true), field('LeadSubjects', true, true), field('MaxLearners', false, false, true), field('MaxPeriods')];
         case 'phases':
             return [field('Code'), field('Name'), field('Grades', true, true), field('Programmes', true, true),
                 derived('Lead', 'Phase lead', row => teachers.get(row.Lead)?.Name ?? row.Lead ?? '', { filter: true })];

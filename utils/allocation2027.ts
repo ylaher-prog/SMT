@@ -1,4 +1,4 @@
-import { classSubjects, isTeacherAvailable, periodLimits, setupYear, splitValues, type SetupData, type SetupRow } from './academicSetup2027';
+import { classSubjects, isTeacherAvailable, periodLimits, programmeAllowsMode, programmeModes, setupYear, splitValues, type SetupData, type SetupRow } from './academicSetup2027';
 
 export const normalized = (text = '') => text.trim().toLowerCase();
 
@@ -6,7 +6,7 @@ export function programmeCandidates(input: string, programmes: SetupRow[], class
     const query = normalized(input);
     const yearProgrammes = programmes.filter(row => row.AcademicYear === setupYear);
     if (query) {
-        return yearProgrammes.filter(row => [row.Code, row.ProgramName].some(value => normalized(value) === query));
+        return yearProgrammes.filter(row => [row.Code, row.ProgramName, row.SourceCode].some(value => normalized(value) === query));
     }
     const name = normalized(className);
     const exact = yearProgrammes.filter(row => normalized(row.Code) && name.includes(normalized(row.Code)));
@@ -23,7 +23,7 @@ export function linkClassGroups(data: SetupData) {
     let unresolved = 0;
     const groups = data.groups.map(group => {
         const candidates = programmeCandidates(group.Programme, data.programmes, group.Name);
-        if (candidates.length !== 1) {
+        if (candidates.length !== 1 || !programmeAllowsMode(data, candidates[0], group.Mode)) {
             unresolved++;
             return group;
         }
@@ -72,7 +72,7 @@ export function allocateProgrammes(data: SetupData, programmeCode = '') {
     data.allocations.forEach(reserve);
     const open = data.groups.flatMap(group => {
         const programme = programmes.get(group.Programme);
-        if (!programme || programme.AcademicYear !== setupYear || (programmeCode && programme.Code !== programmeCode)) return [];
+        if (!programme || programme.AcademicYear !== setupYear || !programmeAllowsMode(data, programme, group.Mode) || (programmeCode && programme.Code !== programmeCode)) return [];
         const phases = data.phases.filter(phase => {
             const linked = splitValues(phase.Programmes);
             return linked.length ? linked.includes(programme.Code) : splitValues(phase.Grades).includes(programme.Grade);
@@ -121,13 +121,13 @@ export function allocateProgrammes(data: SetupData, programmeCode = '') {
 }
 
 export function linkSetupRecords(name: 'programmes' | 'phases' | 'teachers', data: SetupData) {
-    const yearProgrammes = data.programmes.filter(programme => programme.AcademicYear === setupYear);
+    const yearProgrammes = data.programmes.filter(programme => programme.AcademicYear === setupYear && programmeModes(data, programme)?.length !== 0);
     const phases = new Map(data.phases.map(phase => [phase.Code, phase]));
     let linked = 0;
     let unresolved = 0;
     const rows = data[name].map(row => {
         if (name === 'programmes') {
-            if (row.AcademicYear !== setupYear || splitValues(row.SubjectCodes).length) return row;
+            if (row.AcademicYear !== setupYear || programmeModes(data, row)?.length === 0 || splitValues(row.SubjectCodes).length) return row;
             const candidates = data.subjects.filter(subject =>
                 splitValues(subject.Grades).includes(row.Grade) && splitValues(subject.Curricula).includes(row.Curriculum));
             if (!candidates.length) { unresolved++; return row; }
