@@ -197,3 +197,36 @@ test('imports the 2027 master archive into its own nine-step setup', async ({ pa
   await page.getByRole('button', { name: '2026 Senior Phase', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Teacher capacity', exact: true })).toBeVisible();
 });
+
+test('shares curriculum and mode colours across Base Items, Allocations, and Dashboard', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: '2026 Senior Phase', exact: true }).click();
+  await page.getByRole('button', { name: 'Choose colour for British', exact: true }).click();
+  const curriculum = page.getByRole('dialog', { name: 'Colour for British', exact: true });
+  await curriculum.getByRole('button', { name: 'Indigo', exact: true }).click();
+  await curriculum.getByRole('button', { name: 'Save colour' }).click();
+  await page.getByRole('button', { name: 'Choose colour for Live', exact: true }).click();
+  const mode = page.getByRole('dialog', { name: 'Colour for Live', exact: true });
+  await mode.getByRole('textbox', { name: 'Hex code' }).fill('#16A085');
+  await mode.getByRole('button', { name: 'Save colour' }).click();
+  await page.getByRole('button', { name: 'Allocations', exact: true }).click();
+  const gradeEight = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Grade 8A', exact: true }) });
+  await expect(gradeEight.locator('[data-academic-colour="#4F46E5"]')).toHaveText('British');
+  await expect(gradeEight.locator('[data-academic-colour="#16A085"]').first()).toHaveText('Live');
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Learners by curriculum' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Learners by delivery mode' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Mode', exact: true }).selectOption('Live');
+  await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toHaveCSS('border-inline-start-color', 'rgb(22, 160, 133)');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const baseItems = page.getByRole('navigation', { name: 'Base Items tables' });
+  await baseItems.getByRole('button', { name: 'Delivery modes', exact: true }).click();
+  await page.getByLabel('Import Delivery modes CSV').setInputFiles({
+    name: 'modes.csv', mimeType: 'text/csv', buffer: Buffer.from('Mode\nLive'),
+  });
+  await expect(page.getByRole('region', { name: 'Delivery modes table' }).locator('[data-academic-colour="#16A085"]')).toHaveText('Live');
+  await page.getByRole('button', { name: 'Choose colour for Live', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Colour for Live', exact: true }).getByRole('button', { name: 'Remove colour' }).click();
+  await expect(page.getByRole('region', { name: 'Delivery modes table' }).locator('[data-academic-colour]')).toHaveCount(0);
+});

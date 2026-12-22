@@ -1,14 +1,17 @@
+import { AcademicColourLabel } from './AcademicColours';
+import type { AcademicColourKind } from '../utils/academicColours';
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 
 interface MultiSelectFilterProps {
   label: string;
+  colourKind?: AcademicColourKind;
   options: { id: string; name: string }[];
   selected: string[];
   onChange: (selected: string[]) => void;
 }
 
-const MultiSelectFilter: React.FC<MultiSelectFilterProps> = ({ label, options, selected, onChange }) => {
+const MultiSelectFilter: React.FC<MultiSelectFilterProps> = ({ label, colourKind, options, selected, onChange }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -66,7 +69,7 @@ const MultiSelectFilter: React.FC<MultiSelectFilterProps> = ({ label, options, s
         onClick={() => setIsOpen(!isOpen)}
         className="bg-white dark:bg-slate-700/50 border border-gray-300 dark:border-slate-600 rounded-md text-sm text-left text-gray-800 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-brand-primary py-2.5 px-3 flex items-center justify-between w-full"
       >
-        <span className="truncate">{selectedLabel}</span>
+        <span className="truncate">{colourKind && selected.length === 1 ? <AcademicColourLabel kind={colourKind} value={selected[0]}>{selectedLabel}</AcademicColourLabel> : selectedLabel}</span>
         <svg className={`w-4 h-4 ml-2 transition-transform shrink-0 ${isOpen ? 'transform rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg>
       </button>
       {isOpen && (
@@ -104,7 +107,7 @@ const MultiSelectFilter: React.FC<MultiSelectFilterProps> = ({ label, options, s
                         onChange={() => handleToggle(option.id)}
                         className="h-4 w-4 rounded border-gray-300 text-brand-primary focus:ring-brand-primary"
                       />
-                      <span className="dark:text-gray-200 truncate">{option.name}</span>
+                      <span className="dark:text-gray-200 truncate">{colourKind ? <AcademicColourLabel kind={colourKind} value={option.id}>{option.name}</AcademicColourLabel> : option.name}</span>
                     </label>
                   )
               })}

@@ -1,3 +1,4 @@
+import { AcademicColourLabel } from './AcademicColours';
 import React, { useMemo } from 'react';
 import type { Teacher, ClassGroup, Subject, TeacherAllocation, AcademicStructure } from '../types';
 
@@ -48,7 +49,7 @@ const TeacherProfileAllocations: React.FC<TeacherProfileAllocationsProps> = ({ t
                                     <td className="px-6 py-4 whitespace-nowrap font-medium text-gray-900 dark:text-gray-200">{alloc.classGroup!.name}</td>
                                     <td className="px-6 py-4 whitespace-nowrap text-gray-700 dark:text-gray-300">{alloc.subject!.name}</td>
                                     <td className="px-6 py-4 whitespace-nowrap text-gray-700 dark:text-gray-300">{alloc.classGroup!.grade}</td>
-                                    <td className="px-6 py-4 whitespace-nowrap text-gray-700 dark:text-gray-300">{curriculumMap.get(alloc.classGroup!.curriculumId)}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap text-gray-700 dark:text-gray-300"><AcademicColourLabel kind="curriculum" value={alloc.classGroup!.curriculumId}>{curriculumMap.get(alloc.classGroup!.curriculumId)}</AcademicColourLabel></td>
                                     <td className="px-6 py-4 whitespace-nowrap text-gray-700 dark:text-gray-300">{alloc.classGroup!.learnerCount}</td>
                                 </tr>
                             ))}

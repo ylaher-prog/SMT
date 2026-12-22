@@ -1,3 +1,4 @@
+import { AcademicColourLabel } from './AcademicColours';
 import React, { useState, useMemo } from 'react';
 import type { Teacher, Subject, TeacherWorkload, AcademicStructure, TeacherAllocation, ClassGroup, GeneralSettings, PhaseStructure, TimeGrid, TimetableHistoryEntry } from '../types';
 import { DocumentChartBarIcon, ArrowsUpDownIcon, ArrowUpIcon, ArrowDownIcon } from './Icons';
@@ -153,7 +154,7 @@ const AllocationTeacherDashboard: React.FC<AllocationTeacherDashboardProps> = (p
                             <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider"><div className="flex items-center gap-1 cursor-pointer" onClick={() => requestSort('learners')}>Learners {getSortIcon('learners')}</div></th>
                             <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider"><div className="flex items-center gap-1 cursor-pointer" onClick={() => requestSort('classes')}>Classes {getSortIcon('classes')}</div></th>
                             {displayModes.map(mode => (
-                                <th key={mode} scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider"><div className="flex items-center gap-1 cursor-pointer" onClick={() => requestSort(mode)}>{mode} {getSortIcon(mode)}</div></th>
+                                <th key={mode} scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider"><div className="flex items-center gap-1 cursor-pointer" onClick={() => requestSort(mode)}><AcademicColourLabel kind="mode" value={mode}>{mode}</AcademicColourLabel> {getSortIcon(mode)}</div></th>
                             ))}
                             <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Specialties</th>
                             <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Actions</th>

@@ -1,3 +1,4 @@
+import { AcademicColourLabel } from './AcademicColours';
 
 
 import React, { useState, useMemo, useEffect } from 'react';
@@ -258,7 +259,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
                     ...previous, curricula: [...previous.curricula.filter(item => item.tenantId !== currentTenantId), ...items],
                   }))} classGroups={setupGroups} currentTenantId={currentTenantId}/>
                   <StructureManager title="Grades" items={grades} onUpdateItems={(items) => handleUpdateStructure('grades', items)} itemNoun="grade" />
-                  <StructureManager title="Modes" items={modes} onUpdateItems={(items) => handleUpdateStructure('modes', items)} itemNoun="mode" />
+                  <StructureManager title="Modes" allowModeColours items={modes} onUpdateItems={(items) => handleUpdateStructure('modes', items)} itemNoun="mode" />
                 </div>
                 <ProgramManager 
                   programs={programs} 
@@ -320,7 +321,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
                                     <tr key={cg.id}>
                                         <td className="px-4 py-3 font-medium text-gray-900 dark:text-gray-200">{cg.name}</td>
                                         <td className="px-4 py-3 text-gray-500 dark:text-gray-400">{cg.academicYear}</td>
-                                        <td className="px-4 py-3 text-gray-500 dark:text-gray-400">{cg.grade} &bull; {curriculumMap.get(cg.curriculumId)} &bull; {cg.mode}</td>
+                                        <td className="px-4 py-3 text-gray-500 dark:text-gray-400">{cg.grade} &bull; <AcademicColourLabel kind="curriculum" value={cg.curriculumId}>{curriculumMap.get(cg.curriculumId)}</AcademicColourLabel> &bull; <AcademicColourLabel kind="mode" value={cg.mode}>{cg.mode}</AcademicColourLabel></td>
                                         <td className="px-4 py-3 text-gray-500 dark:text-gray-400">{cg.learnerCount}</td>
                                         <td className="px-4 py-3 text-gray-500 dark:text-gray-400" title={cg.subjectIds.map(id => subjectMap.get(id)).join(', ')}>{cg.subjectIds.length} subjects</td>
                                         <td className="px-4 py-3"><div className="flex items-center space-x-2"><button onClick={() => setClassGroupToEdit(cg)} className="text-brand-accent hover:text-amber-700"><PencilIcon className="h-5 w-5"/></button><button onClick={() => setClassGroupToDelete(cg)} className="text-red-600 hover:text-red-800"><TrashIcon className="h-5 w-5"/></button></div></td>

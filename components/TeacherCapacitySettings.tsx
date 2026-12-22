@@ -1,3 +1,4 @@
+import { AcademicColourLabel } from './AcademicColours';
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import type { Teacher } from '../types';
 
@@ -41,7 +42,7 @@ export default function TeacherCapacitySettings({ teachers, modes, setTeachers }
                 </label>
                 {modes.map(mode => (
                     <label key={mode} className="space-y-1 text-sm font-medium">
-                        {mode} periods
+                        <AcademicColourLabel kind="mode" value={mode}>{mode}</AcademicColourLabel> periods
                         <input className={fieldClass} type="number" min="0" max="10000" value={teacher.maxPeriodsByMode[mode] ?? 0}
                             onChange={event => updateLimit(mode, event.target.value)} />
                     </label>

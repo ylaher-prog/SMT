@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { AcademicColourLabel } from './AcademicColours';
 import React, { useMemo, useState } from 'react';
 import type {
     Teacher, ClassGroup, TeacherAllocation, Subject, AcademicStructure, TeacherWorkload, AllocationSettings,
@@ -258,7 +259,7 @@ const Allocations = ({
             )}
 
             {activeView === 'shared' ? (
-                <SharedPlanView shared={sharedPlan} plan={matchingPlan} {...published} settingsError={settingsError}
+                <SharedPlanView curricula={curricula} shared={sharedPlan} plan={matchingPlan} {...published} settingsError={settingsError}
                     onEdit={canEdit ? () => { setPhaseId(seniorPlanScope.phaseId); setFilters(emptyFilters); setActiveTab('builder'); } : undefined} />
             ) : activeView === 'builder' ? (
                 <>
@@ -327,9 +328,9 @@ const Allocations = ({
                         <details className="mt-4 border-t border-slate-200 pt-3 dark:border-slate-700">
                             <summary className="cursor-pointer text-sm font-medium">Filters and bulk actions</summary>
                             <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-                                <MultiSelectFilter label="Curricula" options={curricula} selected={filters.curricula} onChange={values => changeFilter('curricula', values)} />
+                                <MultiSelectFilter label="Curricula" colourKind="curriculum" options={curricula} selected={filters.curricula} onChange={values => changeFilter('curricula', values)} />
                                 <MultiSelectFilter label="Grades" options={grades.map(grade => ({ id: grade, name: grade }))} selected={filters.grades} onChange={values => changeFilter('grades', values)} />
-                                <MultiSelectFilter label="Modes" options={modes.map(mode => ({ id: mode, name: mode }))} selected={filters.modes} onChange={values => changeFilter('modes', values)} />
+                                <MultiSelectFilter label="Modes" colourKind="mode" options={modes.map(mode => ({ id: mode, name: mode }))} selected={filters.modes} onChange={values => changeFilter('modes', values)} />
                                 <MultiSelectFilter label="Subjects" options={subjects} selected={filters.subjects} onChange={values => changeFilter('subjects', values)} />
                             </div>
                             <div className="mt-3 flex flex-wrap gap-2">
@@ -342,7 +343,8 @@ const Allocations = ({
                         <section key={group.id} className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900 sm:p-5">
                             <h3 className="font-semibold text-brand-text-dark dark:text-white">{group.name}</h3>
                             <p className="mt-1 text-sm text-brand-text-light dark:text-slate-300">
-                                {curricula.find(curriculum => curriculum.id === group.curriculumId)?.name ?? group.curriculumId} · {group.mode} · {group.learnerCount} learners
+                                <AcademicColourLabel kind="curriculum" value={group.curriculumId}>{curricula.find(item => item.id === group.curriculumId)?.name ?? group.curriculumId}</AcademicColourLabel>
+                                {' · '}<AcademicColourLabel kind="mode" value={group.mode}>{group.mode}</AcademicColourLabel> · {group.learnerCount} learners
                             </p>
                             <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                                 {subjects.map(subject => (

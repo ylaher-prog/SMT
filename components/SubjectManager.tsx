@@ -1,3 +1,4 @@
+import { AcademicColourLabel } from './AcademicColours';
 
 
 import React, { useState, useMemo } from 'react';
@@ -148,7 +149,7 @@ const SubjectManager: React.FC<SubjectManagerProps> = ({ academicStructure, onUp
                             <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
                                <div className="flex flex-wrap gap-1 max-w-xs">
                                     {/* FIX: Use curriculumIds and map to names */}
-                                    {subject.curriculumIds.map(cId => <span key={cId} className="px-2 py-0.5 text-xs bg-gray-100 dark:bg-slate-700 text-gray-800 dark:text-gray-300 rounded-full">{curriculumMap.get(cId) || cId}</span>)}
+                                    {subject.curriculumIds.map(cId => <span key={cId} className="px-2 py-0.5 text-xs bg-gray-100 dark:bg-slate-700 text-gray-800 dark:text-gray-300 rounded-full"><AcademicColourLabel kind="curriculum" value={cId}>{curriculumMap.get(cId) || cId}</AcademicColourLabel></span>)}
                                 </div>
                             </td>
                             <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
@@ -160,7 +161,7 @@ const SubjectManager: React.FC<SubjectManagerProps> = ({ academicStructure, onUp
                                 <div className="flex flex-wrap gap-1.5">
                                     {(subject.periodsByMode || []).map(pbm => (
                                         <span key={pbm.mode} className="px-2 py-0.5 text-xs bg-gray-100 dark:bg-slate-700 text-gray-800 dark:text-gray-300 rounded-full font-mono">
-                                            {pbm.mode}: {pbm.periods}
+                                            <AcademicColourLabel kind="mode" value={pbm.mode}>{pbm.mode}</AcademicColourLabel>: {pbm.periods}
                                         </span>
                                     ))}
                                 </div>

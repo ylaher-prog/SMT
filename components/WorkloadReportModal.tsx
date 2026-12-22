@@ -1,3 +1,4 @@
+import { AcademicColourLabel } from './AcademicColours';
 
 
 
@@ -252,7 +253,7 @@ const WorkloadReportModal: React.FC<WorkloadReportModalProps> = (props) => {
                                 const util = max > 0 ? Math.round((current / max) * 100) : 0;
                                 return (
                                     <tr key={mode} className="border-b">
-                                        <td className="p-2 font-semibold">{mode}</td>
+                                        <td className="p-2 font-semibold"><AcademicColourLabel kind="mode" value={mode}>{mode}</AcademicColourLabel></td>
                                         <td className="p-2">{current}</td>
                                         <td className="p-2">{(current / 2).toFixed(1)}</td>
                                         <td className="p-2">{max}</td>

@@ -1,3 +1,5 @@
+import { displayColour } from '../utils/academicColours';
+import { AcademicColourLabel, useAcademicPalette } from './AcademicColours';
 
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import type { TimeGrid, TimeConstraint, GeneratedTimetable, Teacher, ClassGroup, TeacherAllocation, AcademicStructure, TimetablePeriod, GeneratedSlot, Subject, TimetableHistoryEntry, Conflict, LessonDefinition, Permission } from '../types';
@@ -130,7 +132,7 @@ const TimeGridsComponent: React.FC<Pick<TimetableProps, 'timeGrids' | 'setTimeGr
                                 {unassignedModes.length > 0 ? (
                                     unassignedModes.map(mode => (
                                         <button key={mode} onClick={() => handleAddGrid(mode)} className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-700">
-                                            For {mode}
+                                            For <AcademicColourLabel kind="mode" value={mode}>{mode}</AcademicColourLabel>
                                         </button>
                                     ))
                                 ) : (
@@ -723,7 +725,7 @@ const ClassGroupRulesComponent: React.FC<TimetableProps> = ({ classGroups, setCl
                         return (
                             <div key={curriculumKey} className="border dark:border-slate-700 rounded-lg">
                                 <button onClick={() => toggleExpand(curriculumKey)} className="w-full flex justify-between items-center p-4 text-left font-semibold text-brand-primary dark:text-rose-400 bg-gray-50 dark:bg-slate-800/70 hover:bg-gray-100 dark:hover:bg-slate-800">
-                                    <span>Curriculum: {academicStructure.curricula.find(c => c.id === curriculum)?.name || curriculum}</span>
+                                    <span>Curriculum: <AcademicColourLabel kind="curriculum" value={curriculum}>{academicStructure.curricula.find(c => c.id === curriculum)?.name || curriculum}</AcademicColourLabel></span>
                                     <svg className={`w-5 h-5 transition-transform ${isCurriculumOpen ? 'transform rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg>
                                 </button>
                                 {isCurriculumOpen && (
@@ -745,7 +747,7 @@ const ClassGroupRulesComponent: React.FC<TimetableProps> = ({ classGroups, setCl
                                                                 return (
                                                                     <div key={classGroupKey} className="border dark:border-slate-600 rounded-md">
                                                                          <button onClick={() => toggleExpand(classGroupKey)} className="w-full flex justify-between items-center p-3 text-left font-medium text-gray-700 dark:text-gray-300 bg-gray-50 dark:bg-slate-700/50 hover:bg-gray-100 dark:hover:bg-slate-700">
-                                                                            <span>{cg.name} <span className="text-xs text-gray-400">({cg.mode})</span></span>
+                                                                            <span>{cg.name} <span className="text-xs text-gray-400">(<AcademicColourLabel kind="mode" value={cg.mode}>{cg.mode}</AcademicColourLabel>)</span></span>
                                                                             <svg className={`w-5 h-5 transition-transform ${isClassGroupOpen ? 'transform rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg>
                                                                          </button>
                                                                         {isClassGroupOpen && (
@@ -1402,6 +1404,8 @@ const ViewerComponent: React.FC<TimetableProps> = (props) => {
         alert("Export functionality not yet implemented.");
     };
 
+    const { palette } = useAcademicPalette();
+    const curriculumNames = new Map(academicStructure.curricula.map(item => [item.id, item.name]));
     const subjectColorMap = useMemo(() => {
         const map = new Map<string, string>();
         academicStructure.subjects.forEach((subject, index) => {
@@ -1547,6 +1551,7 @@ const ViewerComponent: React.FC<TimetableProps> = (props) => {
                                                         <div className="space-y-0.5">
                                                         {slots.map(slot => {
                                                             const subject = subjectMap.get(slot.subjectId);
+                                                            const group = classGroupMap.get(slot.classGroupId);
                                                             const colorClasses = subject ? subjectColorMap.get(slot.subjectId) : 'bg-gray-100 border-gray-300 text-gray-800';
                                                             
                                                             return (
@@ -1558,6 +1563,12 @@ const ViewerComponent: React.FC<TimetableProps> = (props) => {
                                                                             : classGroupMap.get(slot.classGroupId)?.name || '?'
                                                                         }
                                                                     </p>
+                                                                    {group && <div className="mt-0.5 flex flex-wrap gap-1 text-[10px]">
+                                                                        {displayColour(palette, 'curriculum', group.curriculumId) &&
+                                                                            <AcademicColourLabel kind="curriculum" value={group.curriculumId}>{curriculumNames.get(group.curriculumId) ?? group.curriculumId}</AcademicColourLabel>}
+                                                                        {displayColour(palette, 'mode', group.mode) &&
+                                                                            <AcademicColourLabel kind="mode" value={group.mode}>{group.mode}</AcademicColourLabel>}
+                                                                    </div>}
                                                                 </div>
                                                             );
                                                         })}

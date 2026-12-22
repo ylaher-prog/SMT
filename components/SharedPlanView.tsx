@@ -1,5 +1,6 @@
+import { AcademicColourLabel } from './AcademicColours';
 import { useState } from 'react';
-import type { ClassGroup, Subject, Teacher, TeacherWorkload } from '../types';
+import type { Curriculum, ClassGroup, Subject, Teacher, TeacherWorkload } from '../types';
 import type { useSharedAllocationPlan } from '../utils/useSharedAllocationPlan';
 import { seniorPlanScope, type SharedAllocationPlan } from '../utils/sharedAllocationPlan';
 import { isTeacherOverloaded } from '../utils';
@@ -8,6 +9,7 @@ interface SharedPlanViewProps {
     shared: ReturnType<typeof useSharedAllocationPlan>;
     plan?: SharedAllocationPlan;
     classGroups: ClassGroup[];
+    curricula: Curriculum[];
     subjects: Subject[];
     teachers: Teacher[];
     workloads: Map<string, TeacherWorkload>;
@@ -15,7 +17,7 @@ interface SharedPlanViewProps {
     onEdit?: () => void;
 }
 
-export default function SharedPlanView({ shared, plan, classGroups, subjects, teachers, workloads, settingsError, onEdit }: SharedPlanViewProps) {
+export default function SharedPlanView({ shared, plan, curricula, classGroups, subjects, teachers, workloads, settingsError, onEdit }: SharedPlanViewProps) {
     const [openOnly, setOpenOnly] = useState(false);
     const { status, error } = shared;
     const subjectNames = new Map(subjects.map(subject => [subject.id, subject.name]));
@@ -86,7 +88,8 @@ export default function SharedPlanView({ shared, plan, classGroups, subjects, te
                         <section key={group.id} className="rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
                             <div className="flex flex-wrap items-baseline justify-between gap-1 px-4 py-3">
                                 <h3 className="font-semibold">{group.name}</h3>
-                                <p className="text-sm text-brand-text-light dark:text-slate-300">{group.mode} · {group.learnerCount} learners</p>
+                                <p className="text-sm text-brand-text-light dark:text-slate-300"><AcademicColourLabel kind="curriculum" value={group.curriculumId}>{curricula.find(item => item.id === group.curriculumId)?.name ?? group.curriculumId}</AcademicColourLabel>
+                                    {' · '}<AcademicColourLabel kind="mode" value={group.mode}>{group.mode}</AcademicColourLabel> · {group.learnerCount} learners</p>
                             </div>
                             <dl className="divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800 dark:border-slate-800">
                                 {slots.map(slot => (
@@ -120,8 +123,9 @@ export default function SharedPlanView({ shared, plan, classGroups, subjects, te
                                     <p className="mt-1 text-brand-text-light dark:text-slate-300">
                                         {Object.entries(workload?.periodsByMode ?? {}).map(([mode, periods]) => {
                                             const limit = teacher.maxPeriodsByMode?.[mode] ?? 0;
-                                            return limit > 0 ? `${mode} periods ${periods} of ${limit}` : `${mode} periods ${periods}`;
-                                        }).join(' · ')}
+                                            return <span key={mode} className="mr-3 inline-block"><AcademicColourLabel kind="mode" value={mode}>{mode}</AcademicColourLabel>
+                                                {' '}periods {periods}{limit > 0 ? ` of ${limit}` : ''}</span>;
+                                        })}
                                     </p>
                                 </li>;
                             })}

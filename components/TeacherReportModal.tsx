@@ -1,3 +1,4 @@
+import { AcademicColourLabel } from './AcademicColours';
 
 import React, { useMemo } from 'react';
 import Modal from './Modal';
@@ -119,7 +120,7 @@ const TeacherReportModal: React.FC<TeacherReportModalProps> = (props) => {
                         {teacherAllocations.length > 0 ? (
                              <table className="w-full text-sm text-left">
                                 <thead className="bg-gray-100"><tr><th className="p-2">Class Group</th><th className="p-2">Subject</th><th className="p-2">Grade</th><th className="p-2">Curriculum</th></tr></thead>
-                                <tbody>{teacherAllocations.map(a => <tr key={a.id} className="border-b"><td className="p-2 font-semibold">{a.classGroup?.name}</td><td className="p-2">{a.subject?.name}</td><td className="p-2">{a.classGroup?.grade}</td><td className="p-2">{curriculumMap.get(a.classGroup?.curriculumId || '')}</td></tr>)}</tbody>
+                                <tbody>{teacherAllocations.map(a => <tr key={a.id} className="border-b"><td className="p-2 font-semibold">{a.classGroup?.name}</td><td className="p-2">{a.subject?.name}</td><td className="p-2">{a.classGroup?.grade}</td><td className="p-2"><AcademicColourLabel kind="curriculum" value={a.classGroup?.curriculumId ?? ''}>{curriculumMap.get(a.classGroup?.curriculumId ?? '')}</AcademicColourLabel></td></tr>)}</tbody>
                             </table>
                         ) : <p className="text-sm text-gray-500">No allocations found.</p>}
                     </ReportSection>

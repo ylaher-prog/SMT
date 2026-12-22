@@ -1,3 +1,5 @@
+import { AcademicColourLabel } from './AcademicColours';
+import AcademicColourPicker from './AcademicColourPicker';
 import React, { useState } from 'react';
 import { PlusIcon, PencilIcon, TrashIcon, CheckIcon, XMarkIcon } from './Icons';
 import ConfirmationModal from './ConfirmationModal';
@@ -8,9 +10,10 @@ interface StructureManagerProps {
   items: string[];
   onUpdateItems: (newItems: string[]) => void;
   itemNoun?: string;
+  allowModeColours?: boolean;
 }
 
-const StructureManager: React.FC<StructureManagerProps> = ({ title, items, onUpdateItems, itemNoun = 'item' }) => {
+const StructureManager: React.FC<StructureManagerProps> = ({ title, items, onUpdateItems, itemNoun = 'item', allowModeColours }) => {
   const [newItem, setNewItem] = useState('');
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [editingValue, setEditingValue] = useState('');
@@ -97,8 +100,9 @@ const StructureManager: React.FC<StructureManagerProps> = ({ title, items, onUpd
                                     </>
                                 ) : (
                                     <>
-                                        <span className="text-sm text-gray-800 dark:text-gray-300">{item}</span>
+                                        <span className="text-sm text-gray-800 dark:text-gray-300">{allowModeColours ? <AcademicColourLabel kind="mode" value={item}>{item}</AcademicColourLabel> : item}</span>
                                         <div className="flex items-center">
+                                            {allowModeColours && <AcademicColourPicker kind="mode" value={item} label={item} />}
                                             <button onClick={() => handleEdit(index, item)} className="text-brand-accent hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"><PencilIcon className="w-4 h-4"/></button>
                                             <button onClick={() => setItemToDelete(item)} className="text-red-600 hover:text-red-900 dark:text-red-400 dark:hover:text-red-300 ml-2"><TrashIcon className="w-4 h-4"/></button>
                                         </div>

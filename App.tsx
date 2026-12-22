@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import React, { lazy, Suspense, useState, useMemo, useEffect, useCallback } from 'react';
+import { AcademicColoursProvider } from './components/AcademicColours';
 import Layout from './components/Layout';
 import Dashboard from './components/Dashboard';
 
@@ -378,7 +379,7 @@ const App: React.FC = () => {
                         }}>Try again</button>}
                     </section>;
                 }
-                return <Dashboard publishedPlan={publishedPlan} onOpenAllocations={() => setActivePage('allocations')} canEditAllocations={hasPermission(permissions, 'edit:allocations')} teachers={savedTeachers} workloads={publishedWorkloads} phaseStructures={publishedPhases} allocations={publishedAllocations} classGroups={publishedClassGroups} onShowOverloaded={hasPermission(permissions, 'view:academic-team') ? showOverloadedTeachers : undefined} selectedPhaseId={selectedPhaseId} selectedCurriculum={selectedCurriculum} selectedMode={selectedMode} cpdCourses={cpdCourses} teacherCpdRecords={teacherCpdRecords}/>;
+                return <Dashboard curricula={academicStructure.curricula} publishedPlan={publishedPlan} onOpenAllocations={() => setActivePage('allocations')} canEditAllocations={hasPermission(permissions, 'edit:allocations')} teachers={savedTeachers} workloads={publishedWorkloads} phaseStructures={publishedPhases} allocations={publishedAllocations} classGroups={publishedClassGroups} onShowOverloaded={hasPermission(permissions, 'view:academic-team') ? showOverloadedTeachers : undefined} selectedPhaseId={selectedPhaseId} selectedCurriculum={selectedCurriculum} selectedMode={selectedMode} cpdCourses={cpdCourses} teacherCpdRecords={teacherCpdRecords}/>;
             case 'academic-team':
                 // FIX: Pass currentTenantId to AcademicTeam component
                 // FIX: Pass the 'setAssets' prop down to the AcademicTeam component to resolve a downstream missing prop error.
@@ -448,7 +449,7 @@ const App: React.FC = () => {
         const userObservations = observations.filter(o => o.teacherId === currentUser.id);
         const userQueries = parentQueries.filter(q => q.currentAssigneeId === currentUser.id);
         
-        return <TeacherDashboard 
+        return <AcademicColoursProvider key={currentTenantId} tenant={currentTenantId}><TeacherDashboard
             currentUser={currentUser} 
             onLogout={() => setCurrentUser(null)} 
             workload={workload}
@@ -460,10 +461,11 @@ const App: React.FC = () => {
             parentQueries={userQueries}
             classGroups={classGroups}
             allocations={allocations}
-        />
+        /></AcademicColoursProvider>
     }
 
     return (
+        <AcademicColoursProvider key={currentTenantId} tenant={currentTenantId}>
         <Layout
             activePage={activePage}
             setActivePage={page => {
@@ -504,6 +506,7 @@ const App: React.FC = () => {
                 {renderPage()}
             </Suspense>
         </Layout>
+        </AcademicColoursProvider>
     );
 };
 

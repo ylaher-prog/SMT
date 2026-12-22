@@ -62,3 +62,9 @@ In Cloudflare **Workers & Pages → smt → Settings → Variables and secrets**
 For production, use the same React app with one managed PostgreSQL-backed service for authentication and persistence. Supabase is a candidate because it can also provide private file storage and database-level access rules. Use an isolated non-production environment for integration testing, and add server-side functions only for operations that require secrets or elevated access.
 
 Before publishing for QOA staff, implement authenticated accounts and school-scoped data access, migrate the records used by the agreed launch workflows, and verify permissions, persistence, and recovery in the sandbox. The production deployment should promote a tested release from `main` through the selected hosting provider. The Cloudflare sandbox stores the shared sample plan.
+
+### Curriculum and delivery-mode colours
+
+In Settings, open Base Items and use **Colour** beside a curriculum or delivery mode. Colours are shared within the selected school. Curricula use their record IDs, and delivery modes use their names.
+
+Use `AcademicColourLabel` for curriculum and delivery-mode labels in new views. For charts, use `useAcademicPalette` with `displayColour` and keep the category names visible. Use a neutral fallback when a record has no custom colour.

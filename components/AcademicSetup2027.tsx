@@ -1,3 +1,5 @@
+import { AcademicColourLabel } from './AcademicColours';
+import AcademicColourPicker from './AcademicColourPicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
     checkSetup, classSubjects, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues,
@@ -75,6 +77,7 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, downloadCsv
     }, [editing]);
 
     const primaryField = setupCollections[name].primary;
+    const curriculumIds = useMemo(() => new Map(data.curricula.map(row => [row.CurriculumName, row.ID])), [data.curricula]);
     const references: Record<string, [CollectionName, string]> = {
         AcademicYear: ['years', 'Year'], Curriculum: ['curricula', 'CurriculumName'], Grade: ['grades', 'Grade'],
         Programme: ['programmes', 'Code'], Mode: ['modes', 'Mode'], Position: ['positions', 'Code'],
@@ -235,10 +238,17 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, downloadCsv
                                     const value = column.value(row);
                                     const contents = column.list ? splitValues(value).join(', ') : value;
                                     return <td key={column.key} className={`max-w-64 px-3 py-2.5 ${column.numeric ? 'tabular-nums' : ''} ${columnIndex < 2 ? 'font-medium' : 'text-slate-700 dark:text-slate-300'}`}>
-                                        {contents || '—'}
+                                        {contents && (column.key === 'Curriculum' || column.key === 'CurriculumName' ||
+                                            column.key === 'Curricula' || column.key === 'Mode')
+                                            ? <span className="inline-flex flex-wrap gap-1">{(column.list ? splitValues(value) : [value]).map(label =>
+                                                <span key={label}><AcademicColourLabel kind={column.key === 'Mode' ? 'mode' : 'curriculum'}
+                                                    value={column.key === 'Mode' ? label : curriculumIds.get(label) ?? label}>{label}</AcademicColourLabel></span>)}</span>
+                                            : contents || '—'}
                                     </td>;
                                 })}
-                                <td className="px-3 py-2.5 text-right">
+                                <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                                    {name === 'curricula' && <AcademicColourPicker kind="curriculum" value={row.ID} label={row.CurriculumName} />}
+                                    {name === 'modes' && <AcademicColourPicker kind="mode" value={row.Mode} label={row.Mode} />}
                                     <button type="button" className="rounded px-2 py-0.5 font-medium text-brand-primary hover:bg-slate-100 dark:text-rose-300 dark:hover:bg-slate-800"
                                         aria-label={`Edit ${row[primaryField]} ${name === 'allocations' ? row.Subject : ''}`.trim()}
                                         onClick={() => openEditor(index, row)}>Edit</button>

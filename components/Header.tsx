@@ -1,3 +1,4 @@
+import { useAcademicColour } from './AcademicColours';
 import React, { useState, useRef, useEffect } from 'react';
 import { BellIcon, PencilSquareIcon, SunIcon, MoonIcon } from './Icons';
 import type { Teacher, AcademicStructure, Notification, Permission, PhaseStructure, Tenant } from '../types';
@@ -53,6 +54,8 @@ const Header: React.FC<HeaderProps> = (props) => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const curriculumColour = useAcademicColour('curriculum', selectedCurriculum);
+  const modeColour = useAcademicColour('mode', selectedMode);
   const fieldClass = 'min-w-0 rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-sm font-medium text-brand-text-dark focus-visible:outline-brand-primary dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100';
 
   return (
@@ -124,14 +127,14 @@ const Header: React.FC<HeaderProps> = (props) => {
               </label>
               <label className="grid gap-1 text-xs font-medium text-brand-text-light dark:text-slate-300">
                 Curriculum
-                <select className={fieldClass} value={selectedCurriculum} onChange={event => setSelectedCurriculum(event.target.value)}>
+                <select className={fieldClass} style={curriculumColour ? { borderInlineStart: `4px solid ${curriculumColour}` } : undefined} value={selectedCurriculum} onChange={event => setSelectedCurriculum(event.target.value)}>
                   <option value="all">All Curricula</option>
                   {academicStructure.curricula.map(curriculum => <option key={curriculum.id} value={curriculum.id}>{curriculum.name}</option>)}
                 </select>
               </label>
               <label className="grid gap-1 text-xs font-medium text-brand-text-light dark:text-slate-300">
                 Mode
-                <select className={fieldClass} value={selectedMode} onChange={event => setSelectedMode(event.target.value)}>
+                <select className={fieldClass} style={modeColour ? { borderInlineStart: `4px solid ${modeColour}` } : undefined} value={selectedMode} onChange={event => setSelectedMode(event.target.value)}>
                   <option value="all">All Modes</option>
                   {academicStructure.modes.map(mode => <option key={mode}>{mode}</option>)}
                 </select>

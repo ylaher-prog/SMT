@@ -42,6 +42,7 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
                 field('TeamName', true), field('Periods')];
         case 'groups':
             return [field('Code'), field('Name'), field('Programme', true),
+                derived('Curriculum', 'Curriculum', row => programmes.get(row.Programme)?.Curriculum ?? '', { filter: true }),
                 derived('Grade', 'Grade', row => programmes.get(row.Programme)?.Grade ?? '', { filter: true }),
                 field('Mode', true), field('Learners', false, false, true),
                 derived('SubjectCount', 'Subjects', row => String(classSubjects(row, programmes.get(row.Programme)).length), { numeric: true })];
@@ -58,6 +59,7 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
                 derived('Subject', 'Subject', row => subjects.get(row.Subject)?.CourseSubjectName ?? row.Subject, { filter: true }),
                 derived('Teacher', 'Teacher', row => teachers.get(row.Teacher)?.Name ?? row.Teacher, { filter: true }),
                 derived('Programme', 'Programme', row => groups.get(row.Class)?.Programme ?? '', { filter: true }),
+                derived('Curriculum', 'Curriculum', row => programmes.get(groups.get(row.Class)?.Programme ?? '')?.Curriculum ?? '', { filter: true }),
                 derived('Mode', 'Mode', row => groups.get(row.Class)?.Mode ?? '', { filter: true })];
         default:
             return Object.keys(setupCollections[name].fields).map(key => field(key));

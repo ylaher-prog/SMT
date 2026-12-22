@@ -1,6 +1,8 @@
+import { AcademicColourLabel, useAcademicPalette } from './AcademicColours';
+import { displayColour, type AcademicColourKind } from '../utils/academicColours';
 import React, { useMemo } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
-import type { Teacher, TeacherWorkload, PhaseStructure, ClassGroup, TeacherAllocation, CpdCourse, TeacherCpdRecord } from '../types';
+import type { Curriculum, Teacher, TeacherWorkload, PhaseStructure, ClassGroup, TeacherAllocation, CpdCourse, TeacherCpdRecord } from '../types';
 import { EmploymentStatus } from '../types';
 import { UserGroupIcon, ClockIcon, ExclamationTriangleIcon } from './Icons';
 import { isTeacherOverloaded } from '../utils';
@@ -11,6 +13,7 @@ import CpdExpiryWidget from './CpdExpiryWidget';
 const STATUS_COLORS = ['#8D1D4B', '#AD9040', '#0B2042', '#4B5563', '#F97316'];
 
 interface DashboardProps {
+    curricula: Curriculum[];
     teachers: Teacher[];
     workloads: Map<string, TeacherWorkload>;
     phaseStructures: PhaseStructure[];
@@ -28,7 +31,7 @@ interface DashboardProps {
 }
 
 const Dashboard = ({
-    teachers, workloads, phaseStructures, allocations, classGroups, onShowOverloaded,
+    curricula, teachers, workloads, phaseStructures, allocations, classGroups, onShowOverloaded,
     selectedPhaseId, selectedCurriculum, selectedMode, cpdCourses, teacherCpdRecords,
     publishedPlan, onOpenAllocations, canEditAllocations,
 }: DashboardProps) => {
@@ -49,6 +52,23 @@ const Dashboard = ({
     );
     const overloadedTeachers = activeTeachers.filter(teacher => isTeacherOverloaded(teacher, workloads.get(teacher.id)));
     const learners = visibleGroups.reduce((total, group) => total + group.learnerCount, 0);
+    const { palette } = useAcademicPalette();
+    const curriculumNames = new Map(curricula.map(item => [item.id, item.name]));
+    const learnerBreakdown = (kind: AcademicColourKind) => {
+        const counts = new Map<string, number>();
+        for (const group of visibleGroups) {
+            const code = kind === 'curriculum' ? group.curriculumId : group.mode;
+            counts.set(code, (counts.get(code) ?? 0) + group.learnerCount);
+        }
+        return [...counts].map(([code, count]) => ({
+            code, count, colour: displayColour(palette, kind, code),
+            label: kind === 'curriculum' ? curriculumNames.get(code) ?? code : code,
+        })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+    };
+    const breakdowns = [
+        { kind: 'curriculum' as const, title: 'Learners by curriculum', rows: learnerBreakdown('curriculum') },
+        { kind: 'mode' as const, title: 'Learners by delivery mode', rows: learnerBreakdown('mode') },
+    ].filter(item => item.rows.some(row => row.colour));
 
     const workloadData = activeTeachers.map(teacher => {
         const workload = workloads.get(teacher.id);
@@ -93,6 +113,24 @@ const Dashboard = ({
                     onClick={onShowOverloaded && overloadedTeachers.length > 0 ? () => onShowOverloaded(overloadedTeachers.map(teacher => teacher.id)) : undefined}
                 />
             </div>
+            {breakdowns.length > 0 && <div className="grid gap-4 sm:grid-cols-2">
+                {breakdowns.map(({ kind, title, rows }) => (
+                    <section key={kind} className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
+                        <h2 className="font-semibold">{title}</h2>
+                        <ul className="mt-3 space-y-3">
+                            {rows.map(row => <li key={row.code}>
+                                <div className="flex items-baseline justify-between gap-2 text-sm">
+                                    <AcademicColourLabel kind={kind} value={row.code}>{row.label}</AcademicColourLabel>
+                                    <span className="tabular-nums">{row.count.toLocaleString()}</span>
+                                </div>
+                                <div aria-hidden="true" className="mt-1 h-1.5 overflow-hidden rounded bg-slate-100 dark:bg-slate-700">
+                                    <div className="h-full rounded" style={{ width: `${learners ? 100 * row.count / learners : 0}%`, backgroundColor: row.colour ?? '#64748B' }} />
+                                </div>
+                            </li>)}
+                        </ul>
+                    </section>
+                ))}
+            </div>}
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
                 <div className="min-w-0 xl:col-span-2 bg-white dark:bg-slate-800/50 p-6 rounded-xl shadow-sm">
                     <h2 className="text-lg font-semibold text-brand-text-dark dark:text-white mb-4">Teacher Workload Distribution</h2>

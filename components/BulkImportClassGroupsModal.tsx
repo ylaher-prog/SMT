@@ -1,3 +1,4 @@
+import { AcademicColourLabel } from './AcademicColours';
 
 import React, { useState, useMemo } from 'react';
 import Modal from './Modal';
@@ -257,7 +258,7 @@ const BulkImportClassGroupsModal: React.FC<BulkImportClassGroupsModalProps> = ({
                                            ) : (
                                                <>
                                                 <td className="px-4 py-2 dark:text-gray-300">{item.name}</td>
-                                                <td className="px-4 py-2 dark:text-gray-300">{item.academicYear} - {item.grade} - {academicStructure.curricula.find(c => c.id === item.curriculumId)?.name}</td>
+                                                <td className="px-4 py-2 dark:text-gray-300">{item.academicYear} - {item.grade} - <AcademicColourLabel kind="curriculum" value={item.curriculumId ?? ''}>{academicStructure.curricula.find(c => c.id === item.curriculumId)?.name}</AcademicColourLabel></td>
                                                 <td className="px-4 py-2 font-semibold">
                                                      {item.isUpdate 
                                                         ? <span className="text-amber-600 dark:text-amber-400">Update</span>

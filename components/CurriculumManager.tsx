@@ -1,3 +1,5 @@
+import { AcademicColourLabel } from './AcademicColours';
+import AcademicColourPicker from './AcademicColourPicker';
 import React, { useState, useMemo } from 'react';
 import type { Curriculum, AcademicStructure, ClassGroup } from '../types';
 import { PlusIcon, CheckIcon, XMarkIcon, PencilIcon, TrashIcon } from './Icons';
@@ -111,8 +113,9 @@ const CurriculumManager: React.FC<CurriculumManagerProps> = ({ academicStructure
                     </>
                   ) : (
                     <>
-                      <span className="text-sm text-gray-800 dark:text-gray-300">{curriculum.name}</span>
+                      <span className="text-sm text-gray-800 dark:text-gray-300"><AcademicColourLabel kind="curriculum" value={curriculum.id}>{curriculum.name}</AcademicColourLabel></span>
                       <div className="flex items-center">
+                        <AcademicColourPicker kind="curriculum" value={curriculum.id} label={curriculum.name} />
                         <button onClick={() => handleStartEdit(curriculum)} className="text-brand-accent hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300">
                           <PencilIcon className="w-4 h-4"/>
                         </button>

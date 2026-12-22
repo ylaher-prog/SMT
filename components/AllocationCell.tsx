@@ -1,3 +1,4 @@
+import { AcademicColourLabel } from './AcademicColours';
 import type { Teacher, ClassGroup, Subject, TeacherAllocation, TeacherWorkload, Permission } from '../types';
 import { canTeachSubject, getEffectiveLearnerCount, getSubjectPeriods } from '../utils';
 import { hasPermission } from '../permissions';
@@ -58,7 +59,7 @@ const AllocationCell = ({
                         <p className="font-medium text-amber-800 dark:text-amber-300">Current teacher is unavailable or lacks this subject specialty.</p>
                     )}
                     <p className={overPeriods ? 'font-semibold text-red-700 dark:text-red-300' : 'text-brand-text-light dark:text-slate-300'}>
-                        {classGroup.mode} periods {modeLimit ? `${modePeriods} of ${modeLimit}` : `${modePeriods} · no limit set`}
+                        <AcademicColourLabel kind="mode" value={classGroup.mode}>{classGroup.mode}</AcademicColourLabel> periods {modeLimit ? `${modePeriods} of ${modeLimit}` : `${modePeriods} · no limit set`}
                         {overPeriods && ` · ${modePeriods - modeLimit} over capacity`}
                     </p>
                     <p className={overLearners ? 'font-semibold text-red-700 dark:text-red-300' : 'text-brand-text-light dark:text-slate-300'}>

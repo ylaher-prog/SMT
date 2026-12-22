@@ -1,7 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { DurableObjectNamespace, DurableObjectState, Fetcher, Request as WorkerRequest } from '@cloudflare/workers-types';
 import { z } from 'zod';
-import { MOCK_ALLOCATIONS, MOCK_TEACHERS } from '../constants';
+import { MOCK_ALLOCATIONS, MOCK_TEACHERS, MOCK_TENANTS } from '../constants';
 import { seniorPlanScope, sharedPlanPath, type SharedAllocationPlan } from '../utils/sharedAllocationPlan';
 import { AllocationRole, type TeacherAllocation } from '../types';
 import {
@@ -11,6 +11,8 @@ import {
 import { adminAssetsPath, sandboxSessionPath, type SandboxIdentity } from '../utils/sandboxAccess';
 
 import { checkSetup, initialSetup2027, setup2027Path, setup2027Save, type Setup2027 } from '../utils/academicSetup2027';
+
+import { academicColourChange, academicColourKey, academicColoursPath, type AcademicPalette } from '../utils/academicColours';
 
 interface Env {
     ASSETS: Fetcher;
@@ -89,6 +91,7 @@ export class SeniorPhasePlan {
 
     async fetch(request: WorkerRequest): Promise<Response> {
         const pathname = new URL(request.url).pathname;
+        if (pathname === academicColoursPath) return this.academicColours(request);
         if (pathname === setup2027Path) return this.academicSetup2027(request);
         const setupRequest = pathname === academicSetupPath;
         if (request.method === 'GET') {
@@ -151,6 +154,26 @@ export class SeniorPhasePlan {
         });
     }
 
+    private async academicColours(request: WorkerRequest) {
+        const key = 'academic-colours';
+        if (request.method === 'GET') return respond(await this.state.storage.get<AcademicPalette>(key) ?? {});
+        const input = academicColourChange.safeParse(await request.json().catch(() => undefined));
+        if (!input.success) return respond({ error: 'Choose a valid curriculum or mode and hex colour.' }, 400);
+        const entry = academicColourKey(input.data.kind, input.data.value);
+        const colour = input.data.colour;
+        return this.state.storage.transaction(async transaction => {
+            const palette = await transaction.get<AcademicPalette>(key) ?? {};
+            if (colour) {
+                if (!Object.hasOwn(palette, entry) && Object.keys(palette).length >= 512) {
+                    return respond({ error: 'Remove an unused colour before adding another.' }, 409);
+                }
+                palette[entry] = colour;
+            } else delete palette[entry];
+            await transaction.put(key, palette);
+            return respond(palette);
+        });
+    }
+
     private async academicSetup2027(request: WorkerRequest) {
         if (request.method === 'GET') {
             return respond(await this.state.storage.get<Setup2027>(setup2027StorageKey) ?? initialSetup2027);
@@ -189,8 +212,9 @@ export default {
         const sharedPlanRequest = url.pathname === sharedPlanPath;
         const setupRequest = url.pathname === academicSetupPath;
         const setup2027Request = url.pathname === setup2027Path;
+        const coloursRequest = url.pathname === academicColoursPath;
         const settingsAsset = url.pathname.startsWith(adminAssetsPath);
-        if (!sessionRequest && !sharedPlanRequest && !setupRequest && !setup2027Request && !settingsAsset) return env.ASSETS.fetch(request);
+        if (!sessionRequest && !sharedPlanRequest && !setupRequest && !setup2027Request && !coloursRequest && !settingsAsset) return env.ASSETS.fetch(request);
 
         const identity = await getIdentity(request, env);
         if (!identity) {
@@ -217,9 +241,14 @@ export default {
             return new Response(null, { status: 405, headers: { Allow: 'GET, PUT', ...jsonHeaders } });
         }
         if (request.method === 'PUT' && !identity.isSuperAdmin) {
-            return respond({ error: setupRequest ? 'Only a Super Admin can save Academic Setup.' : 'Only a Super Admin can save the shared plan.' }, 403);
+            return respond({ error: coloursRequest ? 'Only a Super Admin can change academic colours.' :
+                setupRequest ? 'Only a Super Admin can save Academic Setup.' : 'Only a Super Admin can save the shared plan.' }, 403);
         }
-        const scope = setup2027Request ? 'academic-setup-2027' : 'senior-phase-2026';
+        const tenant = url.searchParams.get('tenant');
+        if (coloursRequest && !MOCK_TENANTS.some(school => school.id === tenant)) {
+            return respond({ error: 'Choose a school to view its academic colours.' }, 400);
+        }
+        const scope = coloursRequest ? `academic-colours-${tenant}` : setup2027Request ? 'academic-setup-2027' : 'senior-phase-2026';
         const plan = env.SENIOR_PLAN.get(env.SENIOR_PLAN.idFromName(scope));
         if (request.method === 'PUT') {
             if (request.headers.get('Origin') !== url.origin) {

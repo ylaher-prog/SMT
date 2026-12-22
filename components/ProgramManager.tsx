@@ -1,3 +1,4 @@
+import { AcademicColourLabel } from './AcademicColours';
 import React, { useState, useMemo } from 'react';
 import type { Program, AcademicStructure } from '../types';
 import { PlusIcon, PencilIcon, TrashIcon } from './Icons';
@@ -60,7 +61,7 @@ const ProgramManager: React.FC<ProgramManagerProps> = ({ programs, setPrograms, 
                                 <tr key={program.id}>
                                     <td className="px-4 py-2 font-medium">{program.name}</td>
                                     <td className="px-4 py-2">{program.academicYear}</td>
-                                    <td className="px-4 py-2">{curriculumMap.get(program.curriculumId) || 'N/A'}</td>
+                                    <td className="px-4 py-2"><AcademicColourLabel kind="curriculum" value={program.curriculumId}>{curriculumMap.get(program.curriculumId) || 'N/A'}</AcademicColourLabel></td>
                                     <td className="px-4 py-2">{program.grade}</td>
                                     <td className="px-4 py-2">
                                         <div className="flex items-center gap-2">

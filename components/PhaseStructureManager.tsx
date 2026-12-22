@@ -1,3 +1,4 @@
+import { AcademicColourLabel } from './AcademicColours';
 
 import React, { useState, useMemo } from 'react';
 import type { PhaseStructure, AcademicStructure, Teacher } from '../types';
@@ -104,7 +105,7 @@ const PhaseStructureManager: React.FC<PhaseStructureManagerProps> = ({ phaseStru
                                     <div className="mt-4">
                                         <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 flex items-center gap-2 mb-2"><ClipboardDocumentListIcon className="w-4 h-4" />Curricula</p>
                                         <div className="flex flex-wrap gap-1.5">
-                                            {ps.curriculumIds.map(cId => <span key={cId} className="px-2 py-0.5 text-xs bg-gray-200 dark:bg-slate-700 text-gray-800 dark:text-gray-300 rounded-full">{curriculumMap.get(cId) || 'Unknown'}</span>)}
+                                            {ps.curriculumIds.map(cId => <span key={cId} className="px-2 py-0.5 text-xs bg-gray-200 dark:bg-slate-700 text-gray-800 dark:text-gray-300 rounded-full"><AcademicColourLabel kind="curriculum" value={cId}>{curriculumMap.get(cId) || 'Unknown'}</AcademicColourLabel></span>)}
                                         </div>
                                     </div>
                                 </div>
