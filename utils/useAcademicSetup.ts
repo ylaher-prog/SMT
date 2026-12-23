@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSaveFeedback } from '../components/SaveFeedback';
 import { academicSetupPath, type AcademicSetup, type SavedAcademicSetup } from './academicSetup';
 
 async function readSetup(response: Response): Promise<SavedAcademicSetup> {
@@ -9,6 +10,7 @@ async function readSetup(response: Response): Promise<SavedAcademicSetup> {
 }
 
 export function useAcademicSetup(enabled: boolean, applySetup: (settings: AcademicSetup) => void) {
+    const announceSave = useSaveFeedback();
     const [saved, setSaved] = useState<SavedAcademicSetup>();
     const [busy, setBusy] = useState(enabled);
     const [error, setError] = useState('');
@@ -41,6 +43,7 @@ export function useAcademicSetup(enabled: boolean, applySetup: (settings: Academ
     const save = useCallback(async (setup: AcademicSetup) => {
         if (!saved || busy || saving.current) return;
         saving.current = true;
+        announceSave('Senior Phase Settings', 'saving', 'Saving 2026 Senior Phase Settings.');
         setBusy(true);
         setError('');
         try {
@@ -51,13 +54,16 @@ export function useAcademicSetup(enabled: boolean, applySetup: (settings: Academ
             }));
             lastSavedDraft.current = JSON.stringify(setup);
             setSaved(data);
+            announceSave('Senior Phase Settings', 'saved', '2026 Senior Phase Settings saved.');
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : 'Could not save the academic setup.');
+            const message = cause instanceof Error ? cause.message : 'Could not save the academic setup.';
+            setError(message);
+            announceSave('Senior Phase Settings', 'error', message);
         } finally {
             saving.current = false;
             setBusy(false);
         }
-    }, [saved, busy]);
+    }, [saved, busy, announceSave]);
 
     return { saved, busy, error, load, save, lastSavedDraft };
 }

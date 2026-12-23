@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useSaveFeedback } from '../components/SaveFeedback';
 import type { TeacherAllocation } from '../types';
 import { sharedPlanPath, type SharedAllocationPlan } from './sharedAllocationPlan';
 
@@ -19,6 +20,7 @@ export function useSharedAllocationPlan(
     settingsVersion: number | undefined,
     setAllocations: Dispatch<SetStateAction<TeacherAllocation[]>>,
 ) {
+    const announceSave = useSaveFeedback();
     const [plan, setPlan] = useState<SharedAllocationPlan>();
     const [status, setStatus] = useState<PlanStatus>(enabled ? 'loading' : 'ready');
     const [error, setError] = useState('');
@@ -80,6 +82,7 @@ export function useSharedAllocationPlan(
         const base = draftBase.current;
         if (!base || status !== 'ready' || saving.current || base.settingsVersion !== settingsVersion) return false;
         saving.current = true;
+        announceSave('Shared allocations', 'saving', 'Saving the shared Senior Phase allocation plan.');
         const submittedRevision = revision.current;
         setStatus('saving');
         setError('');
@@ -92,7 +95,9 @@ export function useSharedAllocationPlan(
             if (response.status === 409) {
                 setStatus('conflict');
                 const result = await response.json();
-                setError(result.error || 'Someone saved a newer plan. Open the latest plan before saving again.');
+                const message = result.error || 'Someone saved a newer plan. Open the latest plan before saving again.';
+                setError(message);
+                announceSave('Shared allocations', 'error', message);
                 return false;
             }
             const saved = await readPlan(response);
@@ -103,16 +108,19 @@ export function useSharedAllocationPlan(
                 draft.current = false;
                 setDirty(false);
             }
+            announceSave('Shared allocations', 'saved', 'The shared Senior Phase allocation plan was saved.');
             return true;
         } catch (cause) {
             setStatus('ready');
-            setError(cause instanceof Error && !(cause instanceof TypeError)
-                ? cause.message : 'The shared plan could not be saved. Check your connection and sign-in, then try again.');
+            const message = cause instanceof Error && !(cause instanceof TypeError)
+                ? cause.message : 'The shared plan could not be saved. Check your connection and sign-in, then try again.';
+            setError(message);
+            announceSave('Shared allocations', 'error', message);
             return false;
         } finally {
             saving.current = false;
         }
-    }, [status, settingsVersion]);
+    }, [status, settingsVersion, announceSave]);
 
     return { plan, status, error, dirty, markChanged, load, save };
 }

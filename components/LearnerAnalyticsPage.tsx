@@ -1,3 +1,4 @@
+import { useSaveFeedback } from './SaveFeedback';
 import React, { useEffect, useState } from 'react';
 import { learnerAnalyticsAccessPath, learnerAnalyticsPage, phaseRows, type LearnerGrant } from '../utils/learnerAnalytics';
 
@@ -21,6 +22,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 function AccessManager() {
+    const announceSave = useSaveFeedback();
     const [grants, setGrants] = useState<LearnerGrant[]>([]);
     const [email, setEmail] = useState('');
     const [role, setRole] = useState<'smt' | 'phase'>('phase');
@@ -38,6 +40,7 @@ function AccessManager() {
 
     async function save(address: string, access: 'smt' | 'phase' | 'none') {
         setPending(true);
+        announceSave('Learner Analytics access', 'saving', 'Saving learner analytics access.');
         setStatus('');
         try {
             setGrants(await api<LearnerGrant[]>(learnerAnalyticsAccessPath, {
@@ -47,8 +50,11 @@ function AccessManager() {
             setEmail('');
             setPhases([]);
             setStatus(access === 'none' ? 'Access removed.' : 'Access saved.');
+            announceSave('Learner Analytics access', 'saved', access === 'none' ? 'Learner Analytics access removed.' : 'Learner Analytics access saved.');
         } catch (error) {
-            setStatus(error instanceof Error ? error.message : 'Unable to save access.');
+            const message = error instanceof Error ? error.message : 'Unable to save access.';
+            setStatus(message);
+            announceSave('Learner Analytics access', 'error', message);
         } finally {
             setPending(false);
         }

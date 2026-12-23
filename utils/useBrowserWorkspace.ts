@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 
+import { useSaveFeedback } from '../components/SaveFeedback';
 import { workspaceSections, type CloudSections, type CloudVersions, type WorkspaceSection } from './workspaceCloud';
 import { decodeWorkspaceSection, encodeWorkspaceSection, openCloudWorkspace, updateCloudWorkspace, WorkspaceCloudError } from './workspaceCloudClient';
 
@@ -92,6 +93,7 @@ function mergeCloud<State>(record: StoredWorkspace<State>, sections: CloudSectio
 
 export function useBrowserWorkspace<State extends Record<string, unknown>>(account: string | undefined,
     initialize: () => State, project: (state: State, changed: Partial<State>) => Partial<State>, cloud: boolean) {
+    const announceSave = useSaveFeedback();
     const [state, setState] = useState(initialize);
     const [readyAccount, setReadyAccount] = useState<string>();
     const [status, setStatus] = useState<SaveStatus>('loading');
@@ -160,6 +162,7 @@ export function useBrowserWorkspace<State extends Record<string, unknown>>(accou
         const changed = workspaceSections.filter(key => update[key] !== current.confirmed[key]);
         if (!changed.length && (!cloud || !current.record.pending?.length || current.blocked || current.sizeLimited)) return;
         current.saving = true;
+        if (!current.blocked) announceSave('Workspace', 'saving', cloud ? 'Syncing your workspace to Cloudflare.' : 'Saving your workspace in this browser.');
         let phase: 'browser' | 'cloud' = 'browser';
         try {
             if (changed.length) {
@@ -190,11 +193,16 @@ export function useBrowserWorkspace<State extends Record<string, unknown>>(accou
             if (session.current === current) {
                 setError('');
                 setStatus('ready');
+                if (current.confirmed === latest.current) {
+                    announceSave('Workspace', 'saved', cloud ? 'Your workspace is synced to Cloudflare.' : 'Your workspace is saved in this browser.');
+                }
             }
         } catch (cause) {
             if (session.current !== current) return;
             const message = cause instanceof Error ? cause.message : 'Unable to save workspace.';
             setError(message);
+            announceSave('Workspace', phase === 'browser' ? 'error' : 'offline',
+                phase === 'browser' ? message : `Your changes are still in this browser. ${message}`);
             if (phase === 'browser') {
                 current.failed = true;
                 setStatus('error');
@@ -210,7 +218,7 @@ export function useBrowserWorkspace<State extends Record<string, unknown>>(accou
             current.saving = false;
             if (session.current === current && current.confirmed !== latest.current && !current.failed) void flush();
         }
-    }, [cloud]);
+    }, [cloud, announceSave]);
 
     useLayoutEffect(() => { projection.current = project; }, [project]);
     useLayoutEffect(() => {

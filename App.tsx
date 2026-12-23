@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import React, { lazy, Suspense, useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { useSaveFeedback } from './components/SaveFeedback';
 import { AcademicColoursProvider } from './components/AcademicColours';
 import Layout from './components/Layout';
 import Dashboard from './components/Dashboard';
@@ -97,6 +98,7 @@ function settingsYearFromUrl() {
 }
 
 const App: React.FC = () => {
+    const announceSave = useSaveFeedback();
     const [activePage, setActivePage] = useState<Page>(() =>
         window.location.pathname.replace(/\/$/, '') === learnerAnalyticsAdminPage ? 'learner-analytics' :
             settingsYearFromUrl() ? 'settings' : 'dashboard');
@@ -140,21 +142,25 @@ const App: React.FC = () => {
     }, [isHostedSandbox]);
 
     const [isDarkMode, setIsDarkMode] = useState(() => {
-        if (localStorage.getItem('theme') === 'dark') {
-            return true;
-        }
+        try {
+            const theme = localStorage.getItem('theme');
+            if (theme) return theme === 'dark';
+        } catch { /* Use the browser colour preference when site storage is unavailable. */ }
         return window.matchMedia('(prefers-color-scheme: dark)').matches;
     });
+    const previousTheme = useRef(isDarkMode);
 
     useEffect(() => {
-        if (isDarkMode) {
-            document.documentElement.classList.add('dark');
-            localStorage.setItem('theme', 'dark');
-        } else {
-            document.documentElement.classList.remove('dark');
-            localStorage.setItem('theme', 'light');
+        const changed = previousTheme.current !== isDarkMode;
+        previousTheme.current = isDarkMode;
+        document.documentElement.classList.toggle('dark', isDarkMode);
+        try {
+            localStorage.setItem('theme', isDarkMode ? 'dark' : 'light');
+            if (changed) announceSave('Appearance', 'saved', 'Theme preference saved in this browser.');
+        } catch {
+            if (changed) announceSave('Appearance', 'error', 'This browser could not save your theme preference.');
         }
-    }, [isDarkMode]);
+    }, [isDarkMode, announceSave]);
 
     const workspaceAccount = isHostedSandbox ? sandboxIdentity &&
         `${sandboxIdentity.email}:${sandboxIdentity.isSuperAdmin ? 'admin' : 'staff'}` : 'sample';

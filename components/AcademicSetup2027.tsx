@@ -1,4 +1,5 @@
 import SubjectPeriodsFields, { type SubjectPeriodInput } from './SubjectPeriodsFields';
+import { useSaveFeedback } from './SaveFeedback';
 import ProgrammeRules2027 from './ProgrammeRules2027';
 import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
@@ -23,20 +24,30 @@ const baseItemColumns = new Intl.Collator(undefined, { numeric: true });
 const compactButton = 'inline-flex items-center rounded-md border border-slate-300 px-2.5 py-1.5 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
 const tableInput = 'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-900';
 
+class SetupRequestError extends Error {
+    constructor(message: string, readonly status: number) { super(message); }
+}
+
+type SaveResult = { ok: true } | { ok: false; message: string; status?: number };
+type GradeRemoval = (SaveResult & { confirmation?: string });
+
 async function readSavedSetup(response: Response): Promise<Setup2027> {
     if (response.redirected || response.status === 401) throw new Error('Sign in again to open the 2027 setup.');
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'The 2027 setup is unavailable.');
+    const result = await response.json().catch(() => undefined);
+    if (!response.ok) throw new SetupRequestError(result?.error ||
+        (response.status === 413 ? 'This setup is too large to save.' : 'The 2027 setup is unavailable. Try again.'), response.status);
+    if (!result) throw new Error('SMT could not read the save response. Open saved setup to check whether the change went through.');
     return result;
 }
 
-function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGrade, downloadCsv, actions }: {
+function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGrade, onOpenLatest, downloadCsv, actions }: {
     name: CollectionName;
     data: SetupData;
     onChange: (rows: SetupRow[]) => void;
     onLinkSubject: (subject: SetupRow, programmeCodes: string[]) => void;
     onImport: (file?: File) => Promise<string[] | undefined>;
-    onRemoveGrade: (grade: string, replacement?: string) => Promise<boolean>;
+    onRemoveGrade: (grade: string, replacement?: string) => Promise<GradeRemoval>;
+    onOpenLatest: () => Promise<boolean>;
     downloadCsv: (name: string, csv: string) => void;
     actions?: ReactNode;
 }) {
@@ -47,6 +58,8 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
     const [subjectPeriods, setSubjectPeriods] = useState<SubjectPeriodInput[]>([]);
     const [page, setPage] = useState(0);
     const [replacementGrade, setReplacementGrade] = useState('');
+    const [gradeRemoval, setGradeRemoval] = useState<GradeRemoval>();
+    const [removingGrade, setRemovingGrade] = useState(false);
     const [editor, setEditor] = useState<{ index: number; row: SetupRow }>();
     const viewColumns = useMemo(() => setupViewColumns(name, data), [name, data]);
     const title = collectionLabels[name] ?? setupSteps.find(step => step.collections.includes(name))?.title ?? name;
@@ -130,6 +143,7 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
         setSubjectProgrammes(data.programmes.filter(programme => splitValues(programme.SubjectCodes).includes(row.CourseCode))
             .map(programme => programme.Code));
         setReplacementGrade('');
+        setGradeRemoval(undefined);
         setEditor({ index, row });
     }
 
@@ -248,19 +262,40 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
                     {gradeLinks.length > 0 && <div className="mt-4 space-y-2">
                         <p className="text-sm">This grade is used in {gradeLinks.join(', ')}. Choose a replacement to move the links and remove the old grade.</p>
                         <label className="block max-w-sm text-sm font-medium">Replacement grade
-                            <select className={fieldStyle} value={replacementGrade} onChange={event => setReplacementGrade(event.target.value)}>
+                            <select className={fieldStyle} value={replacementGrade} onChange={event => {
+                                setReplacementGrade(event.target.value);
+                                setGradeRemoval(undefined);
+                            }}>
                                 <option value="">Choose a grade</option>
                                 {data.grades.filter(row => row.Grade !== editedGrade).map(row => <option key={row.Grade}>{row.Grade}</option>)}
                             </select>
                         </label>
                     </div>}
+                    {removingGrade && <p role="status" className="mt-3 text-sm">Saving grade change…</p>}
+                    {gradeRemoval?.ok === false && <div className="mt-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+                        <p role="alert">{gradeRemoval.message}</p>
+                        {gradeRemoval.status === 409 && <button type="button" className={button + ' mt-2'} onClick={async () => {
+                            if (await onOpenLatest()) {
+                                setEditor(undefined);
+                                setGradeRemoval(undefined);
+                            }
+                        }}>Open latest saved setup</button>}
+                    </div>}
                     <div className="mt-4 flex flex-wrap gap-2">
                         <button className={primary} type="submit" disabled={gradeLinks.length > 0}>Apply entry</button>
-                        <button className={button} type="button" onClick={() => setEditor(undefined)}>Cancel</button>
+                        <button className={button} type="button" onClick={() => { setEditor(undefined); setGradeRemoval(undefined); }}>Cancel</button>
                         {editor.index >= 0 && !managed && <button className={button} type="button"
-                            disabled={gradeLinks.length > 0 && !replacementGrade} onClick={async () => {
+                            disabled={removingGrade || (gradeLinks.length > 0 && !replacementGrade)} onClick={async () => {
                                 if (editedGrade) {
-                                    if (await onRemoveGrade(editedGrade, replacementGrade || undefined)) setEditor(undefined);
+                                    setGradeRemoval(undefined);
+                                    setRemovingGrade(true);
+                                    try {
+                                        const result = await onRemoveGrade(editedGrade, replacementGrade || undefined);
+                                        setGradeRemoval(result);
+                                        if (result.ok) setEditor(undefined);
+                                    } finally {
+                                        setRemovingGrade(false);
+                                    }
                                     return;
                                 }
                                 onChange(data[name].filter((_, index) => index !== editor.index));
@@ -269,6 +304,7 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
                     </div>
                 </form>
             )}
+            {gradeRemoval?.ok && gradeRemoval.confirmation && <p role="status" className="border-b border-slate-200 px-4 py-3 text-sm dark:border-slate-700">{gradeRemoval.confirmation}</p>}
             <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${title} table`}>
                 <table className="w-full text-left text-sm">
                     <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
@@ -336,6 +372,7 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
 }
 
 export default function AcademicSetup2027() {
+    const announceSave = useSaveFeedback();
     const hosted = import.meta.env.PROD;
     const storageKey = 'smt.setup-2027.v1';
     const saving = useRef(false);
@@ -367,7 +404,7 @@ export default function AcademicSetup2027() {
     const summary = stepIndex === lastStep;
 
     async function openLatest(signal?: AbortSignal) {
-        if (changed && !window.confirm('Open the saved setup and discard your draft changes?')) return;
+        if (changed && !window.confirm('Open the saved setup and discard your draft changes?')) return false;
         setBusy(true);
         setError('');
         setNotice('');
@@ -382,11 +419,13 @@ export default function AcademicSetup2027() {
                     if (local) record = JSON.parse(local);
                 } catch { /* Use the sample setup when local storage is unavailable. */ }
             }
-            if (signal?.aborted) return;
+            if (signal?.aborted) return false;
             setSaved(record);
             setData(record.data);
+            return true;
         } catch (cause) {
             if (!signal?.aborted) setError(cause instanceof Error ? cause.message : 'The setup could not be opened.');
+            return false;
         } finally {
             if (!signal?.aborted) setBusy(false);
         }
@@ -422,12 +461,20 @@ export default function AcademicSetup2027() {
         return () => window.removeEventListener('beforeunload', warn);
     }, [changed, busy, saved]);
 
-    async function save(complete = false, nextData = data, expectedDraft = nextData): Promise<boolean> {
-        if (!saved || busy || saving.current || (complete && !allReady)) return false;
+    async function save(complete = false, nextData = data, expectedDraft = nextData, showError = true): Promise<SaveResult> {
+        const failure = (message: string, status?: number): SaveResult => {
+            if (showError) setSaveError(message);
+            announceSave('Academic Setup', 'error', message);
+            return { ok: false, message, status };
+        };
+        if (!saved) return failure('Open the saved setup before applying changes.');
+        if (busy || saving.current) return failure('Another save is in progress. Try again when it finishes.');
+        if (complete && !allReady) return failure('Complete the remaining setup checks first.');
         nextData = synchronizeProgrammes(nextData);
         const issue = Object.values(checkSetup(nextData, complete)).flat()[0];
-        if (issue) { setSaveError(issue); return false; }
+        if (issue) return failure(issue);
         saving.current = true;
+        announceSave('Academic Setup', 'saving', 'Saving 2027 Academic Setup.');
         setBusy(true);
         setSaveError('');
         setNotice('');
@@ -446,27 +493,32 @@ export default function AcademicSetup2027() {
             if (!hosted) localStorage.setItem(storageKey, JSON.stringify(record));
             setSaved(record);
             setData(previous => previous === expectedDraft ? record.data : previous);
-            setNotice(complete ? '2027 academic setup completed.' : `2027 setup saved as version ${record.version}.`);
-            return true;
+            const message = complete ? '2027 academic setup completed.' : `2027 setup saved as version ${record.version}.`;
+            setNotice(message);
+            announceSave('Academic Setup', 'saved', complete ? '2027 Academic Setup is complete.' : '2027 Academic Setup saved.');
+            return { ok: true };
         } catch (cause) {
-            setSaveError(cause instanceof Error ? cause.message : 'The setup could not be saved.');
-            return false;
+            return failure(cause instanceof Error && !(cause instanceof TypeError) ? cause.message :
+                'The grade or setup change could not be saved. Check your connection and try again.',
+            cause instanceof SetupRequestError ? cause.status : undefined);
         } finally {
             saving.current = false;
             setBusy(false);
         }
     }
 
-    async function deleteGrade(grade: string, replacement?: string) {
+    async function deleteGrade(grade: string, replacement?: string): Promise<GradeRemoval> {
         setError('');
+        setSaveError('');
         setStepNotice('');
         try {
-            const updated = await save(false, removeGrade(data, grade, replacement), data);
-            if (updated) setStepNotice(replacement ? `${grade} removed. Links moved to ${replacement}.` : `${grade} removed.`);
-            return updated;
+            const result = await save(false, removeGrade(data, grade, replacement), data, false);
+            return result.ok ? { ...result, confirmation: replacement ?
+                `${grade} removed. Links moved to ${replacement}.` : `${grade} removed.` } : result;
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : 'The grade could not be removed.');
-            return false;
+            const message = cause instanceof Error ? cause.message : 'The grade could not be removed.';
+            announceSave('Academic Setup', 'error', message);
+            return { ok: false, message };
         }
     }
 
@@ -474,7 +526,12 @@ export default function AcademicSetup2027() {
         if (!upload) return;
         setError('');
         setStepNotice('');
-        if (upload.size > 192 * 1024) { setError('Choose a CSV smaller than 192 KB.'); return; }
+        if (upload.size > 192 * 1024) {
+            const message = 'Choose a CSV smaller than 192 KB.';
+            setError(message);
+            announceSave('Academic Setup', 'error', message);
+            return;
+        }
         try {
             const result = importSetupTableCsv(name, await upload.text(), data);
             if (!result.count) throw new Error(name === 'groups'
@@ -486,14 +543,16 @@ export default function AcademicSetup2027() {
                 const existing = new Set(data.grades.map(row => row.Grade));
                 const added = result.data.grades.filter(row => !existing.has(row.Grade)).map(row => row.Grade);
                 const present = result.count - added.length;
-                if (added.length && !await save(false, result.data, data)) return;
+                if (added.length && !(await save(false, result.data, data)).ok) return;
                 setStepNotice(`${added.length} ${added.length === 1 ? 'grade' : 'grades'} added${present ? ` · ${present} already present` : ''}.`);
                 return added;
             }
-            if (!await save(false, result.data, data)) return;
+            if (!(await save(false, result.data, data)).ok) return;
             setStepNotice(`${result.count} imported${result.skipped ? ` · ${result.skipped} rows skipped` : ''}.`);
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : 'The CSV could not be imported.');
+            const message = cause instanceof Error ? cause.message : 'The CSV could not be imported.';
+            setError(message);
+            announceSave('Academic Setup', 'error', message);
         }
     }
 
@@ -618,7 +677,7 @@ export default function AcademicSetup2027() {
                         {stepIndex === 0 && baseTable === 'programmeRules' && <ProgrammeRules2027 data={data}
                             onApply={(next, message) => { setSaveError(''); setData(next); setStepNotice(message); setError(''); setNotice(''); }} />}
                         {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">
-                                <SetupTable name={name} data={data} onRemoveGrade={deleteGrade} onImport={upload => importStep(name, upload)} downloadCsv={downloadCsv}
+                                <SetupTable name={name} data={data} onRemoveGrade={deleteGrade} onOpenLatest={() => openLatest()} onImport={upload => importStep(name, upload)} downloadCsv={downloadCsv}
                                     actions={name === 'groups' ? (
                                         <button type="button" className={compactButton} disabled={!data.groups.length || !data.programmes.length}
                                             onClick={autoLink}>Auto-Link Programmes</button>

@@ -173,7 +173,14 @@ function createSheetConnection({ onSelect, onDisconnect }) {
             currentRead?.abort();
             source = { id: workbook.id, gid: String(tab.sheetId), title: tab.title, range };
             saved = { ...source, url: sheetUrl.value.trim(), clientId: clientId.value.trim() };
-            try { localStorage.setItem(storageKey, JSON.stringify(saved)); } catch {}
+            const saveMessage = get('sheetSaveMessage');
+            saveMessage.hidden = false;
+            try {
+                localStorage.setItem(storageKey, JSON.stringify(saved));
+                saveMessage.textContent = 'Sheet and tab saved in this browser.';
+            } catch {
+                saveMessage.textContent = 'Sheet and tab could not be saved. This browser blocked site storage.';
+            }
             message.textContent = `${tab.title} · ${range}`;
             connection.hidden = true;
             onSelect(source);
@@ -187,6 +194,7 @@ function createSheetConnection({ onSelect, onDisconnect }) {
         credentials = undefined;
         select.hidden = true;
         message.textContent = 'Disconnected in this browser.';
+        get('sheetSaveMessage').hidden = true;
     });
 
     function rowsFromHeaders(rows) {

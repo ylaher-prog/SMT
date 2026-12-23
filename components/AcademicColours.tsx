@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useSaveFeedback } from './SaveFeedback';
 import { academicColourKey, academicColourPattern, academicColoursPath, displayColour, type AcademicColourKind, type AcademicPalette } from '../utils/academicColours';
 
 const emptyPalette: AcademicPalette = {};
@@ -9,6 +10,7 @@ const PaletteContext = createContext({
 });
 
 export const AcademicColoursProvider: React.FC<{ tenant: string; children: ReactNode }> = ({ tenant, children }) => {
+    const announceSave = useSaveFeedback();
     const hosted = import.meta.env.PROD;
     const localKey = `smt-academic-colours:${tenant}`;
     const url = `${academicColoursPath}?tenant=${encodeURIComponent(tenant)}`;
@@ -43,26 +45,34 @@ export const AcademicColoursProvider: React.FC<{ tenant: string; children: React
     }, [hosted, url]);
 
     async function save(kind: AcademicColourKind, value: string, colour: string | null) {
-        if (!value.trim() || (colour && !academicColourPattern.test(colour))) throw new Error('Enter a valid six-digit hex colour.');
-        if (!hosted) {
-            const next = { ...palette };
-            const key = academicColourKey(kind, value);
-            if (colour) next[key] = colour;
-            else delete next[key];
-            localStorage.setItem(localKey, JSON.stringify(next));
-            setPalette(next);
-            return;
+        try {
+            announceSave('Academic colours', 'saving', 'Saving the academic colour.');
+            if (!value.trim() || (colour && !academicColourPattern.test(colour))) throw new Error('Enter a valid six-digit hex colour.');
+            if (!hosted) {
+                const next = { ...palette };
+                const key = academicColourKey(kind, value);
+                if (colour) next[key] = colour;
+                else delete next[key];
+                localStorage.setItem(localKey, JSON.stringify(next));
+                setPalette(next);
+                announceSave('Academic colours', 'saved', 'Academic colour saved.');
+                return;
+            }
+            revision.current++;
+            const response = await fetch(url, {
+                method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ kind, value, colour }),
+            });
+            if (response.redirected || response.status === 401) throw new Error('Sign in again to save the colour.');
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'The colour could not be saved.');
+            revision.current++;
+            setPalette(result);
+            announceSave('Academic colours', 'saved', 'Academic colour saved.');
+        } catch (cause) {
+            announceSave('Academic colours', 'error', cause instanceof Error ? cause.message : 'The academic colour could not be saved.');
+            throw cause;
         }
-        revision.current++;
-        const response = await fetch(url, {
-            method: 'PUT', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ kind, value, colour }),
-        });
-        if (response.redirected || response.status === 401) throw new Error('Sign in again to save the colour.');
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || 'The colour could not be saved.');
-        revision.current++;
-        setPalette(result);
     }
 
     return <PaletteContext.Provider value={{ palette, available, save }}>{children}</PaletteContext.Provider>;

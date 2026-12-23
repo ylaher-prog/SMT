@@ -365,6 +365,7 @@ test('keeps task additions, edits and deletions after reload', async ({ page }) 
   await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
   await expect(page.getByText('Updated task', { exact: true })).toBeVisible();
   await expect(saved).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Save notifications' })).toContainText('Changes saved');
   await page.reload();
   await reopenTasks();
   await page.getByRole('button', { name: 'Delete Updated task', exact: true }).click();
