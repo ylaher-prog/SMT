@@ -128,6 +128,8 @@ export default function ProgrammeRules2027({ data, onApply }: {
     }
     const current = data.curricula.find(row => row.ID === selected) ?? data.curricula[0];
     const ready = current && data.grades.length > 0 && data.modes.length > 0;
+    const programmesNeedGrades = Boolean(current && data.programmes.some(row =>
+        row.Curriculum === current.CurriculumName && !row.Grade));
     const currentRule = data.programmeRules?.find(rule => rule.curriculumId === current?.ID);
     return (
         <section aria-label="Programme rules" className="rounded-lg border border-slate-200 p-4 dark:border-slate-700">
@@ -144,12 +146,14 @@ export default function ProgrammeRules2027({ data, onApply }: {
                         {data.curricula.map(row => <option key={row.ID} value={row.ID}>{row.CurriculumName}</option>)}
                     </select>
                 </label>
-                <button type="button" className={action} disabled={!data.programmes.length} onClick={prefill}>Prefill from programmes</button>
+                <button type="button" className={action} disabled={!data.programmes.length || data.programmes.some(row => !row.Grade)} onClick={prefill}>Prefill from programmes</button>
                 </div>
                 <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Prefill uses the modes shared by all linked subjects. It keeps existing rules and subject links.</p>
-                <div key={JSON.stringify([current.ID, currentRule?.grades])}>
+                {programmesNeedGrades ? <p className="mt-3 text-sm font-medium">
+                    Assign grades to this curriculum’s existing programmes in the Programmes step before generating programmes.
+                </p> : <div key={JSON.stringify([current.ID, currentRule?.grades])}>
                     <CurriculumRules data={data} curriculumId={current.ID} onApply={onApply} />
-                </div>
+                </div>}
             </>}
         </section>
     );

@@ -124,6 +124,18 @@ export function baseItemRemovalBlockers(data: SetupData, collection: BaseItemCol
     return links.flatMap(([label, count]) => count ? [`${label} (${count})`] : []);
 }
 
+export function clearGradesAndLinks(data: SetupData): SetupData {
+    return {
+        ...data,
+        grades: [],
+        programmeRules: [],
+        programmes: data.programmes.map(row => row.Grade ? { ...row, Grade: '' } : row),
+        subjects: data.subjects.map(row => row.Grades ? { ...row, Grades: '' } : row),
+        phases: data.phases.map(row => row.Grades ? { ...row, Grades: '' } : row),
+        teachers: data.teachers.map(row => row.PreferredGrades ? { ...row, PreferredGrades: '' } : row),
+    };
+}
+
 export function gradeReferences(data: SetupData, grade: string) {
     return [
         ['programmes', data.programmes.filter(row => row.Grade === grade).length],
@@ -190,8 +202,8 @@ export function programmeNeedsModeReview(data: SetupData, programme: SetupRow) {
 /** Undefined preserves the existing class choices until the modes are confirmed. */
 export function programmeModes(data: SetupData, programme?: SetupRow): string[] | undefined {
     const rule = findProgrammeRule(data, programme);
-    if (!rule) return undefined;
-    const grade = rule.grades.find(item => item.grade === programme?.Grade);
+    if (!rule || !programme?.Grade) return undefined;
+    const grade = rule.grades.find(item => item.grade === programme.Grade);
     return grade ? (grade.modes.length ? grade.modes : undefined) : [];
 }
 
@@ -207,9 +219,10 @@ export function synchronizeProgrammes(data: SetupData): SetupData {
     const curricula = new Map(data.curricula.map(row => [row.ID, row.CurriculumName]));
     const key = (curriculum: string, grade: string) => JSON.stringify([curriculum, grade]);
     const existing = new Set(programmes.filter(row => row.AcademicYear === setupYear).map(row => key(row.Curriculum, row.Grade)));
+    const awaitingGrade = new Set(programmes.filter(row => row.AcademicYear === setupYear && !row.Grade).map(row => row.Curriculum));
     for (const rule of data.programmeRules) {
         const curriculum = curricula.get(rule.curriculumId);
-        if (!curriculum) continue;
+        if (!curriculum || awaitingGrade.has(curriculum)) continue;
         for (const { grade, modes } of rule.grades) {
             if (!modes.length) continue;
             const tuple = key(curriculum, grade);
@@ -277,11 +290,11 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
 
     const requiredFields: Record<CollectionName, string[]> = {
         years: ['Year'], curricula: ['ID', 'CurriculumName'], grades: ['Grade'], modes: ['Mode'],
-        programmes: ['Code', 'ProgramName', 'AcademicYear', 'Curriculum', 'Grade'],
+        programmes: ['Code', 'ProgramName', 'AcademicYear', 'Curriculum'],
         subjects: ['CourseCode', 'CourseSubjectName'],
         groups: ['Code', 'Name', 'Programme', 'Mode', 'Learners'],
         positions: ['Code', 'Name'], teachers: ['Code', 'Name', 'Position'],
-        phases: ['Code', 'Name', 'Grades'], allocations: ['Class', 'Subject', 'Teacher'],
+        phases: ['Code', 'Name'], allocations: ['Class', 'Subject', 'Teacher'],
     };
     for (const name of collectionNames) {
         const keys = new Set<string>();
@@ -320,7 +333,7 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         }
     }
     if (requireRecords && !years.has(setupYear)) issues.years.push(`Add ${setupYear} to the academic years.`);
-    if (requireRecords && !data.programmes.some(programme => programme.AcademicYear === setupYear && programmeModes(data, programme)?.length !== 0)) {
+    if (requireRecords && !data.programmes.some(programme => programme.AcademicYear === setupYear && programme.Grade && programmeModes(data, programme)?.length !== 0)) {
         issues.programmes.push(`Add at least one programme for ${setupYear}.`);
     }
     const linkedSubjectCodes = new Set(data.programmes.filter(row => row.AcademicYear === setupYear && programmeModes(data, row)?.length !== 0)
@@ -333,9 +346,10 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
             if (managedTuples.has(key)) issues.programmes.push(`There is more than one programme for ${row.Curriculum} / ${row.Grade}.`);
             managedTuples.add(key);
         }
-        if (!years.has(row.AcademicYear) || !curricula.has(row.Curriculum) || !grades.has(row.Grade)) {
+        if (!years.has(row.AcademicYear) || !curricula.has(row.Curriculum) || (row.Grade && !grades.has(row.Grade))) {
             issues.programmes.push(`Check the year, curriculum, and grade for ${row.Code}.`);
         }
+        if (requireRecords && !row.Grade) issues.programmes.push(`Assign a grade to programme ${row.Code}.`);
         const codes = splitValues(row.SubjectCodes);
         const offered = programmeModes(data, row)?.length !== 0;
         if (requireRecords && offered) {
@@ -410,6 +424,7 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         }
     }
     for (const row of data.phases) {
+        if (requireRecords && !splitValues(row.Grades).length) issues.phases.push(`Assign grades to phase ${row.Code}.`);
         if (splitValues(row.Grades).some(grade => !grades.has(grade)) || splitValues(row.Programmes).some(code => !programmes.has(code)) || ((row.Lead || requireRecords) && !teachers.has(row.Lead))) {
             issues.phases.push(`Check the grades and phase lead for ${row.Code}.`);
         }

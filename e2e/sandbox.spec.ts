@@ -409,3 +409,40 @@ test('removes all rows from each Base Items table after confirmation', async ({ 
     await expect(button('Remove all')).toBeDisabled();
   }
 });
+
+test('clears grade links and lets existing programmes be assigned to imported replacements', async ({ page }) => {
+  await page.goto('/?settings=2027');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const tabs = page.getByRole('navigation', { name: 'Base Items tables' });
+  const steps = page.getByRole('navigation', { name: '2027 setup steps' });
+  await importSetupTables(page, {
+    'Academic years': 'Year\n2027 SH Jan-Dec',
+    Curricula: 'ID,CurriculumName\nC,Example Curriculum',
+    Grades: 'Grade\n1',
+    'Delivery modes': 'Mode\nLive',
+    Programmes: 'Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes,SubjectNames\nP1,Example Programme,2027 SH Jan-Dec,Example Curriculum,1,S1,Math',
+    Subjects: 'CourseCode,CourseSubjectName,Grades,Mode,WeeklyPeriods\nS1,Math,1,Live,4',
+  });
+  await tabs.getByRole('button', { name: 'Grades', exact: true }).click();
+  await button('Remove all').click();
+  const confirmation = page.getByRole('dialog');
+  await expect(confirmation).toContainText('programmes (1), subjects (1)');
+  await expect(confirmation).toContainText('Programmes, subjects, classes and allocations are kept.');
+  await confirmation.getByRole('button', { name: 'Clear grade links and remove all', exact: true }).click();
+  await expect(page.getByText('Grades cleared.', { exact: true })).toBeVisible();
+  await page.reload();
+  await tabs.getByRole('button', { name: 'Grades', exact: true }).click();
+  await expect(button('Remove all')).toBeDisabled();
+  await page.getByLabel('Import Grades CSV').setInputFiles({
+    name: 'grades.csv', mimeType: 'text/csv', buffer: Buffer.from('Grade\nGrade 01/Year 02'),
+  });
+  await expect(page.getByText('1 grade added.', { exact: true })).toBeVisible();
+  await steps.getByRole('button', { name: /Programmes/ }).click();
+  const programmes = page.getByRole('region', { name: 'Programmes table' });
+  await expect(programmes.getByRole('cell', { name: 'P1', exact: true })).toBeVisible();
+  await button('Edit P1').click();
+  await page.locator('form').getByRole('combobox', { name: 'Grade', exact: true }).selectOption('Grade 01/Year 02');
+  await button('Apply entry').click();
+  await expect(programmes.getByRole('row', { name: /P1/ })).toContainText('Grade 01/Year 02');
+  await expect(page.getByText(/2027 setup saved as version/)).toBeVisible();
+});
