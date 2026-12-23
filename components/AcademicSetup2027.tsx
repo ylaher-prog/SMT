@@ -35,12 +35,13 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, downloadCsv
     data: SetupData;
     onChange: (rows: SetupRow[]) => void;
     onLinkSubject: (subject: SetupRow, programmeCodes: string[]) => void;
-    onImport: (file?: File) => Promise<void>;
+    onImport: (file?: File) => Promise<string[] | undefined>;
     downloadCsv: (name: string, csv: string) => void;
     actions?: ReactNode;
 }) {
     const columns = Object.entries(setupCollections[name].fields);
     const [query, setQuery] = useState('');
+    const [recentGrades, setRecentGrades] = useState<ReadonlySet<string>>(new Set());
     const [subjectProgrammes, setSubjectProgrammes] = useState<string[]>([]);
     const [subjectPeriods, setSubjectPeriods] = useState<SubjectPeriodInput[]>([]);
     const [page, setPage] = useState(0);
@@ -69,6 +70,9 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, downloadCsv
         const result = sortColumn.numeric ? Number(left) - Number(right) : left.localeCompare(right, undefined, { numeric: true });
         return sort.direction === 'ascending' ? result : -result;
     });
+    if (!sortColumn && name === 'grades' && recentGrades.size) {
+        rows.sort((left, right) => Number(recentGrades.has(right.row.Grade)) - Number(recentGrades.has(left.row.Grade)));
+    }
     const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
     const currentPage = Math.min(page, pageCount - 1);
     const filtering = Boolean(term) || Object.values(filters).some(Boolean);
@@ -133,7 +137,14 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, downloadCsv
                         onChange={event => {
                             const upload = event.currentTarget.files?.[0];
                             event.currentTarget.value = '';
-                            void onImport(upload);
+                            void onImport(upload).then(addedGrades => {
+                                if (!addedGrades) return;
+                                setQuery('');
+                                setFilters({});
+                                setSort(undefined);
+                                setPage(0);
+                                setRecentGrades(new Set(addedGrades));
+                            });
                         }} />
                     <button type="button" className={compactButton} onClick={() => importControl.current?.click()}>Import CSV</button>
                     <button type="button" className={compactButton} disabled={!rows.length} onClick={() => downloadCsv(`${name}-2027.csv`, writeSetupTableCsv(name, rows.map(item => item.row), data))}>
@@ -450,6 +461,18 @@ export default function AcademicSetup2027() {
                 : 'The CSV has no entries that match the current 2027 setup.');
             const issue = Object.values(checkSetup(result.data, false)).flat()[0];
             if (issue) throw new Error(issue);
+            if (name === 'grades') {
+                const existing = new Set(data.grades.map(row => row.Grade));
+                const added = result.data.grades.filter(row => !existing.has(row.Grade)).map(row => row.Grade);
+                const present = result.count - added.length;
+                if (added.length) {
+                    setSaveError('');
+                    setData(result.data);
+                    setNotice('');
+                }
+                setStepNotice(`${added.length} ${added.length === 1 ? 'grade' : 'grades'} added${present ? ` · ${present} already present` : ''}.`);
+                return added;
+            }
             setSaveError('');
             setData(result.data);
             setNotice('');
