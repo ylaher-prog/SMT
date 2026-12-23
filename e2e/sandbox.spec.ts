@@ -302,6 +302,8 @@ test('generates programmes from curriculum grades and protects existing class li
   await uploadClass('Flipped Morning');
   await expect(page.getByRole('alert')).toContainText('outside the rules');
   await uploadClass('Live');
+  await expect(steps.getByRole('button', { name: /Hierarchy/ })).toHaveAttribute('aria-current', 'step');
+  await steps.getByRole('button', { name: /Class Groups/ }).click();
   await expect(page.getByRole('region', { name: 'Class Groups table' }).getByRole('cell', { name: 'Group A' })).toBeVisible();
   await steps.getByRole('button', { name: /Base Items/ }).click();
   await rules.getByRole('checkbox', { name: 'Grade 5: Live' }).uncheck();
@@ -345,7 +347,7 @@ test('prefills grade and mode rules from programmes and flags programmes with no
   });
   await button('Programme Rules').click();
   await button('Prefill from programmes').click();
-  await expect(page.getByText(/1 grades prefilled · 1 need delivery mode review · 1 programmes linked to subjects/)).toBeVisible();
+  await expect(page.getByText(/1 grades prefilled · 1 need delivery mode review · 0 programmes linked to subjects/)).toBeVisible();
   const ruleTable = page.getByRole('table', { name: 'Grade and mode rules for Demo Curriculum' });
   await expect(ruleTable.getByRole('checkbox', { name: 'Grade 5: Live', exact: true })).toBeChecked();
   await expect(ruleTable.getByRole('checkbox', { name: 'Grade 6: Live', exact: true })).not.toBeChecked();
@@ -361,6 +363,47 @@ test('prefills grade and mode rules from programmes and flags programmes with no
   await button('Settings').click();
   await page.getByRole('navigation', { name: '2027 setup steps' }).getByRole('button', { name: /Programmes/ }).click();
   await expect(page.getByRole('region', { name: 'Programmes table' }).getByRole('row', { name: /P5/ })).toContainText('Configured');
+});
+
+test('opens each next setup step and saves automatic programme links', async ({ page }) => {
+  await page.goto('/?settings=2027');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const steps = page.getByRole('navigation', { name: '2027 setup steps' });
+  const currentStep = (name: RegExp) => expect(steps.getByRole('button', { name })).toHaveAttribute('aria-current', 'step');
+  const importTable = (label: string, csv: string) => page.getByLabel(`Import ${label} CSV`, { exact: true }).setInputFiles({
+    name: 'setup.csv', mimeType: 'text/csv', buffer: Buffer.from(csv),
+  });
+  await importSetupTables(page, {
+    'Academic years': 'Year\n2027 SH Jan-Dec',
+    Curricula: 'ID,CurriculumName\nCAPS,CAPS',
+    Grades: 'Grade\n5',
+    'Delivery modes': 'Mode\nLive',
+  });
+  await button('Programme Rules').click();
+  await page.getByRole('checkbox', { name: 'Offer grade 5', exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Grade 5: Live', exact: true }).check();
+  await button('Apply rules and generate programmes').click();
+  await currentStep(/Subjects/);
+  await expect(steps.getByRole('button', { name: /Class Groups/ })).toBeDisabled();
+  await importTable('Subjects', 'CourseCode,CourseSubjectName,Curricula,Grades,Mode,WeeklyPeriods\nMTH,Math,CAPS,5,Live,4');
+  await currentStep(/Class Groups/);
+  await importTable('AI Studio Class Groups', 'Code,Name,Programme,Mode,Learners\nG1,CAPS-5-Y27 Class A,,Live,20');
+  await currentStep(/Hierarchy/);
+  await importTable('AI Studio Hierarchy', 'Code,Name\nTEACH,Teacher');
+  await currentStep(/Teachers/);
+  await importTable('AI Studio Teachers', 'Code,Name,Position,TeachingSubjects\nT1,Example Teacher,TEACH,MTH');
+  await currentStep(/Phases/);
+  await importTable('Phases', 'Code,Name,Grades,Lead\nPH1,Example Phase,5,T1');
+  await currentStep(/Allocations/);
+  await button('Auto-Allocate').click();
+  await currentStep(/Summary & Audit/);
+  await button('Complete Setup').click();
+  await expect(page.getByText('2027 academic setup completed.')).toBeVisible();
+  await page.reload();
+  await steps.getByRole('button', { name: /Phases/ }).click();
+  await expect(page.getByRole('region', { name: 'Phases table' }).getByRole('row', { name: /Example Phase/ })).toContainText('CAPS-5-Y27');
+  await steps.getByRole('button', { name: /Allocations/ }).click();
+  await expect(page.getByRole('region', { name: 'Allocations table' }).getByRole('row', { name: /G1/ })).toContainText('Example Teacher');
 });
 
 test('keeps task additions, edits and deletions after reload', async ({ page }) => {

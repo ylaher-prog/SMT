@@ -9,7 +9,7 @@ import {
     baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, gradeReferences, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, programmeAllowsMode, synchronizeProgrammes,
     type BaseItemCollection, type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
-import { allocateProgrammes, linkClassGroups, linkSetupRecords } from '../utils/allocation2027';
+import { allocateProgrammes, linkClassGroups, linkSetupRecords, updateSetupLinks } from '../utils/allocation2027';
 import { importSetupTableCsv, nativeImportLabel, writeSetupTableCsv } from '../utils/setupTableCsv2027';
 import { setupViewColumns } from './setupTableColumns2027';
 
@@ -513,7 +513,7 @@ export default function AcademicSetup2027() {
         if (!saved) return failure('Open the saved setup before applying changes.');
         if (busy || saving.current) return failure('Another save is in progress. Try again when it finishes.');
         if (complete && !allReady) return failure('Complete the remaining setup checks first.');
-        nextData = synchronizeProgrammes(nextData);
+        nextData = updateSetupLinks(synchronizeProgrammes(nextData), saved.data);
         const issue = Object.values(checkSetup(nextData, complete)).flat()[0];
         if (issue) return failure(issue);
         saving.current = true;
@@ -536,6 +536,19 @@ export default function AcademicSetup2027() {
             if (!hosted) localStorage.setItem(storageKey, JSON.stringify(record));
             setSaved(record);
             setData(previous => previous === expectedDraft ? record.data : previous);
+            const haveProgrammeRules = record.data.programmeRules?.some(rule => rule.grades.some(grade => grade.modes.length));
+            if (haveProgrammeRules && !complete && stepIndex < lastStep) {
+                const before = checkSetup(saved.data, true);
+                const after = checkSetup(record.data, true);
+                const passed = (index: number) => setupSteps[index].collections.every(name => !after[name].length);
+                const generated = stepIndex === 0 && record.data.programmes.length > saved.data.programmes.length;
+                const completedStep = step.collections.some(name => before[name].length) && passed(stepIndex);
+                const target = generated && passed(1) ? 2 : stepIndex + 1;
+                if ((generated || completedStep) && setupSteps.slice(0, target).every((_, index) => passed(index))) {
+                    setRequestedStep(previous => previous === requestedStep ? target : previous);
+                    requestAnimationFrame(() => heading.current?.focus());
+                }
+            }
             const message = complete ? '2027 academic setup completed.' : `2027 setup saved as version ${record.version}.`;
             setNotice(message);
             announceSave('Academic Setup', 'saved', complete ? '2027 Academic Setup is complete.' : '2027 Academic Setup saved.');
@@ -595,8 +608,6 @@ export default function AcademicSetup2027() {
             if (!result.count) throw new Error(name === 'groups'
                 ? 'This file has no 2027 class groups. Export Class Groups with 2027 selected in AI Studio.'
                 : 'The CSV has no entries that match the current 2027 setup.');
-            const issue = Object.values(checkSetup(result.data, false)).flat()[0];
-            if (issue) throw new Error(issue);
             if (name === 'grades') {
                 const existing = new Set(data.grades.map(row => row.Grade));
                 const added = result.data.grades.filter(row => !existing.has(row.Grade)).map(row => row.Grade);
@@ -670,7 +681,7 @@ export default function AcademicSetup2027() {
                 <header className="sticky top-0 flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4 dark:border-slate-700 dark:bg-slate-900">
                     <div>
                         <h3 id="academic-setup-guide" className="text-lg font-semibold">Complete Academic Setup</h3>
-                        <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Each step unlocks when the previous step passes all its checks.</p>
+                        <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">After generating programmes, SMT opens each next step as you complete its checks. SMT saves matching programme links as you work.</p>
                     </div>
                     <form method="dialog"><button className={button} type="submit">Close guide</button></form>
                 </header>

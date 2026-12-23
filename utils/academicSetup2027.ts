@@ -303,7 +303,7 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         years: ['Year'], curricula: ['ID', 'CurriculumName'], grades: ['Grade'], modes: ['Mode'],
         programmes: ['Code', 'ProgramName', 'AcademicYear', 'Curriculum'],
         subjects: ['CourseCode', 'CourseSubjectName'],
-        groups: ['Code', 'Name', 'Programme', 'Mode', 'Learners'],
+        groups: ['Code', 'Name', 'Mode', 'Learners'],
         positions: ['Code', 'Name'], teachers: ['Code', 'Name', 'Position'],
         phases: ['Code', 'Name'], allocations: ['Class', 'Subject', 'Teacher'],
     };
@@ -385,7 +385,7 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
     }
     for (const row of data.groups) {
         const programme = programmes.get(row.Programme);
-        if (programme?.AcademicYear !== setupYear || !modes.has(row.Mode) || !/^\d{1,5}$/.test(row.Learners)) {
+        if (((row.Programme || requireRecords) && programme?.AcademicYear !== setupYear) || !modes.has(row.Mode) || !/^\d{1,5}$/.test(row.Learners)) {
             issues.groups.push(`Check the 2027 programme, mode, and learner count for ${row.Code}.`);
         }
         if (!programmeAllowsMode(data, programme, row.Mode)) {

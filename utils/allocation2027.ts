@@ -18,7 +18,7 @@ export function programmeCandidates(input: string, programmes: SetupRow[], class
     });
 }
 
-export function linkClassGroups(data: SetupData) {
+export function linkClassGroups(data: SetupData, keepClassSubjects = false) {
     let linked = 0;
     let unresolved = 0;
     const groups = data.groups.map(group => {
@@ -28,14 +28,12 @@ export function linkClassGroups(data: SetupData) {
             return group;
         }
         const programme = candidates[0];
-        if (group.Programme !== programme.Code || group.Subjects) {
-            const subjects = group.Subjects ? [...new Set([...classSubjects(group), ...classSubjects(undefined, programme)])].join(';') : '';
-            if (programme.Code !== group.Programme || subjects !== (group.Subjects ?? '')) {
-                linked++;
-                return { ...group, Programme: programme.Code, Subjects: subjects };
-            }
-        }
-        return group;
+        const currentSubjects = group.Subjects ?? '';
+        const subjects = !keepClassSubjects && currentSubjects
+            ? [...new Set([...classSubjects(group), ...classSubjects(undefined, programme)])].join(';') : currentSubjects;
+        if (programme.Code === group.Programme && subjects === currentSubjects) return group;
+        linked++;
+        return { ...group, Programme: programme.Code, Subjects: subjects };
     });
     return { groups, linked, unresolved };
 }
@@ -120,20 +118,25 @@ export function allocateProgrammes(data: SetupData, programmeCode = '') {
     return { additions, unlinked, overCapacity, missingPeriods };
 }
 
-export function linkSetupRecords(name: 'programmes' | 'phases' | 'teachers', data: SetupData) {
-    const yearProgrammes = data.programmes.filter(programme => programme.AcademicYear === setupYear && programmeModes(data, programme)?.length !== 0);
+export function linkSetupRecords(name: 'programmes' | 'phases' | 'teachers', data: SetupData, changedSubjects?: ReadonlySet<string>) {
+    const yearProgrammes = data.programmes.filter(programme => programme.AcademicYear === setupYear && programme.Grade &&
+        programmeModes(data, programme)?.length !== 0);
     const phases = new Map(data.phases.map(phase => [phase.Code, phase]));
+    const subjectNames = new Map(data.subjects.map(subject => [subject.CourseCode, subject.CourseSubjectName]));
     let linked = 0;
     let unresolved = 0;
     const rows = data[name].map(row => {
         if (name === 'programmes') {
-            if (row.AcademicYear !== setupYear || programmeModes(data, row)?.length === 0 || splitValues(row.SubjectCodes).length) return row;
+            if (row.AcademicYear !== setupYear || !row.Grade || programmeModes(data, row)?.length === 0) return row;
+            const existing = splitValues(row.SubjectCodes);
+            if (existing.length && !changedSubjects) return row;
             const candidates = data.subjects.filter(subject =>
+                (!existing.length || changedSubjects?.has(subject.CourseCode)) && !existing.includes(subject.CourseCode) &&
                 splitValues(subject.Grades).includes(row.Grade) && splitValues(subject.Curricula).includes(row.Curriculum));
-            if (!candidates.length) { unresolved++; return row; }
+            if (!candidates.length) { if (!existing.length) unresolved++; return row; }
             linked++;
-            return { ...row, SubjectCodes: candidates.map(subject => subject.CourseCode).join(';'),
-                SubjectNames: candidates.map(subject => subject.CourseSubjectName).join(';') };
+            const codes = [...existing, ...candidates.map(subject => subject.CourseCode)];
+            return { ...row, SubjectCodes: codes.join(';'), SubjectNames: codes.map(code => subjectNames.get(code) ?? code).join(';') };
         }
         if (splitValues(row.Programmes).length) return row;
         const codes = name === 'phases' ? yearProgrammes.filter(programme =>
@@ -143,9 +146,42 @@ export function linkSetupRecords(name: 'programmes' | 'phases' | 'teachers', dat
             const phase = phases.get(code);
             return splitValues(phase?.Programmes);
         });
+        if (name === 'teachers' && !codes.length) {
+            const teaching = new Set(splitValues(row.TeachingSubjects));
+            const preferred = splitValues(row.PreferredGrades);
+            codes.push(...yearProgrammes.filter(programme => (!preferred.length || preferred.includes(programme.Grade)) &&
+                classSubjects(undefined, programme).some(code => teaching.has(code))).map(programme => programme.Code));
+        }
         if (!codes.length) { unresolved++; return row; }
         linked++;
         return { ...row, Programmes: [...new Set(codes)].join(';') };
     });
     return { rows, linked, unresolved };
+}
+
+export function updateSetupLinks(data: SetupData, previous: SetupData): SetupData {
+    const subjectsChanged = data.subjects !== previous.subjects;
+    const programmesChanged = data.programmes !== previous.programmes;
+    if (subjectsChanged || programmesChanged) {
+        const before = new Map(previous.subjects.map(subject => [subject.CourseCode, subject]));
+        const changedSubjects = new Set(data.subjects.filter(subject => {
+            const prior = before.get(subject.CourseCode);
+            return !prior || prior.Curricula !== subject.Curricula || prior.Grades !== subject.Grades;
+        }).map(subject => subject.CourseCode));
+        const programmes = linkSetupRecords('programmes', data, changedSubjects);
+        if (programmes.linked) data = { ...data, programmes: programmes.rows };
+    }
+    if (programmesChanged || data.groups !== previous.groups) {
+        const result = linkClassGroups(data, true);
+        if (result.linked) data = { ...data, groups: result.groups };
+    }
+    if (programmesChanged || data.phases !== previous.phases) {
+        const phases = linkSetupRecords('phases', data);
+        if (phases.linked) data = { ...data, phases: phases.rows };
+    }
+    if (programmesChanged || subjectsChanged || data.phases !== previous.phases || data.teachers !== previous.teachers) {
+        const teachers = linkSetupRecords('teachers', data);
+        if (teachers.linked) data = { ...data, teachers: teachers.rows };
+    }
+    return data;
 }
