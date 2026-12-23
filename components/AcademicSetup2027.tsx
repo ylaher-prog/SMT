@@ -178,7 +178,7 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
                             });
                         }} />
                     <button type="button" className={compactButton} onClick={() => importControl.current?.click()}>Import CSV</button>
-                    <button type="button" className={compactButton} disabled={!rows.length} onClick={() => downloadCsv(`${name}-2027.csv`, writeSetupTableCsv(name, rows.map(item => item.row), data))}>
+                    <button type="button" className={compactButton} disabled={!rows.length} onClick={() => downloadCsv(`${name}-2027.csv`, writeSetupTableCsv(name, rows.map(item => item.row)))}>
                         {filtering ? 'Export filtered CSV' : 'Export CSV'}
                     </button>
                     <button type="button" className={compactButton} onClick={() => downloadCsv(`${name}-template.csv`, writeSetupTableCsv(name, []))}>Template</button>
@@ -411,8 +411,13 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
                                 {viewColumns.map((column, columnIndex) => {
                                     const value = column.value(row);
                                     const contents = column.list ? splitValues(value).join(', ') : value;
+                                    const periods = column.key === 'Periods' ? [...periodLimits(value)] : [];
                                     return <td key={column.key} className={`max-w-64 px-3 py-2.5 ${column.numeric ? 'tabular-nums' : ''} ${columnIndex < 2 ? 'font-medium' : 'text-slate-700 dark:text-slate-300'}`}>
-                                        {contents && (column.key === 'Curriculum' || column.key === 'CurriculumName' ||
+                                        {periods.length ? <span className="inline-flex flex-wrap gap-1 tabular-nums">
+                                            {periods.map(([mode, count]) => <span key={mode} className="whitespace-nowrap">
+                                                <AcademicColourLabel kind="mode" value={mode}>{`${mode}: ${count}`}</AcademicColourLabel>
+                                            </span>)}
+                                        </span> : contents && (column.key === 'Curriculum' || column.key === 'CurriculumName' ||
                                             column.key === 'Curricula' || column.key === 'Mode' || (column.key === 'AllowedModes' && column.list))
                                             ? <span className="inline-flex flex-wrap gap-1">{(column.list ? splitValues(value) : [value]).map(label =>
                                                 <span key={label}><AcademicColourLabel kind={column.key === 'Mode' || column.key === 'AllowedModes' ? 'mode' : 'curriculum'}

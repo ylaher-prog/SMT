@@ -1,4 +1,4 @@
-import { classSubjects, programmeModes, programmeNeedsModeReview, setupCollections, splitValues, subjectTeams, type CollectionName, type SetupData, type SetupRow } from '../utils/academicSetup2027';
+import { classSubjects, programmeModes, programmeNeedsModeReview, setupCollections, splitValues, type CollectionName, type SetupData, type SetupRow } from '../utils/academicSetup2027';
 
 interface ViewColumn {
     key: string;
@@ -15,7 +15,6 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
     const positions = new Map(data.positions.map(row => [row.Code, row]));
     const teachers = new Map(data.teachers.map(row => [row.Code, row]));
     const subjects = new Map(data.subjects.map(row => [row.CourseCode, row]));
-    const teams = name === 'subjects' ? subjectTeams(data) : undefined;
     const subjectProgrammes = new Map<string, string[]>();
     for (const programme of data.programmes) {
         for (const subject of splitValues(programme.SubjectCodes)) {
@@ -46,9 +45,7 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
         case 'subjects':
             return [field('CourseCode'), field('CourseSubjectName'), field('Type', true), field('Curricula', true, true),
                 field('Grades', true, true), derived('ProgrammeLinks', 'Programmes', row => (subjectProgrammes.get(row.CourseCode) ?? []).join(';'), { filter: true, list: true }),
-                derived('TeamName', 'Team', row => data.teachers.length ? teams?.get(row.CourseCode)?.members.join(';') ?? '' : row.TeamName ?? '', { filter: true, list: true }),
-                derived('TeamLeader', 'Team leader', row => data.teachers.length ? teams?.get(row.CourseCode)?.leads.join(';') ?? '' : row.TeamLeader ?? '', { filter: true, list: true }),
-                field('Periods')];
+                derived('Periods', 'Weekly periods', row => row.Periods ?? '')];
         case 'groups':
             return [field('Code'), field('Name'), field('Programme', true),
                 derived('Curriculum', 'Curriculum', row => programmes.get(row.Programme)?.Curriculum ?? '', { filter: true }),

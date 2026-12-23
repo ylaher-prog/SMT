@@ -1,6 +1,6 @@
 import { importAiStudioSetup } from './aiStudioSetup2027';
-import { setupCollections, subjectTeams, type CollectionName, type SetupData, type SetupRow } from './academicSetup2027';
-import { mergeSubjectPeriods, subjectPeriodRows, writeCsvRows } from './subjectPeriods2027';
+import { periodLimits, setupCollections, type CollectionName, type SetupData, type SetupRow } from './academicSetup2027';
+import { combinedSubjectPeriodRows, mergeSubjectPeriods, writeCsvRows } from './subjectPeriods2027';
 import { readCsv } from './readCsv';
 
 const nativeImports = {
@@ -15,20 +15,15 @@ export const nativeImportLabel = (name: CollectionName) => isNativeImport(name)
     ? `Import AI Studio ${nativeImports[name]} CSV` : undefined;
 
 const subjectCsvFields = ['CourseCode', 'CourseSubjectName', 'Type', 'Curricula', 'Grades'];
+const subjectHeaders = [...subjectCsvFields, 'Periods'];
+const legacySubjectHeaders = [...subjectCsvFields, 'Mode', 'WeeklyPeriods', 'Team', 'TeamName', 'TeamLeader'];
 
-export function writeSetupTableCsv(name: CollectionName, rows: SetupRow[], data?: SetupData) {
+export function writeSetupTableCsv(name: CollectionName, rows: SetupRow[]) {
     if (name === 'subjects') {
-        const teams = data?.teachers.length ? subjectTeams(data) : undefined;
-        const headers = [...subjectCsvFields, 'Mode', 'WeeklyPeriods', ...(data ? ['Team', 'TeamLeader'] : [])];
-        return writeCsvRows([headers, ...rows.flatMap(row => {
-            const team = teams?.get(row.CourseCode);
-            const reporting = data ? [
-                teams ? team?.members.join(';') ?? '' : row.TeamName ?? '',
-                teams ? team?.leads.join(';') ?? '' : row.TeamLeader ?? '',
-            ] : [];
-            return subjectPeriodRows([row]).map(([, mode, periods]) =>
-                [...subjectCsvFields.map(field => row[field] ?? ''), mode, periods, ...reporting]);
-        })]);
+        return writeCsvRows([subjectHeaders, ...rows.map(row => [
+            ...subjectCsvFields.map(field => row[field] ?? ''),
+            [...periodLimits(row.Periods)].map(([mode, count]) => `${mode}:${count}`).join(';'),
+        ])]);
     }
     const fields = Object.keys(setupCollections[name].fields);
     // Keep keys in the header so exported files can be imported again.
@@ -40,13 +35,12 @@ export function writeSetupTableCsv(name: CollectionName, rows: SetupRow[], data?
 export function importSetupTableCsv(name: CollectionName, csv: string, data: SetupData) {
     const [rawHeader, ...rows] = readCsv(csv);
     if (!rawHeader?.length) throw new Error('Choose a CSV with column headings.');
-    const subjectHeaders = [...subjectCsvFields, 'Mode', 'WeeklyPeriods', 'Team', 'TeamLeader'];
     const header = name === 'subjects' ? rawHeader.map(field =>
-        subjectHeaders.find(column => column.toLowerCase() === field.toLowerCase()) ?? field) : rawHeader;
+        legacySubjectHeaders.find(column => column.toLowerCase() === field.toLowerCase()) ?? field) : rawHeader;
     if (name === 'subjects' && (header.includes('Mode') || header.includes('WeeklyPeriods'))) {
         if (!['CourseCode', 'Mode', 'WeeklyPeriods'].every(field => header.includes(field)) ||
-            new Set(header).size !== header.length || header.some(field => !subjectHeaders.includes(field))) {
-            throw new Error('Use the Subjects template with separate Mode and WeeklyPeriods columns.');
+            new Set(header).size !== header.length || header.some(field => !legacySubjectHeaders.includes(field))) {
+            throw new Error('Use the Subjects template with one Periods column. Older files need both Mode and WeeklyPeriods.');
         }
         const subjects = new Map(data.subjects.map(row => [row.CourseCode.toLowerCase(), row]));
         const seen = new Map<string, SetupRow>();
@@ -77,6 +71,7 @@ export function importSetupTableCsv(name: CollectionName, csv: string, data: Set
     const { fields, primary } = setupCollections[name];
     const allowed = new Map(Object.entries(fields).map(([key, label]) => [label.toLowerCase(), key]));
     for (const key of Object.keys(fields)) allowed.set(key.toLowerCase(), key);
+    if (name === 'subjects') allowed.set('team', 'TeamName');
     const columns = header.map(value => allowed.get(value.toLowerCase()));
     const keyFields = name === 'allocations' ? ['Class', 'Subject', 'Teacher'] : [primary];
     if (isNativeImport(name) && (columns.some(key => !key) || keyFields.some(key => !columns.includes(key)))) {
@@ -88,6 +83,7 @@ export function importSetupTableCsv(name: CollectionName, csv: string, data: Set
     const keyOf = (row: SetupRow) => JSON.stringify(keyFields.map(field => row[field]?.trim().toLowerCase()));
     const current = new Map(data[name].map(row => [keyOf(row), row]));
     const updated = new Set<string>();
+    const subjectPeriods: string[][] = [];
     for (let index = 0; index < rows.length; index++) {
         const values = rows[index];
         if (values.length !== columns.length) throw new Error(`Row ${index + 2} has the wrong number of columns.`);
@@ -96,9 +92,15 @@ export function importSetupTableCsv(name: CollectionName, csv: string, data: Set
         const key = keyOf(row);
         if (updated.has(key)) throw new Error(`Row ${index + 2} repeats a code or assignment from this file.`);
         const prior = current.get(key);
+        if (name === 'subjects') {
+            delete row.TeamName;
+            delete row.TeamLeader;
+            if (row.Periods !== undefined) subjectPeriods.push(...combinedSubjectPeriodRows(prior?.CourseCode ?? row.CourseCode, row.Periods));
+        }
         // A case-insensitive match updates values while keeping any existing references valid.
         current.set(key, { ...prior, ...row, ...(prior && Object.fromEntries(keyFields.map(field => [field, prior[field]]))) });
         updated.add(key);
     }
-    return { data: { ...data, [name]: [...current.values()] }, count: rows.length, skipped: 0 };
+    const nextData = { ...data, [name]: [...current.values()] };
+    return { data: subjectPeriods.length ? mergeSubjectPeriods(nextData, subjectPeriods) : nextData, count: rows.length, skipped: 0 };
 }

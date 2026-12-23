@@ -1,16 +1,15 @@
-import { periodLimits, type SetupData, type SetupRow } from './academicSetup2027';
-
-export const subjectPeriodHeaders = ['CourseCode', 'Mode', 'WeeklyPeriods'];
+import { periodLimits, splitValues, type SetupData } from './academicSetup2027';
 
 export function writeCsvRows(rows: string[][]) {
     return rows.map(row => row.map(value => `"${value.replace(/"/g, '""')}"`).join(',')).join('\r\n');
 }
 
-export function subjectPeriodRows(subjects: SetupRow[]) {
-    return subjects.flatMap(row => {
-        const periods = [...periodLimits(row.Periods)];
-        return periods.length ? periods.map(([mode, count]) => [row.CourseCode, mode, String(count)]) : [[row.CourseCode, '', '']];
-    });
+export function combinedSubjectPeriodRows(code: string, value: string) {
+    const periods = periodLimits(value);
+    if (periods.size !== splitValues(value).length) {
+        throw new Error(`Check Periods for ${code}. Enter each mode once, for example Live:4;Self-Paced:2.`);
+    }
+    return periods.size ? [...periods].map(([mode, count]) => [code, mode, String(count)]) : [[code, '', '']];
 }
 
 export function mergeSubjectPeriods(data: SetupData, rows: string[][]): SetupData {
