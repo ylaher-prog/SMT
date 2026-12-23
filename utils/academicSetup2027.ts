@@ -136,6 +136,17 @@ export function clearGradesAndLinks(data: SetupData): SetupData {
     };
 }
 
+export function clearSubjectsAndLinks(data: SetupData): SetupData {
+    return {
+        ...data,
+        subjects: [],
+        programmes: data.programmes.map(row => ({ ...row, SubjectCodes: '', SubjectNames: '' })),
+        groups: data.groups.map(row => ({ ...row, Subjects: '' })),
+        teachers: data.teachers.map(row => ({ ...row, TeachingSubjects: '', LeadSubjects: '' })),
+        allocations: [],
+    };
+}
+
 export function gradeReferences(data: SetupData, grade: string) {
     return [
         ['programmes', data.programmes.filter(row => row.Grade === grade).length],

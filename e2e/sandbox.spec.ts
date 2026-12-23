@@ -197,6 +197,24 @@ test('imports individual CSVs into the nine-step academic setup', async ({ page 
   await steps.getByRole('button', { name: /Summary & Audit/ }).click();
   await page.getByRole('button', { name: 'Complete Setup', exact: true }).click();
   await expect(page.getByText('2027 academic setup completed.')).toBeVisible();
+  await steps.getByRole('button', { name: /Subjects/ }).click();
+  const deleteSubjects = page.getByRole('button', { name: 'Delete all subjects', exact: true });
+  await page.getByRole('searchbox', { name: 'Search' }).fill('Mathematics');
+  await deleteSubjects.click();
+  const confirmation = page.getByRole('dialog');
+  await expect(confirmation).toContainText('every subject (2), including any hidden by filters');
+  await expect(confirmation).toContainText('subject allocations (4)');
+  await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('cell', { name: 'Mathematics', exact: true })).toBeVisible();
+  await deleteSubjects.click();
+  await confirmation.getByRole('button', { name: 'Delete all subjects', exact: true }).click();
+  await expect(page.getByText('Subjects cleared.', { exact: true })).toBeVisible();
+  await page.reload();
+  await steps.getByRole('button', { name: /Subjects/ }).click();
+  await expect(deleteSubjects).toBeDisabled();
+  await expect(page.getByText('No entries yet. Import a CSV or add an entry.')).toBeVisible();
+  await steps.getByRole('button', { name: /Programmes/ }).click();
+  await expect(page.getByRole('region', { name: 'Programmes table' }).getByRole('cell', { name: 'P1', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '2026 Senior Phase', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Teacher capacity', exact: true })).toBeVisible();
 });
@@ -437,6 +455,10 @@ test('clears grade links and lets existing programmes be assigned to imported re
     name: 'grades.csv', mimeType: 'text/csv', buffer: Buffer.from('Grade\nGrade 01/Year 02'),
   });
   await expect(page.getByText('1 grade added.', { exact: true })).toBeVisible();
+  await page.reload();
+  await tabs.getByRole('button', { name: 'Grades', exact: true }).click();
+  await expect(page.getByRole('cell', { name: 'Grade 01/Year 02', exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '1', exact: true })).toHaveCount(0);
   await steps.getByRole('button', { name: /Programmes/ }).click();
   const programmes = page.getByRole('region', { name: 'Programmes table' });
   await expect(programmes.getByRole('cell', { name: 'P1', exact: true })).toBeVisible();
