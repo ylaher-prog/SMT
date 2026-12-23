@@ -471,6 +471,42 @@ test('removes all rows from each Base Items table after confirmation', async ({ 
   }
 });
 
+test('removes a curriculum and its subject memberships without removing linked subjects', async ({ page }) => {
+  await page.goto('/?settings=2027');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const steps = page.getByRole('navigation', { name: '2027 setup steps' });
+  await importSetupTables(page, {
+    'Academic years': 'Year\n2027 SH Jan-Dec',
+    Curricula: 'ID,CurriculumName\nIS,Islamic Studies (IS)\nQR,Quranic Studies (QR)',
+    Grades: 'Grade\nGrade R/Year 01',
+    'Delivery modes': 'Mode\nLive',
+    Programmes: 'Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes\nIS-R,Islamic Studies,2027 SH Jan-Dec,Islamic Studies (IS),Grade R/Year 01,R DUA (QR);R QUR (QR)',
+    Subjects: [
+      'CourseCode,CourseSubjectName,Curricula,Grades,Mode,WeeklyPeriods',
+      'R DUA (QR),Duas,Quranic Studies (QR),Grade R/Year 01,Live,4',
+      'R QUR (QR),Quran,Islamic Studies (IS);Quranic Studies (QR),Grade R/Year 01,Live,4',
+    ].join('\n'),
+  });
+  await button('Curricula').click();
+  await button('Edit IS').click();
+  await button('Remove entry').click();
+  await button('Remove curriculum').click();
+  await expect(page.getByRole('alert')).toContainText('Reassign the programmes using Islamic Studies (IS) before removing it (IS-R).');
+  await button('Cancel').click();
+  await button('Edit QR').click();
+  await button('Remove entry').click();
+  await button('Remove curriculum').click();
+  await expect(page.getByText('Quranic Studies (QR) removed and saved.', { exact: true })).toBeVisible();
+  await page.reload();
+  await button('Curricula').click();
+  await expect(button('Edit QR')).toHaveCount(0);
+  await steps.getByRole('button', { name: /Subjects/ }).click();
+  const subjects = page.getByRole('region', { name: 'Subjects table' });
+  await expect(subjects.getByRole('row', { name: /R DUA/ })).toContainText('IS-R');
+  await expect(subjects.getByRole('row', { name: /R QUR/ })).toContainText('Islamic Studies (IS)');
+  await expect(subjects).not.toContainText('Quranic Studies (QR)');
+});
+
 test('clears grade links and lets existing programmes be assigned to imported replacements', async ({ page }) => {
   await page.goto('/?settings=2027');
   const button = (name: string) => page.getByRole('button', { name, exact: true });

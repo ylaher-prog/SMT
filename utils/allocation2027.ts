@@ -160,6 +160,8 @@ export function linkSetupRecords(name: 'programmes' | 'phases' | 'teachers', dat
 }
 
 export function updateSetupLinks(data: SetupData, previous: SetupData): SetupData {
+    // Curriculum removal only detaches memberships. Leave other links as saved.
+    if (data.curricula.length < previous.curricula.length) return data;
     const subjectsChanged = data.subjects !== previous.subjects;
     const programmesChanged = data.programmes !== previous.programmes;
     if (subjectsChanged || programmesChanged) {

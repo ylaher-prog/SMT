@@ -136,6 +136,28 @@ export function clearGradesAndLinks(data: SetupData): SetupData {
     };
 }
 
+export function removeCurriculum(data: SetupData, id: string): SetupData {
+    const curriculum = data.curricula.find(row => row.ID === id);
+    if (!curriculum) throw new Error('This curriculum is no longer in the setup. Open the latest saved setup.');
+    const programmes = data.programmes.filter(row => row.Curriculum === curriculum.CurriculumName);
+    if (programmes.length) {
+        const codes = programmes.slice(0, 5).map(row => row.Code).join(', ');
+        const more = programmes.length > 5 ? ` and ${programmes.length - 5} more` : '';
+        throw new Error(`Reassign the programmes using ${curriculum.CurriculumName} before removing it (${codes}${more}).`);
+    }
+    return {
+        ...data,
+        curricula: data.curricula.filter(row => row.ID !== id),
+        programmeRules: data.programmeRules?.filter(rule => rule.curriculumId !== id),
+        subjects: data.subjects.map(subject => {
+            const names = splitValues(subject.Curricula);
+            return names.includes(curriculum.CurriculumName)
+                ? { ...subject, Curricula: names.filter(name => name !== curriculum.CurriculumName).join(';') }
+                : subject;
+        }),
+    };
+}
+
 export function clearSubjectsAndLinks(data: SetupData): SetupData {
     return {
         ...data,
