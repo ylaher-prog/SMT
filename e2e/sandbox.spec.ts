@@ -283,7 +283,7 @@ test('generates programmes from curriculum grades and protects existing class li
   await steps.getByRole('button', { name: /Subjects/ }).click();
   const subjects = page.getByRole('region', { name: 'Subjects table' });
   await button('Edit S1').click();
-  await page.getByRole('spinbutton', { name: 'Weekly periods', exact: true }).first().fill('5');
+  await page.getByRole('spinbutton', { name: 'Weekly periods for Live', exact: true }).fill('5');
   await button('Apply entry').click();
   await expect(subjects.getByText('Live:5;Flipped Morning:4')).toBeVisible();
   const templateDownload = page.waitForEvent('download');
@@ -357,7 +357,16 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await button('Generate programmes').click();
   await currentStep(/Subjects/);
   await expect(steps.getByRole('button', { name: /Class Groups/ })).toBeDisabled();
-  await importTable('Subjects', 'CourseCode,CourseSubjectName,Curricula,Grades,Mode,WeeklyPeriods\nMTH,Math,CAPS,5,Live,4');
+  await button('Add entry').click();
+  const subjectEditor = page.locator('form').filter({ has: page.getByRole('heading', { name: 'New entry' }) });
+  await subjectEditor.getByRole('textbox', { name: 'Subject code', exact: true }).fill('MTH');
+  await subjectEditor.getByRole('textbox', { name: 'Subject', exact: true }).fill('Math');
+  await subjectEditor.getByRole('checkbox', { name: 'CAPS', exact: true }).check();
+  await subjectEditor.getByRole('checkbox', { name: '5', exact: true }).check();
+  await subjectEditor.getByRole('spinbutton', { name: 'Weekly periods for Live', exact: true }).fill('4');
+  await subjectEditor.getByRole('spinbutton', { name: 'Weekly periods for Self-Paced', exact: true }).fill('2');
+  await expect(subjectEditor.getByRole('region', { name: 'Programme links' })).toContainText('CAPS · 5');
+  await button('Apply entry').click();
   await currentStep(/Class Groups/);
   await importTable('AI Studio Class Groups', 'Code,Name,Programme,Mode,Learners\nG1,CAPS-5-Y27 Class A,,Live,20');
   await currentStep(/Hierarchy/);
@@ -378,6 +387,10 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   const capsProgramme = programmeRows.filter({ hasText: 'CAPS-5-Y27' });
   await expect(capsProgramme).toContainText('Live');
   await expect(capsProgramme).toContainText('Self-Paced');
+  await steps.getByRole('button', { name: /Subjects/ }).click();
+  const subject = page.getByRole('region', { name: 'Subjects table' }).getByRole('row', { name: /MTH/ });
+  await expect(subject).toContainText('CAPS-5-Y27');
+  await expect(subject).toContainText('Live:4;Self-Paced:2');
   await steps.getByRole('button', { name: /Phases/ }).click();
   await expect(page.getByRole('region', { name: 'Phases table' }).getByRole('row', { name: /Example Phase/ })).toContainText('CAPS-5-Y27');
   await steps.getByRole('button', { name: /Allocations/ }).click();

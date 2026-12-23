@@ -118,22 +118,36 @@ export function allocateProgrammes(data: SetupData, programmeCode = '') {
     return { additions, unlinked, overCapacity, missingPeriods };
 }
 
+function canLinkSubjects(data: SetupData, programme: SetupRow) {
+    return programme.AcademicYear === setupYear && Boolean(programme.Grade) && programmeModes(data, programme)?.length !== 0;
+}
+
+export function subjectMatchesProgramme(data: SetupData, subject: SetupRow, programme: SetupRow) {
+    return splitValues(subject.Grades).includes(programme.Grade) && splitValues(subject.Curricula).includes(programme.Curriculum) &&
+        canLinkSubjects(data, programme);
+}
+
 export function linkSetupRecords(name: 'programmes' | 'phases' | 'teachers', data: SetupData, changedSubjects?: ReadonlySet<string>) {
-    const yearProgrammes = data.programmes.filter(programme => programme.AcademicYear === setupYear && programme.Grade &&
-        programmeModes(data, programme)?.length !== 0);
+    const yearProgrammes = data.programmes.filter(programme => canLinkSubjects(data, programme));
     const phases = new Map(data.phases.map(phase => [phase.Code, phase]));
     const subjectNames = new Map(data.subjects.map(subject => [subject.CourseCode, subject.CourseSubjectName]));
     let linked = 0;
     let unresolved = 0;
     const rows = data[name].map(row => {
         if (name === 'programmes') {
-            if (row.AcademicYear !== setupYear || !row.Grade || programmeModes(data, row)?.length === 0) return row;
             const existing = splitValues(row.SubjectCodes);
-            if (existing.length && !changedSubjects) return row;
-            const candidates = data.subjects.filter(subject =>
+            const eligible = canLinkSubjects(data, row);
+            const candidates = eligible && (!existing.length || changedSubjects) ? data.subjects.filter(subject =>
                 (!existing.length || changedSubjects?.has(subject.CourseCode)) && !existing.includes(subject.CourseCode) &&
-                splitValues(subject.Grades).includes(row.Grade) && splitValues(subject.Curricula).includes(row.Curriculum));
-            if (!candidates.length) { if (!existing.length) unresolved++; return row; }
+                subjectMatchesProgramme(data, subject, row)) : [];
+            if (!candidates.length) {
+                if (eligible && !existing.length) unresolved++;
+                if (!existing.some(code => changedSubjects?.has(code))) return row;
+                const names = existing.map(code => subjectNames.get(code) ?? code).join(';');
+                if (names === row.SubjectNames) return row;
+                linked++;
+                return { ...row, SubjectNames: names };
+            }
             linked++;
             const codes = [...existing, ...candidates.map(subject => subject.CourseCode)];
             return { ...row, SubjectCodes: codes.join(';'), SubjectNames: codes.map(code => subjectNames.get(code) ?? code).join(';') };
@@ -166,10 +180,7 @@ export function updateSetupLinks(data: SetupData, previous: SetupData): SetupDat
     const programmesChanged = data.programmes !== previous.programmes;
     if (subjectsChanged || programmesChanged) {
         const before = new Map(previous.subjects.map(subject => [subject.CourseCode, subject]));
-        const changedSubjects = new Set(data.subjects.filter(subject => {
-            const prior = before.get(subject.CourseCode);
-            return !prior || prior.Curricula !== subject.Curricula || prior.Grades !== subject.Grades;
-        }).map(subject => subject.CourseCode));
+        const changedSubjects = new Set(data.subjects.filter(subject => before.get(subject.CourseCode) !== subject).map(subject => subject.CourseCode));
         const programmes = linkSetupRecords('programmes', data, changedSubjects);
         if (programmes.linked) data = { ...data, programmes: programmes.rows };
     }

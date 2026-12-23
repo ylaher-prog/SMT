@@ -9,7 +9,7 @@ import {
     baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, gradeReferences, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, programmeAllowsMode, synchronizeProgrammes,
     type BaseItemCollection, type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
-import { allocateProgrammes, linkClassGroups, linkSetupRecords, updateSetupLinks } from '../utils/allocation2027';
+import { allocateProgrammes, linkClassGroups, linkSetupRecords, subjectMatchesProgramme, updateSetupLinks } from '../utils/allocation2027';
 import { importSetupTableCsv, nativeImportLabel, writeSetupTableCsv } from '../utils/setupTableCsv2027';
 import { setupViewColumns } from './setupTableColumns2027';
 
@@ -42,11 +42,10 @@ async function readSavedSetup(response: Response): Promise<Setup2027> {
     return result;
 }
 
-function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGrade, onRemoveCurriculum, onRemoveAll, onOpenLatest, downloadCsv, actions }: {
+function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCurriculum, onRemoveAll, onOpenLatest, downloadCsv, actions }: {
     name: CollectionName;
     data: SetupData;
     onChange: (rows: SetupRow[]) => void;
-    onLinkSubject: (subject: SetupRow, programmeCodes: string[]) => void;
     onImport: (file?: File) => Promise<string[] | undefined>;
     onRemoveGrade: (grade: string, replacement?: string) => Promise<EntryRemoval>;
     onRemoveCurriculum: (id: string) => Promise<EntryRemoval>;
@@ -60,7 +59,6 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
     const [removalResult, setRemovalResult] = useState<SaveResult>();
     const [query, setQuery] = useState('');
     const [recentGrades, setRecentGrades] = useState<ReadonlySet<string>>(new Set());
-    const [subjectProgrammes, setSubjectProgrammes] = useState<string[]>([]);
     const [subjectPeriods, setSubjectPeriods] = useState<SubjectPeriodInput[]>([]);
     const [page, setPage] = useState(0);
     const [replacementGrade, setReplacementGrade] = useState('');
@@ -110,6 +108,8 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
     const editing = Boolean(editor);
     const editedGrade = name === 'grades' && editor && editor.index >= 0 ? data.grades[editor.index]?.Grade : undefined;
     const gradeLinks = editedGrade ? gradeReferences(data, editedGrade) : [];
+    const subjectProgrammes = name === 'subjects' && editor ? data.programmes.filter(programme =>
+        splitValues(programme.SubjectCodes).includes(editor.row.CourseCode?.trim()) || subjectMatchesProgramme(data, editor.row, programme)) : [];
     useEffect(() => {
         if (editing) editorHeading.current?.focus();
     }, [editing]);
@@ -145,14 +145,11 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
         onChange(editor.index < 0 ? [...data[name], row] : data[name].map(
             (item, index) => index === editor.index ? row : item,
         ));
-        if (name === 'subjects') onLinkSubject(row, subjectProgrammes);
         setEditor(undefined);
     }
 
     function openEditor(index: number, row: SetupRow) {
         if (name === 'subjects') setSubjectPeriods([...periodLimits(row.Periods)].map(([mode, periods]) => ({ mode, periods: String(periods) })));
-        setSubjectProgrammes(data.programmes.filter(programme => splitValues(programme.SubjectCodes).includes(row.CourseCode))
-            .map(programme => programme.Code));
         setReplacementGrade('');
         setEntryRemoval(undefined);
         setEditor({ index, row });
@@ -253,7 +250,7 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
                 <form onSubmit={saveRow} className="border-y border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/60">
                     <h5 ref={editorHeading} tabIndex={-1} className="mb-3 text-sm font-semibold">{editor.index < 0 ? 'New entry' : 'Edit entry'}</h5>
                     <div className="grid gap-3 md:grid-cols-2">
-                        {columns.filter(([key]) => key !== 'SubjectNames' && key !== 'SourceCode' && (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Periods'].includes(key))).map(([key, label]) => {
+                        {columns.filter(([key]) => key !== 'SubjectNames' && key !== 'SourceCode' && (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Curricula', 'Grades', 'Periods'].includes(key))).map(([key, label]) => {
                             const listReference = listReferences[key];
                             const reference = (key !== primaryField || name === 'allocations') && references[key];
                             const value = editor.row[key] ?? '';
@@ -299,19 +296,38 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
                                 {listReference && <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">Select one or more entries.</span>}
                             </label>;
                         })}
-                        {name === 'subjects' && <label className="text-sm font-medium">Linked programmes
-                            <select multiple size={5} className={fieldStyle} value={subjectProgrammes}
-                                onChange={event => setSubjectProgrammes(Array.from(event.currentTarget.selectedOptions as HTMLCollectionOf<HTMLOptionElement>, option => option.value))}>
-                                {data.programmes.map(programme => <option key={programme.Code} value={programme.Code}>
-                                    {programme.Code} · {programme.ProgramName}
-                                </option>)}
-                            </select>
-                            <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">Classes using these programmes inherit the subject unless they have a custom subject list.</span>
-                        </label>}
+                        {name === 'subjects' && (['Curricula', 'Grades'] as const).map(field => {
+                            const selected = new Set(splitValues(editor.row[field]));
+                            const choices = field === 'Curricula' ? data.curricula.map(row => ({ value: row.CurriculumName, id: row.ID })) :
+                                [...data.grades].sort((left, right) => baseItemColumns.compare(left.Grade, right.Grade))
+                                    .map(row => ({ value: row.Grade, id: row.Grade }));
+                            return <fieldset key={field} className="min-w-0 rounded-md border border-slate-200 px-3 py-2 dark:border-slate-700">
+                                <legend className="px-1 text-sm font-medium">{field}</legend>
+                                <div className="flex max-h-36 flex-wrap content-start gap-x-4 gap-y-2 overflow-auto py-1">
+                                    {choices.map(({ value, id }) => <label key={id} className="inline-flex items-center gap-2 text-sm">
+                                        <input type="checkbox" className="accent-brand-primary" checked={selected.has(value)} onChange={event => {
+                                            if (event.currentTarget.checked) selected.add(value);
+                                            else selected.delete(value);
+                                            setEditor({ ...editor, row: { ...editor.row, [field]: [...selected].join(';') } });
+                                        }} />
+                                        {field === 'Curricula' ? <AcademicColourLabel kind="curriculum" value={id}>{value}</AcademicColourLabel> : value}
+                                    </label>)}
+                                </div>
+                            </fieldset>;
+                        })}
                     </div>
                     {name === 'subjects' && <div className="mt-4 space-y-4">
-                        <p className="text-sm text-slate-600 dark:text-slate-300">Team and team leader are set in Teachers.</p>
                         <SubjectPeriodsFields modes={data.modes.map(row => row.Mode)} entries={subjectPeriods} onChange={setSubjectPeriods} />
+                        <section aria-label="Programme links" className="space-y-2 rounded-md border border-slate-200 p-3 text-sm dark:border-slate-700">
+                            <h6 className="font-semibold">Programme links on save</h6>
+                            {subjectProgrammes.length ? <ul className="flex max-h-32 flex-wrap gap-2 overflow-auto">
+                                {subjectProgrammes.map(programme => <li key={programme.Code} className="rounded bg-slate-100 px-2 py-1 dark:bg-slate-800">
+                                    {programme.ProgramName || programme.Code}
+                                </li>)}
+                            </ul> : <p>{editor.row.Curricula && editor.row.Grades
+                                ? 'No generated programme matches these selections.'
+                                : 'Select a curriculum and grade to see matching programmes.'}</p>}
+                        </section>
                     </div>}
                     {gradeLinks.length > 0 && <div className="mt-4 space-y-2">
                         <p className="text-sm">This grade is used in {gradeLinks.join(', ')}. Choose a replacement to move the links and remove the old grade.</p>
@@ -803,20 +819,6 @@ export default function AcademicSetup2027() {
                                             {(!data.groups.length || !data.teachers.length) && <p className="w-full text-sm text-slate-600 dark:text-slate-300">Add class groups in step 4 and link teachers to programmes in step 6.</p>}
                                         </div>
                                     ) : undefined}
-                                    onLinkSubject={(subject, codes) => setData(previous => ({
-                                        ...previous,
-                                        programmes: previous.programmes.map(programme => {
-                                            const linked = new Set(splitValues(programme.SubjectCodes));
-                                            if (codes.includes(programme.Code)) linked.add(subject.CourseCode);
-                                            else linked.delete(subject.CourseCode);
-                                            const names = new Map(previous.subjects.map(row => [row.CourseCode, row.CourseSubjectName]));
-                                            return {
-                                                ...programme,
-                                                SubjectCodes: [...linked].join(';'),
-                                                SubjectNames: [...linked].map(code => names.get(code) ?? code).join(';'),
-                                            };
-                                        }),
-                                    }))}
                                     onChange={rows => { setSaveError(''); setData(previous => ({ ...previous, [name]: rows })); setNotice(''); setError(''); }} />
                             </div>)}
                         {summary && <>

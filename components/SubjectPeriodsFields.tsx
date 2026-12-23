@@ -1,3 +1,5 @@
+import { AcademicColourLabel } from './AcademicColours';
+
 export interface SubjectPeriodInput {
     mode: string;
     periods: string;
@@ -8,33 +10,31 @@ export default function SubjectPeriodsFields({ modes, entries, onChange }: {
     entries: SubjectPeriodInput[];
     onChange: (entries: SubjectPeriodInput[]) => void;
 }) {
-    const input = 'w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-800';
-    const button = 'rounded-md border border-slate-300 px-2.5 py-1.5 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
+    const periods = new Map(entries.map(entry => [entry.mode, entry.periods]));
+    const availableModes = [...new Set([...modes, ...periods.keys()])];
     return (
         <fieldset className="space-y-3 border-t border-slate-200 pt-3 dark:border-slate-700">
             <legend className="pr-2 text-sm font-semibold">Weekly periods by delivery mode</legend>
-            {entries.map((entry, index) => (
-                <div key={index} className="flex flex-wrap items-end gap-2">
-                    <label className="grid min-w-36 grow gap-1 text-sm">Delivery mode
-                        <select className={input} required value={entry.mode} onChange={event =>
-                            onChange(entries.map((item, i) => i === index ? { ...item, mode: event.target.value } : item))}>
-                            <option value="">Choose a mode</option>
-                            {entry.mode && !modes.includes(entry.mode) && <option value={entry.mode}>{entry.mode}</option>}
-                            {modes.filter(mode => mode === entry.mode || !entries.some(item => item.mode === mode)).map(mode =>
-                                <option key={mode} value={mode}>{mode}</option>)}
-                        </select>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {availableModes.map(mode => (
+                    <label key={mode} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm dark:border-slate-700">
+                        <AcademicColourLabel kind="mode" value={mode}>{mode}</AcademicColourLabel>
+                        <input type="number" min="0" max="10000" step="1" value={periods.get(mode) ?? ''}
+                            aria-label={`Weekly periods for ${mode}`}
+                            className="w-20 rounded-md border border-slate-300 bg-white px-2 py-1.5 dark:border-slate-600 dark:bg-slate-800"
+                            onChange={event => {
+                                const value = event.currentTarget.value;
+                                if (value === '') periods.delete(mode);
+                                else periods.set(mode, value);
+                                onChange(availableModes.flatMap(mode => {
+                                    const value = periods.get(mode);
+                                    return value === undefined ? [] : [{ mode, periods: value }];
+                                }));
+                            }} />
                     </label>
-                    <label className="grid w-28 gap-1 text-sm">Weekly periods
-                        <input className={input} type="number" min="0" step="1" max="10000" required
-                            value={entry.periods} onChange={event =>
-                                onChange(entries.map((item, i) => i === index ? { ...item, periods: event.target.value } : item))} />
-                    </label>
-                    <button type="button" className={button} aria-label={`Remove period row ${index + 1}`}
-                        onClick={() => onChange(entries.filter((_, i) => i !== index))}>Remove</button>
-                </div>
-            ))}
-            <button type="button" className={button} disabled={entries.length >= modes.length}
-                onClick={() => onChange([...entries, { mode: '', periods: '' }])}>Add delivery mode</button>
+                ))}
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300">Leave the field blank for any mode you aren’t setting up.</p>
         </fieldset>
     );
 }
