@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { prefillProgrammeRules, restoreProgrammeGrades } from '../utils/prefillProgrammeRules2027';
 import { AcademicColourLabel } from './AcademicColours';
-import { programmeAllowsMode, synchronizeProgrammes, type ProgrammeRule, type SetupData } from '../utils/academicSetup2027';
+import { programmeAllowsMode, setupYear, synchronizeProgrammes, type ProgrammeRule, type SetupData } from '../utils/academicSetup2027';
 
 const gradeOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const input = 'rounded-md border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800';
@@ -24,6 +24,8 @@ function CurriculumRules({ data, curriculumId, onApply }: {
     const picked = offeredGrades.length;
     const incomplete = offeredGrades.some(([, modes]) => !modes.length);
     const curriculum = data.curricula.find(row => row.ID === curriculumId);
+    const programmesNeedGrades = data.programmes.some(row => row.AcademicYear === setupYear &&
+        row.Curriculum === curriculum?.CurriculumName && !row.Grade);
     const nextKey = JSON.stringify(offeredGrades.sort(([a], [b]) => a.localeCompare(b)));
     const savedKey = JSON.stringify((saved?.grades ?? []).map(row => [row.grade, row.modes]).sort(([a], [b]) => String(a).localeCompare(String(b))));
     const changed = nextKey !== savedKey;
@@ -101,11 +103,16 @@ function CurriculumRules({ data, curriculumId, onApply }: {
                     </tbody>
                 </table>
             </div>
+            {programmesNeedGrades && <p className="text-sm text-slate-600 dark:text-slate-300">
+                You can save these rules now. To generate programmes for this curriculum, first assign grades to its existing programmes.
+            </p>}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <p role="status" className="text-sm text-slate-600 dark:text-slate-300">
                     {incomplete ? 'Choose a delivery mode for each selected grade.' : `${picked} ${picked === 1 ? 'grade' : 'grades'} selected`}
                 </p>
-                <button type="submit" className={action} disabled={!changed || incomplete}>Apply rules and generate programmes</button>
+                <button type="submit" className={action} disabled={!changed || incomplete}>
+                    {programmesNeedGrades ? 'Apply rules' : 'Apply rules and generate programmes'}
+                </button>
             </div>
         </form>
     );
@@ -130,8 +137,6 @@ export default function ProgrammeRules2027({ data, onApply }: {
     }
     const current = data.curricula.find(row => row.ID === selected) ?? data.curricula[0];
     const ready = current && data.grades.length > 0 && data.modes.length > 0;
-    const programmesNeedGrades = Boolean(current && data.programmes.some(row =>
-        row.Curriculum === current.CurriculumName && !row.Grade));
     const currentRule = data.programmeRules?.find(rule => rule.curriculumId === current?.ID);
     return (
         <section aria-label="Programme rules" className="rounded-lg border border-slate-200 p-4 dark:border-slate-700">
@@ -171,11 +176,9 @@ export default function ProgrammeRules2027({ data, onApply }: {
                         onApply(gradePreview.data, `${gradePreview.matches.length} programme grades linked · ${gradePreview.review.length} programmes need grade review · ${gradePreview.needsReview} rules need delivery mode review.`);
                     }}>Apply grade links and rules</button>}
                 </section>}
-                {programmesNeedGrades ? <p className="mt-3 text-sm font-medium">
-                    Use Auto-link grades or assign grades in Programmes before generating programmes for this curriculum.
-                </p> : <div key={JSON.stringify([current.ID, currentRule?.grades])}>
+                <div key={JSON.stringify([current.ID, currentRule?.grades])}>
                     <CurriculumRules data={data} curriculumId={current.ID} onApply={onApply} />
-                </div>}
+                </div>
             </>}
         </section>
     );
