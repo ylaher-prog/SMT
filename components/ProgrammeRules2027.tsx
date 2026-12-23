@@ -122,7 +122,7 @@ export default function ProgrammeRules2027({ data, onApply }: {
     return (
         <section aria-label="Programme rules" className="rounded-lg border border-slate-200 p-4 dark:border-slate-700">
             <h4 className="font-semibold">Programme rules</h4>
-            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Choose the grades a curriculum offers and the delivery modes allowed for each grade.</p>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Choose the grades and delivery modes for each curriculum. Apply your choices to generate one programme per selected grade with all its allowed modes.</p>
             {pending.length > 0 && <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
                 <p className="font-medium">Confirm delivery modes for these grades</p>
                 <ul className="mt-1 list-disc pl-5">{pending.map(item => <li key={item}>{item}</li>)}</ul>

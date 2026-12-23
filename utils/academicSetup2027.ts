@@ -89,6 +89,58 @@ export const isTeacherAvailable = (row: SetupRow) => !/^(on leave|exited|inactiv
 
 export const splitValues = (value = '') => value.split(';').map(item => item.trim()).filter(Boolean);
 
+export function gradeReferences(data: SetupData, grade: string) {
+    return [
+        ['programmes', data.programmes.filter(row => row.Grade === grade).length],
+        ['curriculum rules', (data.programmeRules ?? []).filter(rule => rule.grades.some(row => row.grade === grade)).length],
+        ['subjects', data.subjects.filter(row => splitValues(row.Grades).includes(grade)).length],
+        ['phases', data.phases.filter(row => splitValues(row.Grades).includes(grade)).length],
+        ['teacher preferences', data.teachers.filter(row => splitValues(row.PreferredGrades).includes(grade)).length],
+    ].flatMap(([label, count]) => count ? [`${count} ${label}`] : []);
+}
+
+export function removeGrade(data: SetupData, grade: string, replacement?: string): SetupData {
+    const grades = data.grades.filter(row => row.Grade !== grade);
+    const references = gradeReferences(data, grade);
+    if (!replacement) {
+        if (references.length) throw new Error(`${grade} is used in ${references.join(', ')}. Choose a replacement grade first.`);
+        return { ...data, grades };
+    }
+    if (!grades.some(row => row.Grade === replacement)) throw new Error('Choose an existing replacement grade.');
+    const programmeKeys = new Set(data.programmes.filter(row => row.Grade === replacement)
+        .map(row => JSON.stringify([row.AcademicYear, row.Curriculum])));
+    const conflict = data.programmes.find(row => row.Grade === grade &&
+        programmeKeys.has(JSON.stringify([row.AcademicYear, row.Curriculum])));
+    if (conflict) throw new Error(`${conflict.Curriculum} already has a programme for ${replacement} in ${conflict.AcademicYear}. Resolve the overlapping programmes first.`);
+    const replaceInList = (value: string | undefined) => [...new Set(splitValues(value)
+        .map(item => item === grade ? replacement : item))].join(';');
+    const replaceListField = (rows: SetupRow[], field: string) => rows.map(row =>
+        splitValues(row[field]).includes(grade) ? { ...row, [field]: replaceInList(row[field]) } : row);
+    const programmeRules = data.programmeRules?.map(rule => {
+        const source = rule.grades.find(row => row.grade === grade);
+        if (!source) return rule;
+        const target = rule.grades.find(row => row.grade === replacement);
+        if (target && (target.modes.length !== source.modes.length || source.modes.some(mode => !target.modes.includes(mode)))) {
+            const curriculum = data.curricula.find(row => row.ID === rule.curriculumId)?.CurriculumName ?? rule.curriculumId;
+            throw new Error(`${curriculum} uses different modes for these grades. Align their modes in Programme Rules first.`);
+        }
+        return { ...rule, grades: target ? rule.grades.filter(row => row !== source) :
+            rule.grades.map(row => row === source ? { ...row, grade: replacement } : row) };
+    });
+    return {
+        ...data,
+        grades,
+        programmeRules,
+        programmes: data.programmes.map(row => row.Grade === grade ? {
+            ...row, Grade: replacement,
+            ProgramName: row.ProgramName === `${row.Curriculum} · ${grade}` ? `${row.Curriculum} · ${replacement}` : row.ProgramName,
+        } : row),
+        subjects: replaceListField(data.subjects, 'Grades'),
+        phases: replaceListField(data.phases, 'Grades'),
+        teachers: replaceListField(data.teachers, 'PreferredGrades'),
+    };
+}
+
 function findProgrammeRule(data: SetupData, programme?: SetupRow) {
     if (!programme || programme.AcademicYear !== setupYear) return undefined;
     const curriculum = data.curricula.find(item => item.CurriculumName === programme.Curriculum);
