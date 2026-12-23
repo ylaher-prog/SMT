@@ -16,6 +16,7 @@ import { useSharedAllocationPlan } from './utils/useSharedAllocationPlan';
 import { loadSampleAllocationPlan } from './utils/allocationPlan';
 import { academicSetupDraft, initialAcademicSetup, seniorGroups, type AcademicSetup } from './utils/academicSetup';
 import { seniorPlanScope } from './utils/sharedAllocationPlan';
+import { clearBrowserWorkspace, useBrowserWorkspace, useWorkspaceField } from './utils/useBrowserWorkspace';
 import { useAcademicSetup } from './utils/useAcademicSetup';
 import { learnerAnalyticsAdminPage, learnerAnalyticsPage } from './utils/learnerAnalytics';
 import { sandboxSessionPath, type SandboxIdentity } from './utils/sandboxAccess';
@@ -47,6 +48,48 @@ const LoadingFallback: React.FC = () => (
         <p>Loading page...</p>
     </div>
 );
+
+function createBrowserWorkspace() {
+    return {
+        allTeachers: MOCK_TEACHERS,
+        allAcademicStructure: MOCK_ACADEMIC_STRUCTURE,
+        allPhaseStructures: MOCK_PHASE_STRUCTURES,
+        allClassGroups: MOCK_CLASS_GROUPS,
+        allAllocations: loadSampleAllocationPlan(),
+        allLeaveRequests: [] as LeaveRequest[],
+        allObservations: [] as Observation[],
+        allProcurementRequests: MOCK_PROCUREMENT_REQUESTS,
+        allParentQueries: MOCK_PARENT_QUERIES,
+        allTimeGrids: DEFAULT_TIME_GRIDS,
+        allTimeConstraints: [] as TimeConstraint[],
+        allTimetableHistory: [] as TimetableHistoryEntry[],
+        allTaskBoards: MOCK_TASK_BOARDS,
+        allWorkflows: MOCK_WORKFLOWS,
+        allAllocationSettings: DEFAULT_ALLOCATION_SETTINGS,
+        allGeneralSettings: DEFAULT_GENERAL_SETTINGS,
+        allMonitoringTemplates: DEFAULT_MONITORING_TEMPLATES,
+        allAuditLog: [] as AuditLog[],
+        allNotifications: [] as Notification[],
+        allDocuments: MOCK_DOCUMENTS,
+        allChangeRequests: MOCK_CHANGE_REQUESTS,
+        allParentQuerySlaSettings: MOCK_PARENT_QUERY_SLA_SETTINGS,
+        allLeavePolicies: MOCK_LEAVE_POLICIES,
+        allVendors: MOCK_VENDORS,
+        allBudgets: MOCK_BUDGETS,
+        allRateCards: MOCK_RATE_CARDS,
+        allPayrollHistory: [] as PayrollRun[],
+        allWorkflowTemplates: MOCK_WORKFLOW_TEMPLATES,
+        allVacancies: MOCK_VACANCIES,
+        allApplications: MOCK_APPLICATIONS,
+        allInterviews: MOCK_INTERVIEWS,
+        allCpdCourses: MOCK_CPD_COURSES,
+        allTeacherCpdRecords: MOCK_TEACHER_CPD_RECORDS,
+        allAssets: MOCK_ASSETS,
+        allAssetAssignments: MOCK_ASSET_ASSIGNMENTS,
+        allPrograms: MOCK_PROGRAMS,
+        candidates: MOCK_CANDIDATES,
+    };
+}
 
 function settingsYearFromUrl() {
     const year = new URLSearchParams(window.location.search).get('settings');
@@ -113,50 +156,53 @@ const App: React.FC = () => {
         }
     }, [isDarkMode]);
 
-    // Global, non-tenant-specific state
-    const [allTeachers, setAllTeachers] = useState<Teacher[]>(MOCK_TEACHERS);
-    const [allAcademicStructure, setAllAcademicStructure] = useState<AcademicStructure>(MOCK_ACADEMIC_STRUCTURE);
-    const [allPhaseStructures, setAllPhaseStructures] = useState<PhaseStructure[]>(MOCK_PHASE_STRUCTURES);
-    const [allClassGroups, setAllClassGroups] = useState<ClassGroup[]>(MOCK_CLASS_GROUPS);
-    const [allAllocations, setAllAllocations] = useState<TeacherAllocation[]>(loadSampleAllocationPlan);
-    const [allLeaveRequests, setAllLeaveRequests] = useState<LeaveRequest[]>([]);
-    const [allObservations, setAllObservations] = useState<Observation[]>([]);
-    const [allProcurementRequests, setAllProcurementRequests] = useState<ProcurementRequest[]>(MOCK_PROCUREMENT_REQUESTS);
-    const [allParentQueries, setAllQueries] = useState<ParentQuery[]>(MOCK_PARENT_QUERIES);
-    const [allTimeGrids, setAllTimeGrids] = useState<TimeGrid[]>(DEFAULT_TIME_GRIDS);
-    const [allTimeConstraints, setAllTimeConstraints] = useState<TimeConstraint[]>([]);
-    const [allTimetableHistory, setAllTimetableHistory] = useState<TimetableHistoryEntry[]>([]);
-    const [allTaskBoards, setAllBoards] = useState<TaskBoard[]>(MOCK_TASK_BOARDS);
-    const [allWorkflows, setAllWorkflows] = useState<Workflow[]>(MOCK_WORKFLOWS);
-    // FIX: Initialize useState with an array as the type is `AllocationSettings[]`.
-    const [allAllocationSettings, setAllAllocationSettings] = useState<AllocationSettings[]>(DEFAULT_ALLOCATION_SETTINGS);
-    // FIX: Initialize useState with an array as the type is `GeneralSettings[]`.
-    const [allGeneralSettings, setAllGeneralSettings] = useState<GeneralSettings[]>(DEFAULT_GENERAL_SETTINGS);
-    const [allMonitoringTemplates, setAllMonitoringTemplates] = useState<MonitoringTemplate[]>(DEFAULT_MONITORING_TEMPLATES);
-    const [allAuditLog, setAllAuditLog] = useState<AuditLog[]>([]);
-    const [allNotifications, setAllNotifications] = useState<Notification[]>([]);
-    const [allDocuments, setAllDocuments] = useState<TeacherDocument[]>(MOCK_DOCUMENTS);
-    const [allChangeRequests, setAllChangeRequests] = useState<ProfileChangeRequest[]>(MOCK_CHANGE_REQUESTS);
-    const [allParentQuerySlaSettings, setAllParentQuerySlaSettings] = useState<ParentQuerySlaSetting[]>(MOCK_PARENT_QUERY_SLA_SETTINGS);
-    const [allLeavePolicies, setAllLeavePolicies] = useState<LeavePolicy[]>(MOCK_LEAVE_POLICIES);
-    const [allVendors, setAllVendors] = useState<Vendor[]>(MOCK_VENDORS);
-    const [allBudgets, setAllBudgets] = useState<Budget[]>(MOCK_BUDGETS);
-    const [allRateCards, setAllRateCards] = useState<RateCard[]>(MOCK_RATE_CARDS);
-    const [allPayrollHistory, setAllPayrollHistory] = useState<PayrollRun[]>([]);
-    const [allWorkflowTemplates, setAllWorkflowTemplates] = useState<WorkflowTemplate[]>(MOCK_WORKFLOW_TEMPLATES);
-    const [allVacancies, setAllVacancies] = useState<Vacancy[]>(MOCK_VACANCIES);
-    const [allApplications, setAllApplications] = useState<Application[]>(MOCK_APPLICATIONS);
-    const [allInterviews, setAllInterviews] = useState<Interview[]>(MOCK_INTERVIEWS);
-    const [allCpdCourses, setAllCpdCourses] = useState<CpdCourse[]>(MOCK_CPD_COURSES);
-    const [allTeacherCpdRecords, setAllTeacherCpdRecords] = useState<TeacherCpdRecord[]>(MOCK_TEACHER_CPD_RECORDS);
-    const [allAssets, setAllAssets] = useState<Asset[]>(MOCK_ASSETS);
-    const [allAssetAssignments, setAllAssetAssignments] = useState<AssetAssignment[]>(MOCK_ASSET_ASSIGNMENTS);
-    // FIX: Add state for programs to pass to Settings component
-    const [allPrograms, setAllPrograms] = useState<Program[]>(MOCK_PROGRAMS);
+    const workspaceAccount = isHostedSandbox ? sandboxIdentity &&
+        `${sandboxIdentity.email}:${sandboxIdentity.isSuperAdmin ? 'admin' : 'staff'}` : 'sample';
+    const workspace = useBrowserWorkspace(workspaceAccount, createBrowserWorkspace, (_state, changes) => {
+        if (!changes.allTeachers) return changes;
+        return { ...changes, allTeachers: changes.allTeachers.map(teacher => {
+            const { passwordHash: _passwordHash, ...record } = teacher;
+            return record;
+        }) };
+    });
+    const [allTeachers, setAllTeachers] = useWorkspaceField(workspace.state, workspace.setState, 'allTeachers');
+    const [allAcademicStructure, setAllAcademicStructure] = useWorkspaceField(workspace.state, workspace.setState, 'allAcademicStructure');
+    const [allPhaseStructures, setAllPhaseStructures] = useWorkspaceField(workspace.state, workspace.setState, 'allPhaseStructures');
+    const [allClassGroups, setAllClassGroups] = useWorkspaceField(workspace.state, workspace.setState, 'allClassGroups');
+    const [allAllocations, setAllAllocations] = useWorkspaceField(workspace.state, workspace.setState, 'allAllocations');
+    const [allLeaveRequests, setAllLeaveRequests] = useWorkspaceField(workspace.state, workspace.setState, 'allLeaveRequests');
+    const [allObservations, setAllObservations] = useWorkspaceField(workspace.state, workspace.setState, 'allObservations');
+    const [allProcurementRequests, setAllProcurementRequests] = useWorkspaceField(workspace.state, workspace.setState, 'allProcurementRequests');
+    const [allParentQueries, setAllQueries] = useWorkspaceField(workspace.state, workspace.setState, 'allParentQueries');
+    const [allTimeGrids, setAllTimeGrids] = useWorkspaceField(workspace.state, workspace.setState, 'allTimeGrids');
+    const [allTimeConstraints, setAllTimeConstraints] = useWorkspaceField(workspace.state, workspace.setState, 'allTimeConstraints');
+    const [allTimetableHistory, setAllTimetableHistory] = useWorkspaceField(workspace.state, workspace.setState, 'allTimetableHistory');
+    const [allTaskBoards, setAllBoards] = useWorkspaceField(workspace.state, workspace.setState, 'allTaskBoards');
+    const [allWorkflows, setAllWorkflows] = useWorkspaceField(workspace.state, workspace.setState, 'allWorkflows');
+    const [allAllocationSettings, setAllAllocationSettings] = useWorkspaceField(workspace.state, workspace.setState, 'allAllocationSettings');
+    const [allGeneralSettings, setAllGeneralSettings] = useWorkspaceField(workspace.state, workspace.setState, 'allGeneralSettings');
+    const [allMonitoringTemplates, setAllMonitoringTemplates] = useWorkspaceField(workspace.state, workspace.setState, 'allMonitoringTemplates');
+    const [allAuditLog, setAllAuditLog] = useWorkspaceField(workspace.state, workspace.setState, 'allAuditLog');
+    const [allNotifications, setAllNotifications] = useWorkspaceField(workspace.state, workspace.setState, 'allNotifications');
+    const [allDocuments, setAllDocuments] = useWorkspaceField(workspace.state, workspace.setState, 'allDocuments');
+    const [allChangeRequests, setAllChangeRequests] = useWorkspaceField(workspace.state, workspace.setState, 'allChangeRequests');
+    const [allParentQuerySlaSettings, setAllParentQuerySlaSettings] = useWorkspaceField(workspace.state, workspace.setState, 'allParentQuerySlaSettings');
+    const [allLeavePolicies, setAllLeavePolicies] = useWorkspaceField(workspace.state, workspace.setState, 'allLeavePolicies');
+    const [allVendors, setAllVendors] = useWorkspaceField(workspace.state, workspace.setState, 'allVendors');
+    const [allBudgets, setAllBudgets] = useWorkspaceField(workspace.state, workspace.setState, 'allBudgets');
+    const [allRateCards, setAllRateCards] = useWorkspaceField(workspace.state, workspace.setState, 'allRateCards');
+    const [allPayrollHistory, setAllPayrollHistory] = useWorkspaceField(workspace.state, workspace.setState, 'allPayrollHistory');
+    const [allWorkflowTemplates, setAllWorkflowTemplates] = useWorkspaceField(workspace.state, workspace.setState, 'allWorkflowTemplates');
+    const [allVacancies, setAllVacancies] = useWorkspaceField(workspace.state, workspace.setState, 'allVacancies');
+    const [allApplications, setAllApplications] = useWorkspaceField(workspace.state, workspace.setState, 'allApplications');
+    const [allInterviews, setAllInterviews] = useWorkspaceField(workspace.state, workspace.setState, 'allInterviews');
+    const [allCpdCourses, setAllCpdCourses] = useWorkspaceField(workspace.state, workspace.setState, 'allCpdCourses');
+    const [allTeacherCpdRecords, setAllTeacherCpdRecords] = useWorkspaceField(workspace.state, workspace.setState, 'allTeacherCpdRecords');
+    const [allAssets, setAllAssets] = useWorkspaceField(workspace.state, workspace.setState, 'allAssets');
+    const [allAssetAssignments, setAllAssetAssignments] = useWorkspaceField(workspace.state, workspace.setState, 'allAssetAssignments');
+    const [allPrograms, setAllPrograms] = useWorkspaceField(workspace.state, workspace.setState, 'allPrograms');
+    const [candidates, setCandidates] = useWorkspaceField(workspace.state, workspace.setState, 'candidates');
 
-
-    // Global state (non-data)
-    const [candidates, setCandidates] = useState<Candidate[]>(MOCK_CANDIDATES);
     const [currentAcademicYear, setCurrentAcademicYear] = useState<string>(allAcademicStructure.academicYears[0] || new Date().getFullYear().toString());
     const [selectedPhaseId, setSelectedPhaseId] = useState<string>('all');
     const [selectedCurriculum, setSelectedCurriculum] = useState<string>('all');
@@ -191,7 +237,7 @@ const App: React.FC = () => {
         setCurrentAcademicYear(previous => setup.academicYears.includes(previous) ? previous : setup.academicYears[0]);
     }, []);
 
-    const academicSetup = useAcademicSetup(isHostedSandbox, applyAcademicSetup);
+    const academicSetup = useAcademicSetup(isHostedSandbox && !!workspaceAccount && workspace.ready, applyAcademicSetup);
     const savedSetup = academicSetup.saved?.setup;
     const sharedGroupIds = useMemo(() => new Set(seniorGroups(savedSetup ?? initialAcademicSetup.setup).map(group => group.id)), [savedSetup]);
     const sharedPlan = useSharedAllocationPlan(
@@ -324,15 +370,15 @@ const App: React.FC = () => {
     }, [currentUser, academicStructure.positions, canManageSandbox, canViewLearnerAnalytics]);
     
     useEffect(() => {
-        if (!currentUser || !currentTenantId) return;
+        if (!workspace.ready || !currentUser || !currentTenantId) return;
 
-        // In a real app, you would fetch from the DB. Here we just use mock data.
+        // Seed the sample notification once per school.
         const mockInitialNotifications: Notification[] = [
             generateNotification(currentUser.id, 'newParentQuery', { parentName: 'Alice Johnson', studentName: 'Bob' }, currentTenantId),
-        ].map(n => ({...n, read: false}));
-        setAllNotifications(prev => [...prev.filter(n => n.tenantId !== currentTenantId), ...mockInitialNotifications]);
+        ].map(n => ({ ...n, id: `sample-parent-query-${currentTenantId}`, read: false }));
+        setAllNotifications(prev => prev.some(n => n.id === mockInitialNotifications[0].id) ? prev : [...prev, ...mockInitialNotifications]);
         
-    }, [currentUser, currentTenantId]);
+    }, [workspace.ready, currentUser, currentTenantId, setAllNotifications]);
 
 
     const sendNotification = useCallback(async (userId: string, type: Notification['type'], data: any) => {
@@ -346,14 +392,14 @@ const App: React.FC = () => {
              setAllNotifications(prev => [newNotifData, ...prev]);
         }
         console.log(`Mock DB Insert: Notification for ${userId} in tenant ${currentTenantId}`, newNotifData);
-    }, [currentUser, currentTenantId]);
+    }, [currentUser, currentTenantId, setAllNotifications]);
     
     const updateNotification = useCallback(async (notificationIds: string[], readStatus: boolean) => {
         setAllNotifications(prev =>
           prev.map(n => (notificationIds.includes(n.id) ? { ...n, read: readStatus } : n))
         );
         console.log(`Mock DB Update: Set notifications ${notificationIds.join(', ')} to read=${readStatus}`);
-    }, []);
+    }, [setAllNotifications]);
 
     const workloads = useMemo(() => calculateTeacherWorkloads(teachers, allocations, classGroups, academicStructure.subjects),
         [teachers, allocations, classGroups, academicStructure.subjects]);
@@ -398,24 +444,31 @@ const App: React.FC = () => {
         setAllAuditLog(prev => [newLog, ...prev]);
     }, [currentUser, currentTenantId]);
     
-    const resetStateToDefault = () => {
-        // This is a powerful "reset" button for the demo.
-        localStorage.clear();
-        window.location.reload();
+    const resetStateToDefault = async () => {
+        if (!workspaceAccount) return;
+        try {
+            await clearBrowserWorkspace(workspaceAccount);
+            localStorage.removeItem('smt.sample-allocation-plan.v1');
+            if (!isHostedSandbox) localStorage.removeItem('smt.setup-2027.v1');
+            window.location.reload();
+        } catch {
+            window.alert('This browser could not reset the saved workspace.');
+        }
     };
 
-    const handleSetAllocationSettings = (newSettingsForCurrentTenant: AllocationSettings) => {
+    const handleSetAllocationSettings = (next: AllocationSettings) => {
         if (!currentTenantId) return;
-        setAllAllocationSettings(prev => 
-            prev.map(s => s.tenantId === currentTenantId ? newSettingsForCurrentTenant : s)
-        );
+        setAllAllocationSettings(previous => [...previous.filter(item => item.tenantId !== currentTenantId),
+            { ...next, tenantId: currentTenantId }]);
     };
 
-    const handleSetGeneralSettings = (newSettingsForCurrentTenant: GeneralSettings) => {
+    const handleSetGeneralSettings = (update: React.SetStateAction<GeneralSettings>) => {
         if (!currentTenantId) return;
-        setAllGeneralSettings(prev =>
-            prev.map(s => s.tenantId === currentTenantId ? newSettingsForCurrentTenant : s)
-        );
+        setAllGeneralSettings(previous => {
+            const current = previous.find(item => item.tenantId === currentTenantId) ?? DEFAULT_GENERAL_SETTINGS[0];
+            const next = typeof update === 'function' ? update(current) : update;
+            return [...previous.filter(item => item.tenantId !== currentTenantId), { ...next, tenantId: currentTenantId }];
+        });
     };
 
     const showOverloadedTeachers = (teacherIds: string[]) => {
@@ -423,7 +476,7 @@ const App: React.FC = () => {
         setActivePage('academic-team');
     };
 
-    if (!currentUser || !currentTenantId) {
+    if (!workspace.ready || (isHostedSandbox && !sessionChecked) || !currentUser || !currentTenantId) {
         // In a real app, this would be a login screen or a tenant selection screen.
         return <div className="flex items-center justify-center h-screen">Loading user data or select a school...</div>;
     }
@@ -539,6 +592,7 @@ const App: React.FC = () => {
         <AcademicColoursProvider key={currentTenantId} tenant={currentTenantId}>
         <Layout
             activePage={activePage}
+            workspaceSave={workspaceAccount ? { status: workspace.status, error: workspace.error } : undefined}
             sharedSchool={currentTenantId === seniorPlanScope.tenantId && isHostedSandbox}
             setActivePage={page => {
                 if (page === 'settings' && activePage !== 'settings') {

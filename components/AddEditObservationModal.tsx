@@ -1,3 +1,4 @@
+import { workspaceAttachment } from '../utils/useBrowserWorkspace';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Modal from './Modal';
 import type { Teacher, Observation, AcademicStructure, PhaseStructure, MonitoringTemplate, FormField, ClassGroup, TeacherAllocation, Subject, EvidenceFile } from '../types';
@@ -240,10 +241,10 @@ const AddEditObservationModal: React.FC<AddEditObservationModalProps> = (props) 
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files) {
-            const files = Array.from(e.target.files);
+            const files = Array.from<File>(e.target.files);
             const newEvidenceFiles: EvidenceFile[] = files.map(file => ({
                 name: file.name,
-                url: URL.createObjectURL(file), // Mock URL for preview
+                ...workspaceAttachment(file),
                 type: file.type,
                 size: file.size,
             }));

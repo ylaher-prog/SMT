@@ -1,6 +1,6 @@
 import { normalized, programmeCandidates } from './allocation2027';
 import { setupYear, splitValues, type SetupData, type SetupRow } from './academicSetup2027';
-import { readCsv } from './masterData2027';
+import { readCsv } from './readCsv';
 
 type ImportStep = 'groups' | 'positions' | 'teachers' | 'allocations';
 

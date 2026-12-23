@@ -67,7 +67,7 @@ test('reassigns an overloaded Senior Phase teacher and reopens the saved plan', 
   await expect(mathematics).toHaveValue('subject-leader-01');
   await expect(gradeEight.getByText('Live periods 17 of 18').first()).toBeVisible();
   await expect(gradeEight.getByText(/over capacity/)).toHaveCount(0);
-  await expect(page.getByRole('status')).toHaveText(/Plan saved in this browser/);
+  await expect(page.getByText('Workspace saved in this browser')).toBeVisible();
 
   await page.reload();
   await page.getByRole('button', { name: 'Allocations', exact: true }).click();
@@ -98,7 +98,21 @@ test('uses the configured teacher capacity in allocations', async ({ page }) => 
   await expect(page.getByText('Live periods 21 of 23').first()).toBeVisible();
 });
 
-test('imports the 2027 master archive into its own nine-step setup', async ({ page }) => {
+async function importSetupTables(page: import('@playwright/test').Page, contents: Record<string, string>) {
+  const steps = page.getByRole('navigation', { name: '2027 setup steps' });
+  for (const [index, [table, csv]] of Object.entries(contents).entries()) {
+    const isBaseItem = ['Academic years', 'Curricula', 'Grades', 'Delivery modes'].includes(table);
+    if (isBaseItem) await page.getByRole('navigation', { name: 'Base Items tables' }).getByRole('button', { name: table, exact: true }).click();
+    else await steps.getByRole('button', { name: new RegExp(table) }).click();
+    await page.getByLabel(`Import ${table} CSV`, { exact: true }).setInputFiles({
+      name: 'fixture.csv', mimeType: 'text/csv', buffer: Buffer.from(csv),
+    });
+    await expect(page.getByText(`2027 setup saved as version ${index + 1}.`, { exact: true })).toBeVisible();
+  }
+  await steps.getByRole('button', { name: /Base Items/ }).click();
+}
+
+test('imports individual CSVs into the nine-step academic setup', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const steps = page.getByRole('navigation', { name: '2027 setup steps' });
@@ -110,25 +124,14 @@ test('imports the 2027 master archive into its own nine-step setup', async ({ pa
   await expect(guide.getByText(/Every class subject needs a teacher/)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(guide).toBeHidden();
-  await page.getByRole('button', { name: '2027 Master Data', exact: true }).click();
-  const archive = [
-    '[ACADEMIC_YEARS]', 'Year', '2027 SH Jan-Dec',
-    '[CURRICULA]', 'ID,CurriculumName', 'CUR,Demo Curriculum',
-    '[GRADES]', 'Grade', '5',
-    '[MODES]', 'Mode', 'Live',
-    '[PROGRAMS]', 'Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes,SubjectNames,Description',
-    'P1,Demo Programme,2027 SH Jan-Dec,Demo Curriculum,5,S1;S2,Mathematics;Science,',
-    '[COURSE_SUBJECTS]', 'CourseCode,CourseSubjectName,Type,TeamName,TeamLeader,Curricula,Grades,Periods',
-    'S1,Mathematics,Core,,,Demo Curriculum,05,Live:4',
-    'S1,Mathematics,Core,,,Demo Curriculum,05,Live:4',
-    'S2,Science,Core,,,Demo Curriculum,05,Live:4',
-  ].join('\n');
-  await page.getByLabel('Master Data CSV').setInputFiles({
-    name: 'test-master.csv', mimeType: 'text/csv', buffer: Buffer.from(archive),
+  await importSetupTables(page, {
+    "Academic years": "Year\n2027 SH Jan-Dec",
+    "Curricula": "ID,CurriculumName\nCUR,Demo Curriculum",
+    "Grades": "Grade\n5",
+    "Delivery modes": "Mode\nLive",
+    "Programmes": "Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes,SubjectNames,Description\nP1,Demo Programme,2027 SH Jan-Dec,Demo Curriculum,5,S1;S2,Mathematics;Science,",
+    "Subjects": "CourseCode,CourseSubjectName,Type,TeamName,TeamLeader,Curricula,Grades,Periods\nS1,Mathematics,Core,,,Demo Curriculum,5,Live:4\nS2,Science,Core,,,Demo Curriculum,5,Live:4",
   });
-  await expect(page.getByText('1 programmes · 2 subjects · 1 duplicate rows merged')).toBeVisible();
-  await page.getByRole('button', { name: 'Import and save', exact: true }).click();
-  await expect(page.getByText('2027 setup saved as version 1.')).toBeVisible();
   await expect(steps.getByRole('button', { name: /Summary & Audit/ })).toBeDisabled();
   await expect(steps.getByRole('button', { name: /Class Groups/ })).toBeEnabled();
   await expect(page.getByText('3 of 8 steps complete')).toBeVisible();
@@ -235,24 +238,14 @@ test('generates programmes from curriculum grades and protects existing class li
   await page.goto('/');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await button('Settings').click();
-  await button('2027 Master Data').click();
-  await page.getByLabel('Master Data CSV').setInputFiles({
-    name: 'master.csv',
-    mimeType: 'text/csv',
-    buffer: Buffer.from([
-      '[ACADEMIC_YEARS]', 'Year', '2027 SH Jan-Dec',
-      '[CURRICULA]', 'ID,CurriculumName', 'CUR,Demo Curriculum',
-      '[GRADES]', 'Grade', '5', '6',
-      '[MODES]', 'Mode', 'Live', 'Flipped Morning',
-      '[PROGRAMS]', 'Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes,SubjectNames,Description',
-      'KEEP-P5,Existing Grade 5,2027 SH Jan-Dec,Demo Curriculum,5,S1,Mathematics,',
-      '[COURSE_SUBJECTS]', 'CourseCode,CourseSubjectName,Type,TeamName,TeamLeader,Curricula,Grades,Periods',
-      'S1,Mathematics,Core,,,Demo Curriculum,5;6,Live:4;Flipped Morning:4',
-    ].join('\n')),
+  await importSetupTables(page, {
+    "Academic years": "Year\n2027 SH Jan-Dec",
+    "Curricula": "ID,CurriculumName\nCUR,Demo Curriculum",
+    "Grades": "Grade\n5\n6",
+    "Delivery modes": "Mode\nLive\nFlipped Morning",
+    "Programmes": "Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes,SubjectNames,Description\nKEEP-P5,Existing Grade 5,2027 SH Jan-Dec,Demo Curriculum,5,S1,Mathematics,",
+    "Subjects": "CourseCode,CourseSubjectName,Type,TeamName,TeamLeader,Curricula,Grades,Periods\nS1,Mathematics,Core,,,Demo Curriculum,5;6,Live:4;Flipped Morning:4",
   });
-  await button('Import and save').click();
-  await expect(page.getByText('2027 setup saved as version 1.')).toBeVisible();
-  await button('2027 Master Data').click();
   await button('Programme Rules').click();
   const rules = page.getByRole('table', { name: 'Grade and mode rules for Demo Curriculum' });
   await rules.getByRole('checkbox', { name: 'Offer grade 5' }).check();
@@ -297,7 +290,7 @@ test('generates programmes from curriculum grades and protects existing class li
   await rules.getByRole('checkbox', { name: 'Grade 5: Flipped Morning' }).check();
   await button('Apply rules and generate programmes').click();
   await expect(page.getByRole('alert')).toContainText('Group A');
-  await expect(page.getByText(/2027 setup saved as version [2-9]/)).toBeVisible();
+  await expect(page.getByText(/2027 setup saved as version [0-9]+/)).toBeVisible();
   await steps.getByRole('button', { name: /Hierarchy/ }).click();
   await page.getByLabel('Import AI Studio Hierarchy CSV').setInputFiles({
     name: 'positions.csv', mimeType: 'text/csv', buffer: Buffer.from('ID,PositionName,ReportsTo,Permissions\nlead,Subject Lead,None,'),
@@ -320,33 +313,20 @@ test('generates programmes from curriculum grades and protects existing class li
   await expect(subjects.getByRole('cell', { name: 'Alex Morgan', exact: true })).toHaveCount(2);
 });
 
-test('prefills grade and mode rules from Master Data and flags programmes with no common mode', async ({ page }) => {
+test('prefills grade and mode rules from programmes and flags programmes with no common mode', async ({ page }) => {
   await page.goto('/');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await button('Settings').click();
-  await button('2027 Master Data').click();
-  await page.getByLabel('Master Data CSV').setInputFiles({
-    name: 'master.csv',
-    mimeType: 'text/csv',
-    buffer: Buffer.from([
-      '[ACADEMIC_YEARS]', 'Year', '2027 SH Jan-Dec',
-      '[CURRICULA]', 'ID,CurriculumName', 'CUR,Demo Curriculum',
-      '[GRADES]', 'Grade', '5', '6',
-      '[MODES]', 'Mode', 'Live', 'Flipped Morning',
-      '[PROGRAMS]', 'Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes,SubjectNames,Description',
-      'P5,Grade 5,2027 SH Jan-Dec,Demo Curriculum,5,,,',
-      'P6,Grade 6,2027 SH Jan-Dec,Demo Curriculum,6,S2;S3,Science;Art,',
-      '[COURSE_SUBJECTS]', 'CourseCode,CourseSubjectName,Type,TeamName,TeamLeader,Curricula,Grades,Periods',
-      'S1,Mathematics,Core,,,Demo Curriculum,5,Live:4',
-      'S2,Science,Core,,,Demo Curriculum,6,Live:4',
-      'S3,Art,Core,,,Demo Curriculum,6,Flipped Morning:4',
-    ].join('\n')),
+  await importSetupTables(page, {
+    "Academic years": "Year\n2027 SH Jan-Dec",
+    "Curricula": "ID,CurriculumName\nCUR,Demo Curriculum",
+    "Grades": "Grade\n5\n6",
+    "Delivery modes": "Mode\nLive\nFlipped Morning",
+    "Programmes": "Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes,SubjectNames,Description\nP5,Grade 5,2027 SH Jan-Dec,Demo Curriculum,5,,,\nP6,Grade 6,2027 SH Jan-Dec,Demo Curriculum,6,S2;S3,Science;Art,",
+    "Subjects": "CourseCode,CourseSubjectName,Type,TeamName,TeamLeader,Curricula,Grades,Periods\nS1,Mathematics,Core,,,Demo Curriculum,5,Live:4\nS2,Science,Core,,,Demo Curriculum,6,Live:4\nS3,Art,Core,,,Demo Curriculum,6,Flipped Morning:4",
   });
-  await button('Import and save').click();
-  await expect(page.getByText('2027 setup saved as version 1.')).toBeVisible();
-  await button('2027 Master Data').click();
   await button('Programme Rules').click();
-  await button('Prefill from Master Data').click();
+  await button('Prefill from programmes').click();
   await expect(page.getByText(/1 grades prefilled · 1 need delivery mode review · 1 programmes linked to subjects/)).toBeVisible();
   const ruleTable = page.getByRole('table', { name: 'Grade and mode rules for Demo Curriculum' });
   await expect(ruleTable.getByRole('checkbox', { name: 'Grade 5: Live', exact: true })).toBeChecked();
@@ -358,9 +338,41 @@ test('prefills grade and mode rules from Master Data and flags programmes with n
   const programmes = page.getByRole('region', { name: 'Programmes table' });
   await expect(programmes.getByRole('row', { name: /P5/ })).toContainText('Configured');
   await expect(programmes.getByRole('row', { name: /P5/ }).getByRole('cell', { name: '1', exact: true })).toBeVisible();
-  await expect(page.getByText(/2027 setup saved as version [2-9]/)).toBeVisible();
+  await expect(page.getByText(/2027 setup saved as version [0-9]+/)).toBeVisible();
   await page.reload();
   await button('Settings').click();
   await page.getByRole('navigation', { name: '2027 setup steps' }).getByRole('button', { name: /Programmes/ }).click();
   await expect(page.getByRole('region', { name: 'Programmes table' }).getByRole('row', { name: /P5/ })).toContainText('Configured');
+});
+
+test('keeps task additions, edits and deletions after reload', async ({ page }) => {
+  const reopenTasks = async () => {
+    await page.getByRole('button', { name: 'Operations', exact: true }).click();
+    await page.getByRole('button', { name: 'Tasks', exact: true }).click();
+  };
+  const saved = page.getByText('Workspace saved in this browser', { exact: true });
+  await page.goto('/');
+  await reopenTasks();
+  await page.getByRole('button', { name: '+ Add a card', exact: true }).first().click();
+  await page.getByPlaceholder('Task Title...').fill('Persist this task');
+  await page.getByRole('button', { name: 'Add Task', exact: true }).click();
+  await expect(page.getByText('Persist this task', { exact: true })).toBeVisible();
+  await expect(saved).toBeVisible();
+  await page.reload();
+  await reopenTasks();
+  await page.getByRole('button', { name: 'Edit Persist this task', exact: true }).click();
+  await page.getByPlaceholder('Task Title...').fill('Updated task');
+  await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+  await expect(page.getByText('Updated task', { exact: true })).toBeVisible();
+  await expect(saved).toBeVisible();
+  await page.reload();
+  await reopenTasks();
+  await page.getByRole('button', { name: 'Delete Updated task', exact: true }).click();
+  await page.getByRole('dialog').filter({ hasText: 'Delete Task' }).getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText('Updated task', { exact: true })).toHaveCount(0);
+  await expect(saved).toBeVisible();
+  await page.reload();
+  await reopenTasks();
+  await expect(page.getByText('Updated task', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Persist this task', { exact: true })).toHaveCount(0);
 });

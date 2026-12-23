@@ -10,7 +10,6 @@ import {
 import { allocateProgrammes, linkClassGroups, linkSetupRecords } from '../utils/allocation2027';
 import { importSetupTableCsv, nativeImportLabel, writeSetupTableCsv } from '../utils/setupTableCsv2027';
 import { setupViewColumns } from './setupTableColumns2027';
-import { readMasterData, writeMasterData } from '../utils/masterData2027';
 
 const button = 'rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
 const primary = 'rounded-md bg-brand-navy px-3 py-2 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-brand-primary';
@@ -348,12 +347,9 @@ export default function AcademicSetup2027() {
     const [saveError, setSaveError] = useState('');
     const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
-    const [showMaster, setShowMaster] = useState(false);
     const [programmeScope, setProgrammeScope] = useState('');
     const [stepNotice, setStepNotice] = useState('');
     const [auditFilter, setAuditFilter] = useState('');
-    const [pendingImport, setPendingImport] = useState<ReturnType<typeof readMasterData> & { csv: string }>();
-    const file = useRef<HTMLInputElement>(null);
     const heading = useRef<HTMLHeadingElement>(null);
     const guide = useRef<HTMLDialogElement>(null);
     const changed = Boolean(saved && data !== saved.data);
@@ -375,7 +371,6 @@ export default function AcademicSetup2027() {
         setBusy(true);
         setError('');
         setNotice('');
-        setPendingImport(undefined);
         setSaveError('');
         try {
             let record = initialSetup2027;
@@ -475,24 +470,6 @@ export default function AcademicSetup2027() {
         }
     }
 
-    async function previewImport(upload?: File) {
-        setError('');
-        setPendingImport(undefined);
-        if (!upload || upload.size > 192 * 1024) {
-            if (upload) setError('Choose a master data CSV smaller than 192 KB.');
-            return;
-        }
-        try {
-            const csv = await upload.text();
-            const parsed = readMasterData(csv, data);
-            const issue = Object.values(checkSetup(parsed.data, false)).flat()[0];
-            if (issue) throw new Error(issue);
-            setPendingImport({ ...parsed, csv });
-        } catch (cause) {
-            setError(cause instanceof Error ? cause.message : 'The CSV could not be opened.');
-        }
-    }
-
     async function importStep(name: CollectionName, upload?: File) {
         if (!upload) return;
         setError('');
@@ -568,8 +545,6 @@ export default function AcademicSetup2027() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                     <button className={button} type="button" aria-haspopup="dialog" onClick={() => guide.current?.showModal()}>Setup guide</button>
-                    <button className={button} type="button" disabled={busy || !saved} aria-expanded={showMaster}
-                        onClick={() => { setShowMaster(!showMaster); setPendingImport(undefined); }}>2027 Master Data</button>
                     <button className={button} type="button" disabled={busy} onClick={() => void openLatest()}>Open saved setup</button>
                     {saveError && <button className={primary} type="button" disabled={busy || !changed} onClick={() => void save()}>Retry save</button>}
                 </div>
@@ -596,31 +571,6 @@ export default function AcademicSetup2027() {
             </dialog>
             {saveError && <p className="border-b border-red-200 bg-red-50 px-5 py-3 text-sm text-red-800" role="alert">{saveError}</p>}
             {error && <p className="border-b border-red-200 bg-red-50 px-5 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200" role="alert">{error}</p>}
-            {showMaster && <section className="space-y-3 border-b border-slate-200 bg-slate-50 p-5 dark:border-slate-700 dark:bg-slate-800/60">
-                <h3 className="font-semibold">Import or export base items</h3>
-                <p className="text-sm">Import the AI Studio archive to add or update years, curricula, grades, modes, programmes, and subjects.</p>
-                <div className="flex flex-wrap items-end gap-3">
-                    <label className="text-sm font-medium">Master Data CSV
-                        <input ref={file} type="file" accept=".csv,text/csv" className="mt-1 block max-w-full text-sm"
-                            disabled={busy} onChange={event => void previewImport(event.target.files?.[0])} />
-                    </label>
-                    <button type="button" className={button} onClick={() => downloadCsv('smt-2027-master-data.csv', writeMasterData(data))}>Export CSV</button>
-                </div>
-                {pendingImport && <div className="flex flex-wrap items-center gap-2 text-sm">
-                    <p>{pendingImport.data.programmes.length} programmes · {pendingImport.data.subjects.length} subjects
-                        {pendingImport.duplicates > 0 && ` · ${pendingImport.duplicates} duplicate rows merged`}</p>
-                    <button className={primary} type="button" disabled={busy} onClick={async () => {
-                        try {
-                            const { data: imported } = readMasterData(pendingImport.csv, data);
-                            if (!await save(false, imported, data)) return;
-                            setPendingImport(undefined);
-                            if (file.current) file.current.value = '';
-                        } catch (cause) {
-                            setError(cause instanceof Error ? cause.message : 'The CSV could not be applied.');
-                        }
-                    }}>Import and save</button>
-                </div>}
-            </section>}
             <div className="grid md:grid-cols-[14rem_minmax(0,1fr)]">
                 <nav aria-label="2027 setup steps" className="border-b border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/40 md:border-b-0 md:border-r">
                     <p className="px-2 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">{lastUnlocked} of {lastStep} steps complete</p>

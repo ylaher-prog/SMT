@@ -1,3 +1,4 @@
+import { workspaceAttachment } from '../utils/useBrowserWorkspace';
 import React, { useState, useEffect } from 'react';
 import Modal from './Modal';
 import { FormLabel, FormInput, FormSelect, FormTextarea, ModalFooter, PrimaryButton } from './FormControls';
@@ -62,7 +63,7 @@ const AddEditLeaveRequestModal: React.FC<AddEditLeaveRequestModalProps> = ({ isO
         // FIX: Add tenantId to new leave request object to satisfy the LeaveRequest type.
         const requestData: Omit<LeaveRequest, 'id' | 'status' | 'academicYear'> = {
             ...formData,
-            attachment: attachment ? { fileName: attachment.name, url: URL.createObjectURL(attachment) } : undefined,
+            attachment: attachment ? { fileName: attachment.name, ...workspaceAttachment(attachment) } : existingRequest?.attachment,
             tenantId: currentTenantId,
         };
         

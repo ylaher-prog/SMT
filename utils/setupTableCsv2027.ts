@@ -1,7 +1,7 @@
 import { importAiStudioSetup } from './aiStudioSetup2027';
 import { setupCollections, subjectTeams, type CollectionName, type SetupData, type SetupRow } from './academicSetup2027';
 import { mergeSubjectPeriods, subjectPeriodRows, writeCsvRows } from './subjectPeriods2027';
-import { readCsv } from './masterData2027';
+import { readCsv } from './readCsv';
 
 const nativeImports = {
     groups: 'Class Groups', positions: 'Hierarchy', teachers: 'Teachers', allocations: 'Allocations',

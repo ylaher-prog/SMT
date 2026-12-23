@@ -1,3 +1,4 @@
+import { workspaceAttachment } from '../utils/useBrowserWorkspace';
 import React, { useState, useEffect, useMemo } from 'react';
 import Modal from './Modal';
 // FIX: Import 'RequestStatus' to correctly handle the 'status' field and 'getApprovalChain' for workflow logic.
@@ -100,7 +101,7 @@ const AddEditProcurementRequestModal: React.FC<AddEditProcurementRequestModalPro
             approvalHistory: [
                 { stage: 'Submission', approverId: currentUser.id, status: 'Approved', timestamp: new Date().toISOString() }
             ],
-            attachments: attachments.map(f => ({ fileName: f.name, url: URL.createObjectURL(f) })),
+            attachments: attachments.map(f => ({ fileName: f.name, ...workspaceAttachment(f) })),
             tenantId: currentTenantId,
         };
         

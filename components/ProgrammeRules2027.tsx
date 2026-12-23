@@ -144,7 +144,7 @@ export default function ProgrammeRules2027({ data, onApply }: {
                         {data.curricula.map(row => <option key={row.ID} value={row.ID}>{row.CurriculumName}</option>)}
                     </select>
                 </label>
-                <button type="button" className={action} disabled={!data.programmes.length} onClick={prefill}>Prefill from Master Data</button>
+                <button type="button" className={action} disabled={!data.programmes.length} onClick={prefill}>Prefill from programmes</button>
                 </div>
                 <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Prefill uses the modes shared by all linked subjects. It keeps existing rules and subject links.</p>
                 <div key={JSON.stringify([current.ID, currentRule?.grades])}>

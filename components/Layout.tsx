@@ -10,6 +10,7 @@ interface LayoutProps {
   children: React.ReactNode;
   activePage: Page;
   sharedSchool?: boolean;
+  workspaceSave?: { status: 'loading' | 'ready' | 'saving' | 'error'; error: string };
   setActivePage: (page: Page) => void;
   currentUser: Teacher;
   sandboxProfile?: { name: string; role?: string };
@@ -92,6 +93,11 @@ const Layout: React.FC<LayoutProps> = (props) => {
           <strong className="mr-2 font-semibold">Sandbox</strong><span>{activePage === 'learner-analytics' ? 'Learner Analytics access' :
             props.sharedSchool && activePage === 'settings' ? 'Academic setup' :
             props.sharedSchool && (activePage === 'allocations' || activePage === 'dashboard') ? '2026 Senior Phase workspace' : 'Sample data.'}</span>
+          {props.workspaceSave && <span aria-live="polite" className="ml-3">
+            {props.workspaceSave.status === 'saving' ? 'Saving to this browser…' :
+              props.workspaceSave.status === 'error' ? props.workspaceSave.error :
+              props.workspaceSave.status === 'ready' ? 'Workspace saved in this browser' : ''}
+          </span>}
         </div>
         <main className="flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-6 lg:p-8">
           {children}

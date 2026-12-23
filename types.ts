@@ -213,7 +213,8 @@ export interface LeaveRequest {
     academicYear: string;
     attachment?: {
         fileName: string;
-        url: string; // Mock URL
+        url: string;
+        blob?: Blob;
     };
     tenantId: string;
 }
@@ -244,7 +245,8 @@ export enum ObservationPriority {
 
 export interface EvidenceFile {
     name: string;
-    url: string; // This would be the Supabase storage URL
+    url: string;
+    blob?: Blob;
     type: string;
     size: number;
 }
@@ -311,7 +313,7 @@ export interface ProcurementRequest {
     status: RequestStatus;
     currentApproverId: string | null; // teacherId of the current approver, or null if finalized
     approvalHistory: ApprovalStep[];
-    attachments?: { fileName: string; url: string }[];
+    attachments?: { fileName: string; url: string; blob?: Blob }[];
     budgetId: string;
     vendorId: string;
     tenantId: string;
@@ -657,6 +659,8 @@ export interface TeacherDocument {
     id: string;
     teacherId: string;
     fileName: string;
+    url?: string;
+    blob?: Blob;
     fileType: string;
     fileSize: number;
     storagePath: string; // e.g., 'public/teacher_documents/teacher-01/contract.pdf'

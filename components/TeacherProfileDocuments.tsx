@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React from 'react';
+import { workspaceAttachment } from '../utils/useBrowserWorkspace';
 import type { Teacher, TeacherDocument } from '../types';
 import { ArrowUpTrayIcon, ArrowDownTrayIcon, TrashIcon } from './Icons';
-import FileUpload from './FileUpload'; // Re-using the component from bulk import
 
 interface TeacherProfileDocumentsProps {
     teacher: Teacher;
@@ -11,30 +11,20 @@ interface TeacherProfileDocumentsProps {
 }
 
 const TeacherProfileDocuments: React.FC<TeacherProfileDocumentsProps> = ({ teacher, teacherDocs, setDocuments, currentTenantId }) => {
-    const [isUploading, setIsUploading] = useState(false);
-    const [error, setError] = useState('');
-
-    const handleFileUpload = async (file: File) => {
-        setIsUploading(true);
-        setError('');
-
-        // In a real app, the path would be more secure and possibly non-public.
-        const filePath = `public/teacher_documents/${teacher.id}/${file.name}`;
-        
-        // --- MOCK LOGIC ---
+    const handleFileUpload = (file: File) => {
         const newDocument: TeacherDocument = {
             id: `doc-${Date.now()}`,
             teacherId: teacher.id,
             fileName: file.name,
             fileType: file.type,
             fileSize: file.size,
-            storagePath: filePath,
+            storagePath: `teacher_documents/${teacher.id}/${file.name}`,
+            ...workspaceAttachment(file),
             uploadDate: new Date().toISOString(),
             tenantId: currentTenantId,
         };
         setDocuments(prev => [...prev, newDocument]);
-        
-        setIsUploading(false);
+
     };
 
     const handleDelete = (docId: string) => {
@@ -49,14 +39,13 @@ const TeacherProfileDocuments: React.FC<TeacherProfileDocumentsProps> = ({ teach
         <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl shadow-sm">
             <h3 className="text-lg font-semibold text-brand-text-dark dark:text-white mb-4">Document Management</h3>
             <div className="mb-6">
-                <FileUpload onFileRead={(content) => {
-                    // This component handles Files, not string content, so create a mock file
-                    const blob = new Blob([content], { type: 'text/plain' });
-                    const file = new File([blob], "uploaded_file.txt", { type: "text/plain" });
-                    handleFileUpload(file);
-                }} />
-                {isUploading && <p className="text-sm mt-2">Uploading...</p>}
-                {error && <p className="text-sm text-red-500 mt-2">{error}</p>}
+                <label className="block text-sm font-medium">Upload a document
+                    <input className="mt-1 block w-full" type="file" onChange={event => {
+                        const file = event.currentTarget.files?.[0];
+                        if (file) handleFileUpload(file);
+                        event.currentTarget.value = '';
+                    }} />
+                </label>
             </div>
             <div className="overflow-x-auto">
                 <table className="min-w-full divide-y divide-gray-200 dark:divide-slate-700">
@@ -76,7 +65,7 @@ const TeacherProfileDocuments: React.FC<TeacherProfileDocumentsProps> = ({ teach
                                 <td className="px-4 py-3 text-sm">{new Date(doc.uploadDate).toLocaleDateString()}</td>
                                 <td className="px-4 py-3">
                                     <div className="flex items-center gap-3">
-                                        <a href="#" className="text-brand-primary" title="Download"><ArrowDownTrayIcon className="w-5 h-5"/></a>
+                                        {doc.url && <a href={doc.url} download={doc.fileName} className="text-brand-primary" title="Download"><ArrowDownTrayIcon className="w-5 h-5"/></a>}
                                         <button onClick={() => handleDelete(doc.id)} className="text-red-500" title="Delete"><TrashIcon className="w-5 h-5"/></button>
                                     </div>
                                 </td>

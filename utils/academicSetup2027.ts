@@ -74,7 +74,7 @@ export interface Setup2027 {
 export const initialSetup2027: Setup2027 = { version: 0, data: emptySetup, completedAt: null, audit: [] };
 
 export const setupSteps: { title: string; collections: CollectionName[]; description: string; guide: string }[] = [
-    { title: 'Base Items', collections: ['years', 'curricula', 'grades', 'modes'], description: 'Set the academic years, curricula, grades, and delivery modes.', guide: 'Import 2027 Master Data or add the base records. Use Programme Rules to choose each curriculum’s grades and delivery modes.' },
+    { title: 'Base Items', collections: ['years', 'curricula', 'grades', 'modes'], description: 'Set the academic years, curricula, grades, and delivery modes.', guide: 'Import a CSV in each Base Items table or add the records individually. Use Programme Rules to choose each curriculum’s grades and delivery modes.' },
     { title: 'Programmes', collections: ['programmes'], description: 'Link each programme to an academic year, curriculum, grade, and subjects.', guide: 'Review the programmes generated from your rules. You can add subject links in the next step.' },
     { title: 'Subjects', collections: ['subjects'], description: 'Set weekly periods by delivery mode. Teams and team leaders come from Teachers.', guide: 'Link subjects to each 2027 programme and enter weekly periods. In CSV imports, use one row per subject and delivery mode.' },
     { title: 'Class Groups', collections: ['groups'], description: 'Set up class groups for the 2027 programmes.', guide: 'Import the AI Studio Class Groups CSV. Match each class to a programme, choose its delivery mode, and check inherited subjects.' },

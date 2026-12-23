@@ -2,7 +2,7 @@
 
 ## Academic Setup and Allocations
 
-Keep the 2026 Senior Phase allocation plan and the 2027 setup in their existing Cloudflare storage scopes. Keep the school palette shared across SMT views. In 2027, use the Master Data programme and subject mappings to prefill rules and retain existing programme codes. Require a human decision when weekly periods do not establish a common mode. Save and validate the resulting setup through the current Super Admin workflow.
+Keep the 2026 Senior Phase allocation plan and the 2027 setup in their existing Cloudflare storage scopes. Keep the school palette shared across SMT views. In 2027, use the existing programme and subject mappings to prefill rules and retain existing programme codes. Require a human decision when weekly periods do not establish a common mode. Save and validate the resulting setup through the current Super Admin workflow.
 
 ## QOA Learner Analytics 2027
 

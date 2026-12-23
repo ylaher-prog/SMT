@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { AcademicColourLabel } from './AcademicColours';
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState } from 'react';
 import type {
     Teacher, ClassGroup, TeacherAllocation, Subject, AcademicStructure, TeacherWorkload, AllocationSettings,
     GeneralSettings, PhaseStructure, TimeGrid, TimetableHistoryEntry, Permission,
@@ -8,7 +8,6 @@ import type {
 import { AllocationRole, AllocationStrategy } from '../types';
 import { hasPermission } from '../permissions';
 import { canTeachSubject, getSubjectPeriods, getEffectiveLearnerCount } from '../utils';
-import { saveSampleAllocationPlan } from '../utils/allocationPlan';
 import { seniorPlanScope } from '../utils/sharedAllocationPlan';
 import type { useSharedAllocationPlan } from '../utils/useSharedAllocationPlan';
 import AllocationCell from './AllocationCell';
@@ -68,7 +67,6 @@ const Allocations = ({
     const [phaseId, setPhaseId] = useState(() => sharedYear ? seniorPlanScope.phaseId : phaseStructures[0]?.id ?? 'all');
     const [filters, setFilters] = useState(emptyFilters);
     const [clearDialogOpen, setClearDialogOpen] = useState(false);
-    const [localPending, setLocalPending] = useState<string[]>([]);
     const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>();
 
     const { subjects, curricula, grades, modes } = academicStructure;
@@ -112,21 +110,8 @@ const Allocations = ({
 
     const showChange = (groupIds: string[]) => {
         if (sharedYear && groupIds.some(id => sharedGroupIds.has(id))) sharedPlan.markChanged();
-        const localIds = sharedYear ? groupIds.filter(id => !sharedGroupIds.has(id)) : groupIds;
-        if (localIds.length) setLocalPending(previous => [...new Set([...previous, ...localIds])]);
         setFeedback(undefined);
     };
-
-    useEffect(() => {
-        if (!localPending.length) return;
-        try {
-            saveSampleAllocationPlan(allocations, classGroups.filter(group => localPending.includes(group.id)));
-            setFeedback({ text: 'Plan saved in this browser. It will reopen here after a reload.' });
-        } catch (error) {
-            setFeedback({ text: error instanceof Error ? error.message : 'Unable to save this plan.', error: true });
-        }
-        setLocalPending([]);
-    }, [allocations, classGroups, localPending]);
 
     function handleUpdateAllocation(classGroupId: string, subjectId: string, teacherId: string) {
         const subject = subjectMap.get(subjectId);
@@ -230,26 +215,14 @@ const Allocations = ({
     }
 
     async function handleSave() {
-        if (!canEdit || editingDisabled) return;
-        if (sharedPhase) {
-            setFeedback(undefined);
-            if (phaseGroups.some(group => !sharedGroupIds.has(group.id))) {
-                setFeedback({ text: 'Save your class changes in Academic Setup before saving the shared plan.', error: true });
-                return;
-            }
-            const assignments = allocations.filter(allocation => sharedGroupIds.has(allocation.classGroupId));
-            if (await sharedPlan.save(assignments)) {
-                setActiveTab('shared');
-            }
+        if (!canEdit || editingDisabled || !sharedPhase) return;
+        setFeedback(undefined);
+        if (phaseGroups.some(group => !sharedGroupIds.has(group.id))) {
+            setFeedback({ text: 'Save your class changes in Academic Setup before saving the shared plan.', error: true });
             return;
         }
-        if (sharedYear && phaseGroups.some(group => sharedGroupIds.has(group.id))) return;
-        try {
-            saveSampleAllocationPlan(allocations, phaseGroups);
-            setFeedback({ text: 'Plan saved in this browser. It will reopen here after a reload.' });
-        } catch (error) {
-            setFeedback({ text: error instanceof Error ? error.message : 'Unable to save this plan.', error: true });
-        }
+        const assignments = allocations.filter(allocation => sharedGroupIds.has(allocation.classGroupId));
+        if (await sharedPlan.save(assignments)) setActiveTab('shared');
     }
 
     function reopenSharedPlan() {
@@ -258,7 +231,6 @@ const Allocations = ({
         void sharedPlan.load({ resetDraft: true });
     }
 
-    const localSaveAvailable = !sharedYear || !phaseGroups.some(group => sharedGroupIds.has(group.id));
     const changeFilter = (name: FilterName, selectedValues: string[]) =>
         setFilters(previous => ({ ...previous, [name]: selectedValues }));
 
@@ -298,10 +270,10 @@ const Allocations = ({
                                 {sharedPhase && onOpenSettings && <button className={secondaryButton} onClick={onOpenSettings}>Academic setup</button>}
                                 {canAutoAllocate && <button className={secondaryButton} disabled={editingDisabled || !openSlots.length} onClick={handleAutoAllocate}>Fill open slots</button>}
                                 {sharedPhase && <button className={secondaryButton} disabled={sharedBusy || unsavedSharedSetup} onClick={reopenSharedPlan}>Open latest plan</button>}
-                                {canEdit && (sharedPhase || localSaveAvailable) && (
+                                {canEdit && sharedPhase && (
                                     <button className={primaryButton}
                                         disabled={!phaseGroups.length || (sharedPhase && (editingDisabled || sharedPlan.status !== 'ready' || (!sharedPlan.dirty && Boolean(sharedPlan.plan?.savedAt))))}
-                                        onClick={handleSave}>{sharedPhase ? 'Save shared plan' : 'Save plan'}</button>
+                                        onClick={handleSave}>Save shared plan</button>
                                 )}
                             </div>
                         </div>

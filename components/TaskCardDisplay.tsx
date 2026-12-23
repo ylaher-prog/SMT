@@ -33,8 +33,8 @@ const TaskCardDisplay: React.FC<TaskCardDisplayProps> = ({ card, onEdit, onDelet
                 <p className="text-sm font-medium text-gray-800 dark:text-gray-200">{card.title}</p>
                 {hasPermission(permissions, 'manage:task-cards') && (
                     <div className="flex-shrink-0 flex items-center gap-1">
-                         <button onClick={onEdit} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 p-1"><PencilIcon className="w-3.5 h-3.5" /></button>
-                         <button onClick={onDelete} className="text-gray-400 hover:text-red-500 p-1"><TrashIcon className="w-3.5 h-3.5" /></button>
+                         <button onClick={onEdit} aria-label={`Edit ${card.title}`} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 p-1"><PencilIcon className="w-3.5 h-3.5" /></button>
+                         <button onClick={onDelete} aria-label={`Delete ${card.title}`} className="text-gray-400 hover:text-red-500 p-1"><TrashIcon className="w-3.5 h-3.5" /></button>
                     </div>
                 )}
             </div>

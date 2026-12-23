@@ -52,7 +52,7 @@ interface SettingsProps {
   allocationSettings: AllocationSettings;
   setAllocationSettings: (settings: AllocationSettings) => void;
   generalSettings: GeneralSettings;
-  setGeneralSettings: (settings: GeneralSettings) => void;
+  setGeneralSettings: React.Dispatch<React.SetStateAction<GeneralSettings>>;
   currentUser: Teacher;
   onResetState: () => void;
   currentAcademicYear: string;
@@ -410,8 +410,8 @@ const Settings: React.FC<SettingsProps> = (props) => {
                         <div className="mt-4">
                             {hasPermission(permissions, 'action:reset-app') && (
                                 <>
-                                <button onClick={() => setResetModalOpen(true)} className="bg-red-600 text-white px-4 py-2 text-sm rounded-md font-semibold hover:bg-red-700">Reset All Application Data</button>
-                                <p className="text-xs text-gray-500 dark:text-gray-500 mt-2">This will wipe all data from your browser's local storage and reload the application with the default mock data. This action cannot be undone.</p>
+                                <button onClick={() => setResetModalOpen(true)} className="bg-red-600 text-white px-4 py-2 text-sm rounded-md font-semibold hover:bg-red-700">Reset this browser’s workspace</button>
+                                <p className="text-xs text-gray-500 dark:text-gray-500 mt-2">This clears the workspace saved by this browser and reloads the sample records.</p>
                                 </>
                             )}
                         </div>
@@ -428,7 +428,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
       {isBulkGroupModalOpen && <BulkImportClassGroupsModal isOpen={isBulkGroupModalOpen} onClose={() => setBulkGroupModalOpen(false)} academicStructure={academicStructure} setClassGroups={setClassGroups} classGroups={classGroups} currentTenantId={currentTenantId} />}
       
       {classGroupToDelete && <ConfirmationModal isOpen={true} onClose={() => setClassGroupToDelete(null)} onConfirm={handleDeleteClassGroup} title="Delete Class Group" message={`Are you sure you want to delete ${classGroupToDelete.name}? Review associated allocations before saving the academic setup.`} />}
-      {isResetModalOpen && <ConfirmationModal isOpen={isResetModalOpen} onClose={() => setResetModalOpen(false)} onConfirm={onResetState} title="Confirm Application Reset" message="Are you absolutely sure you want to delete all application data? This cannot be undone." confirmButtonText="Yes, Reset Everything"/>}
+      {isResetModalOpen && <ConfirmationModal isOpen={isResetModalOpen} onClose={() => setResetModalOpen(false)} onConfirm={onResetState} title="Reset saved workspace" message="Clear the workspace saved in this browser? This action cannot be undone." confirmButtonText="Reset workspace"/>}
     </div>
   );
 };
