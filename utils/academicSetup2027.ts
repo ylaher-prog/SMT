@@ -385,7 +385,8 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
     }
     for (const row of data.groups) {
         const programme = programmes.get(row.Programme);
-        if (((row.Programme || requireRecords) && programme?.AcademicYear !== setupYear) || !modes.has(row.Mode) || !/^\d{1,5}$/.test(row.Learners)) {
+        if (requireRecords && !row.Programme) issues.groups.push(`Choose a programme for ${row.Name || row.Code}.`);
+        if ((row.Programme && programme?.AcademicYear !== setupYear) || !modes.has(row.Mode) || !/^\d{1,5}$/.test(row.Learners)) {
             issues.groups.push(`Check the 2027 programme, mode, and learner count for ${row.Code}.`);
         }
         if (!programmeAllowsMode(data, programme, row.Mode)) {
