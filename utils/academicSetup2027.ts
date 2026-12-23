@@ -89,6 +89,41 @@ export const isTeacherAvailable = (row: SetupRow) => !/^(on leave|exited|inactiv
 
 export const splitValues = (value = '') => value.split(';').map(item => item.trim()).filter(Boolean);
 
+export type BaseItemCollection = 'years' | 'curricula' | 'grades' | 'modes';
+
+export function baseItemRemovalBlockers(data: SetupData, collection: BaseItemCollection): string[] {
+    const selected = new Set(data[collection].map(row => row[setupCollections[collection].primary]));
+    const hasListEntry = (value: string | undefined) => splitValues(value).some(item => selected.has(item));
+    const hasPeriod = (value: string | undefined) => [...periodLimits(value).keys()].some(mode => selected.has(mode));
+    const links: [string, number][] = [];
+    switch (collection) {
+        case 'years':
+            links.push(['programmes', data.programmes.filter(row => selected.has(row.AcademicYear)).length]);
+            break;
+        case 'curricula': {
+            const names = new Set(data.curricula.map(row => row.CurriculumName));
+            links.push(['programmes', data.programmes.filter(row => names.has(row.Curriculum)).length],
+                ['subjects', data.subjects.filter(row => splitValues(row.Curricula).some(name => names.has(name))).length],
+                ['programme rules', (data.programmeRules ?? []).filter(rule => selected.has(rule.curriculumId)).length]);
+            break;
+        }
+        case 'grades':
+            links.push(['programmes', data.programmes.filter(row => selected.has(row.Grade)).length],
+                ['subjects', data.subjects.filter(row => hasListEntry(row.Grades)).length],
+                ['phases', data.phases.filter(row => hasListEntry(row.Grades)).length],
+                ['teacher preferences', data.teachers.filter(row => hasListEntry(row.PreferredGrades)).length],
+                ['programme rules', (data.programmeRules ?? []).filter(rule => rule.grades.some(row => selected.has(row.grade))).length]);
+            break;
+        case 'modes':
+            links.push(['class groups', data.groups.filter(row => selected.has(row.Mode)).length],
+                ['subjects with weekly periods', data.subjects.filter(row => hasPeriod(row.Periods)).length],
+                ['teacher period limits', data.teachers.filter(row => hasPeriod(row.MaxPeriods)).length],
+                ['programme rules', (data.programmeRules ?? []).filter(rule => rule.grades.some(row => row.modes.some(mode => selected.has(mode)))).length]);
+            break;
+    }
+    return links.flatMap(([label, count]) => count ? [`${label} (${count})`] : []);
+}
+
 export function gradeReferences(data: SetupData, grade: string) {
     return [
         ['programmes', data.programmes.filter(row => row.Grade === grade).length],

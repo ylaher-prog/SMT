@@ -1,12 +1,13 @@
 import SubjectPeriodsFields, { type SubjectPeriodInput } from './SubjectPeriodsFields';
+import ConfirmationModal from './ConfirmationModal';
 import { useSaveFeedback } from './SaveFeedback';
 import ProgrammeRules2027 from './ProgrammeRules2027';
 import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-    checkSetup, classSubjects, gradeReferences, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, programmeAllowsMode, synchronizeProgrammes,
-    type CollectionName, type Setup2027, type SetupData, type SetupRow,
+    baseItemRemovalBlockers, checkSetup, classSubjects, gradeReferences, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, programmeAllowsMode, synchronizeProgrammes,
+    type BaseItemCollection, type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
 import { allocateProgrammes, linkClassGroups, linkSetupRecords } from '../utils/allocation2027';
 import { importSetupTableCsv, nativeImportLabel, writeSetupTableCsv } from '../utils/setupTableCsv2027';
@@ -16,9 +17,10 @@ const button = 'rounded-md border border-slate-300 px-3 py-2 text-sm font-medium
 const primary = 'rounded-md bg-brand-navy px-3 py-2 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-brand-primary';
 const fieldStyle = 'mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800';
 
-const collectionLabels: Partial<Record<CollectionName, string>> = {
+const collectionLabels: Record<BaseItemCollection, string> = {
     years: 'Academic years', curricula: 'Curricula', grades: 'Grades', modes: 'Delivery modes',
 };
+const isBaseItem = (name: CollectionName): name is BaseItemCollection => Object.hasOwn(collectionLabels, name);
 const pageSize = 12;
 const baseItemColumns = new Intl.Collator(undefined, { numeric: true });
 const compactButton = 'inline-flex items-center rounded-md border border-slate-300 px-2.5 py-1.5 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
@@ -40,18 +42,21 @@ async function readSavedSetup(response: Response): Promise<Setup2027> {
     return result;
 }
 
-function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGrade, onOpenLatest, downloadCsv, actions }: {
+function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGrade, onRemoveAll, onOpenLatest, downloadCsv, actions }: {
     name: CollectionName;
     data: SetupData;
     onChange: (rows: SetupRow[]) => void;
     onLinkSubject: (subject: SetupRow, programmeCodes: string[]) => void;
     onImport: (file?: File) => Promise<string[] | undefined>;
     onRemoveGrade: (grade: string, replacement?: string) => Promise<GradeRemoval>;
+    onRemoveAll: (collection: BaseItemCollection) => Promise<SaveResult>;
     onOpenLatest: () => Promise<boolean>;
     downloadCsv: (name: string, csv: string) => void;
     actions?: ReactNode;
 }) {
     const columns = Object.entries(setupCollections[name].fields);
+    const [confirmRemoveAll, setConfirmRemoveAll] = useState(false);
+    const [removalResult, setRemovalResult] = useState<SaveResult>();
     const [query, setQuery] = useState('');
     const [recentGrades, setRecentGrades] = useState<ReadonlySet<string>>(new Set());
     const [subjectProgrammes, setSubjectProgrammes] = useState<string[]>([]);
@@ -62,7 +67,7 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
     const [removingGrade, setRemovingGrade] = useState(false);
     const [editor, setEditor] = useState<{ index: number; row: SetupRow }>();
     const viewColumns = useMemo(() => setupViewColumns(name, data), [name, data]);
-    const title = collectionLabels[name] ?? setupSteps.find(step => step.collections.includes(name))?.title ?? name;
+    const title = isBaseItem(name) ? collectionLabels[name] : setupSteps.find(step => step.collections.includes(name))?.title ?? name;
     const [filters, setFilters] = useState<Record<string, string>>({});
     const [sort, setSort] = useState<{ key: string; direction: 'ascending' | 'descending' }>();
     const filterColumns = viewColumns.filter(column => column.filter);
@@ -79,7 +84,7 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
             return column.list ? splitValues(value).includes(filter) : value === filter;
         }));
     const firstColumn = viewColumns[0];
-    const activeSort = sort ?? (collectionLabels[name] && !recentGrades.size
+    const activeSort = sort ?? (isBaseItem(name) && !recentGrades.size
         ? { key: firstColumn.key, direction: 'ascending' as const } : undefined);
     const sortColumn = viewColumns.find(column => column.key === activeSort?.key);
     if (activeSort && sortColumn) rows.sort((a, b) => {
@@ -150,7 +155,7 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
     return (
         <section aria-label={title} className="min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                {collectionLabels[name]
+                {isBaseItem(name)
                     ? <h4 className="font-semibold">{title}</h4>
                     : <p className="text-sm text-slate-600 dark:text-slate-300">{data[name].length} {data[name].length === 1 ? 'entry' : 'entries'}</p>}
                 <div className="flex flex-wrap gap-2">
@@ -159,6 +164,7 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
                         onChange={event => {
                             const upload = event.currentTarget.files?.[0];
                             event.currentTarget.value = '';
+                            if (upload) setRemovalResult(undefined);
                             void onImport(upload).then(addedGrades => {
                                 if (!addedGrades) return;
                                 setQuery('');
@@ -173,9 +179,34 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
                         {filtering ? 'Export filtered CSV' : 'Export CSV'}
                     </button>
                     <button type="button" className={compactButton} onClick={() => downloadCsv(`${name}-template.csv`, writeSetupTableCsv(name, []))}>Template</button>
-                    {!automated && <button type="button" className={primary} onClick={() => openEditor(-1, {})}>Add entry</button>}
+                    {!automated && <button type="button" className={primary} onClick={() => {
+                        setRemovalResult(undefined);
+                        openEditor(-1, {});
+                    }}>Add entry</button>}
+                    {isBaseItem(name) && <button type="button" className={`${compactButton} text-red-700 dark:text-red-300`}
+                        disabled={!data[name].length || editing} onClick={() => {
+                            setRemovalResult(undefined);
+                            setConfirmRemoveAll(true);
+                        }}>Remove all</button>}
                 </div>
             </div>
+            {removalResult && <p role={removalResult.ok ? 'status' : 'alert'} className={`border-b border-slate-200 px-4 py-3 text-sm dark:border-slate-700 ${removalResult.ok ? '' : 'text-red-800 dark:text-red-200'}`}>
+                {removalResult.ok ? `${title} cleared.` : removalResult.message}
+            </p>}
+            {confirmRemoveAll && isBaseItem(name) && <ConfirmationModal isOpen onClose={() => setConfirmRemoveAll(false)}
+                title={`Remove all ${title.toLowerCase()}?`}
+                message={`Remove all ${data[name].length} ${data[name].length === 1 ? 'entry' : 'entries'} in this table, including rows hidden by filters?`}
+                confirmButtonText="Remove all entries" onConfirm={async () => {
+                    setConfirmRemoveAll(false);
+                    const result = await onRemoveAll(name);
+                    setRemovalResult(result);
+                    if (result.ok) {
+                        setQuery('');
+                        setFilters({});
+                        setPage(0);
+                        setRecentGrades(new Set());
+                    }
+                }} />}
             <div className="flex flex-wrap items-end gap-2 border-y border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/60">
                 <label className="min-w-40 grow basis-44 text-xs font-medium">Search
                     <input type="search" placeholder={`Search ${title.toLowerCase()}`} className={`mt-1 ${tableInput}`}
@@ -320,7 +351,7 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
                                             setPage(0);
                                         }}>
                                         {column.label}
-                                        {(direction || (collectionLabels[name] && index === 0)) &&
+                                        {(direction || (isBaseItem(name) && index === 0)) &&
                                             <span aria-hidden="true" className={direction ? 'text-brand-primary dark:text-rose-300' : 'text-slate-500'}>
                                                 {direction === 'ascending' ? '↑' : direction === 'descending' ? '↓' : '↕'}
                                             </span>}
@@ -522,6 +553,19 @@ export default function AcademicSetup2027() {
         }
     }
 
+    async function clearBaseItems(collection: BaseItemCollection): Promise<SaveResult> {
+        setError('');
+        setSaveError('');
+        setStepNotice('');
+        const blockers = baseItemRemovalBlockers(data, collection);
+        if (blockers.length) {
+            const message = `Some ${collectionLabels[collection].toLowerCase()} are still linked to ${blockers.join(', ')}. Update or remove those links first.`;
+            announceSave('Academic Setup', 'error', message);
+            return { ok: false, message };
+        }
+        return save(false, { ...data, [collection]: [] }, data, false);
+    }
+
     async function importStep(name: CollectionName, upload?: File) {
         if (!upload) return;
         setError('');
@@ -665,7 +709,7 @@ export default function AcademicSetup2027() {
                         </details>}
                         {stepNotice && <p role="status" className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800">{stepNotice}</p>}
                         {step.collections.length > 1 && <nav aria-label="Base Items tables" className="flex flex-wrap gap-1 border-b border-slate-200 dark:border-slate-700">
-                            {step.collections.map(name => <button type="button" key={name} aria-pressed={baseTable === name}
+                            {step.collections.filter(isBaseItem).map(name => <button type="button" key={name} aria-pressed={baseTable === name}
                                 className={`border-b-2 px-3 py-2 text-sm font-medium ${baseTable === name
                                     ? 'border-brand-primary text-brand-primary dark:text-rose-300' : 'border-transparent hover:bg-slate-50 dark:hover:bg-slate-800'}`}
                                 onClick={() => { setBaseTable(name); setStepNotice(''); }}>{collectionLabels[name]}</button>)}
@@ -677,7 +721,7 @@ export default function AcademicSetup2027() {
                         {stepIndex === 0 && baseTable === 'programmeRules' && <ProgrammeRules2027 data={data}
                             onApply={(next, message) => { setSaveError(''); setData(next); setStepNotice(message); setError(''); setNotice(''); }} />}
                         {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">
-                                <SetupTable name={name} data={data} onRemoveGrade={deleteGrade} onOpenLatest={() => openLatest()} onImport={upload => importStep(name, upload)} downloadCsv={downloadCsv}
+                                <SetupTable name={name} data={data} onRemoveGrade={deleteGrade} onRemoveAll={clearBaseItems} onOpenLatest={() => openLatest()} onImport={upload => importStep(name, upload)} downloadCsv={downloadCsv}
                                     actions={name === 'groups' ? (
                                         <button type="button" className={compactButton} disabled={!data.groups.length || !data.programmes.length}
                                             onClick={autoLink}>Auto-Link Programmes</button>

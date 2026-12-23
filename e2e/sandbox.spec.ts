@@ -377,3 +377,35 @@ test('keeps task additions, edits and deletions after reload', async ({ page }) 
   await expect(page.getByText('Updated task', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Persist this task', { exact: true })).toHaveCount(0);
 });
+
+test('removes all rows from each Base Items table after confirmation', async ({ page }) => {
+  await page.goto('/?settings=2027');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const tabs = page.getByRole('navigation', { name: 'Base Items tables' });
+  await importSetupTables(page, {
+    'Academic years': 'Year\n2027 SH Jan-Dec\n2028',
+    Curricula: 'ID,CurriculumName\nC,Example Curriculum',
+    Grades: 'Grade\nGrade 2\nGrade 10',
+    'Delivery modes': 'Mode\nLive\nSelf-Paced',
+  });
+  await tabs.getByRole('button', { name: 'Grades', exact: true }).click();
+  await page.getByPlaceholder('Search grades').fill('Grade 2');
+  await button('Remove all').click();
+  const confirmation = page.getByRole('dialog');
+  await expect(confirmation).toContainText('all 2 entries');
+  await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('cell', { name: 'Grade 2', exact: true })).toBeVisible();
+
+  for (const table of ['Grades', 'Academic years', 'Curricula', 'Delivery modes']) {
+    await tabs.getByRole('button', { name: table, exact: true }).click();
+    await button('Remove all').click();
+    await confirmation.getByRole('button', { name: 'Remove all entries', exact: true }).click();
+    await expect(page.getByText(`${table} cleared.`, { exact: true })).toBeVisible();
+    await expect(button('Remove all')).toBeDisabled();
+  }
+  await page.reload();
+  for (const table of ['Grades', 'Academic years', 'Curricula', 'Delivery modes']) {
+    await tabs.getByRole('button', { name: table, exact: true }).click();
+    await expect(button('Remove all')).toBeDisabled();
+  }
+});
