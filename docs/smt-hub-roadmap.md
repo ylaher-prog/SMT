@@ -4,6 +4,10 @@
 
 Keep the 2026 Senior Phase allocation plan and the 2027 setup in their existing Cloudflare storage scopes. Keep the school palette shared across SMT views. In 2027, use the existing programme and subject mappings to prefill rules and retain existing programme codes. Require a human decision when weekly periods do not establish a common mode. Save and validate the resulting setup through the current Super Admin workflow.
 
+## Personal workspace sync
+
+Tasks, timetable changes and other workspace records synchronize through the existing authenticated Cloudflare Worker. Each sign-in has a separate workspace for its current access role. This browser keeps pending edits until Cloudflare confirms them. When two devices edit the same section, the user chooses which version to keep. Academic setup and shared allocations continue to use the school’s existing shared records.
+
 ## QOA Learner Analytics 2027
 
 Integrate the existing dashboard from `QOA_Learner_Analytics_2027_Site_Source(1).zip` as **Learner Analytics** in SMT Hub. Inventory its source, dependencies, formulas, chart series, filter interactions, row drill-downs and export formats before moving code. Use the original screens and calculations as the parity baseline.

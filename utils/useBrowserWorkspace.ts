@@ -1,9 +1,26 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 
+import { workspaceSections, type CloudSections, type CloudVersions, type WorkspaceSection } from './workspaceCloud';
+import { decodeWorkspaceSection, encodeWorkspaceSection, openCloudWorkspace, updateCloudWorkspace, WorkspaceCloudError } from './workspaceCloudClient';
+
 const storeName = 'workspaces';
 interface StoredWorkspace<State> {
     revision: number;
     data: Partial<State>;
+    versions?: CloudVersions;
+    pending?: WorkspaceSection[];
+}
+
+type SaveStatus = 'loading' | 'ready' | 'saving' | 'offline' | 'error' | 'conflict';
+interface WorkspaceSession<State> {
+    db: IDBDatabase;
+    account: string;
+    record: StoredWorkspace<State>;
+    confirmed: State;
+    saving: boolean;
+    failed: boolean;
+    blocked: boolean;
+    sizeLimited: boolean;
 }
 
 function openWorkspace(): Promise<IDBDatabase> {
@@ -23,8 +40,8 @@ function readWorkspace<State>(db: IDBDatabase, account: string): Promise<StoredW
     });
 }
 
-function writeWorkspace<State>(db: IDBDatabase, account: string, revision: number,
-    changes: Partial<State>): Promise<number> {
+function writeWorkspace<State>(db: IDBDatabase, account: string, record: StoredWorkspace<State>): Promise<StoredWorkspace<State>> {
+    const saved = { ...record, revision: record.revision + 1 };
     return new Promise((resolve, reject) => {
         const transaction = db.transaction(storeName, 'readwrite');
         const store = transaction.objectStore(storeName);
@@ -32,14 +49,14 @@ function writeWorkspace<State>(db: IDBDatabase, account: string, revision: numbe
         let conflict = false;
         request.onsuccess = () => {
             const current = request.result as StoredWorkspace<State> | undefined;
-            if ((current?.revision ?? 0) !== revision) {
+            if ((current?.revision ?? 0) !== record.revision) {
                 conflict = true;
                 transaction.abort();
                 return;
             }
-            store.put({ revision: revision + 1, data: { ...current?.data, ...changes } }, account);
+            store.put(saved, account);
         };
-        transaction.oncomplete = () => resolve(revision + 1);
+        transaction.oncomplete = () => resolve(saved);
         transaction.onabort = () => reject(new Error(conflict
             ? 'Another tab saved changes. Reload to open its latest workspace.'
             : 'This browser could not save the workspace.'));
@@ -59,13 +76,28 @@ export function workspaceAttachment(file: File) {
     return { url: URL.createObjectURL(file), blob: file };
 }
 
+function mergeCloud<State>(record: StoredWorkspace<State>, sections: CloudSections):
+    StoredWorkspace<State> & { versions: CloudVersions; pending: WorkspaceSection[] } {
+    const versions: CloudVersions = { ...record.versions };
+    const pending = record.pending ?? workspaceSections.filter(key => Object.hasOwn(record.data, key));
+    const downloaded: Record<string, unknown> = {};
+    for (const name of workspaceSections) {
+        const section = sections[name];
+        if (!section || pending.includes(name)) continue;
+        downloaded[name] = decodeWorkspaceSection(section.content);
+        versions[name] = section.version;
+    }
+    return { ...record, data: { ...record.data, ...downloaded as Partial<State> }, versions, pending };
+}
+
 export function useBrowserWorkspace<State extends Record<string, unknown>>(account: string | undefined,
-    initialize: () => State, project: (state: State, changed: Partial<State>) => Partial<State>) {
+    initialize: () => State, project: (state: State, changed: Partial<State>) => Partial<State>, cloud: boolean) {
     const [state, setState] = useState(initialize);
     const [readyAccount, setReadyAccount] = useState<string>();
-    const [status, setStatus] = useState<'loading' | 'ready' | 'saving' | 'error'>('loading');
+    const [status, setStatus] = useState<SaveStatus>('loading');
     const [error, setError] = useState('');
-    const session = useRef<{ db: IDBDatabase; account: string; revision: number; confirmed: State; saving: boolean; failed: boolean }>(undefined);
+    const [conflicts, setConflicts] = useState<WorkspaceSection[]>([]);
+    const session = useRef<WorkspaceSession<State>>(undefined);
     const latest = useRef(state);
     const initial = useRef(initialize);
     const projection = useRef(project);
@@ -77,16 +109,35 @@ export function useBrowserWorkspace<State extends Record<string, unknown>>(accou
         setReadyAccount(undefined);
         setStatus('loading');
         setError('');
+        setConflicts([]);
         (async () => {
             try {
                 db = await openWorkspace();
                 if (!active) { db.close(); return; }
                 const stored = await readWorkspace<State>(db, account);
+                let record: StoredWorkspace<State> = stored ?? { revision: 0, data: {} };
+                let offlineMessage = '';
+                if (cloud) {
+                    try {
+                        const remote = await openCloudWorkspace();
+                        if (!active) return;
+                        const merged = mergeCloud<State>(record, remote);
+                        // Save the cloud base and migration queue before allowing new local edits.
+                        const downloaded = workspaceSections.some(key => merged.versions[key] !== record.versions?.[key]);
+                        const migrated = !record.pending && merged.pending.length > 0;
+                        record = downloaded || migrated ? await writeWorkspace<State>(db, account, merged) : merged;
+                    } catch (cause) {
+                        if (stored) record = { ...record, pending: record.pending ??
+                            workspaceSections.filter(key => Object.hasOwn(record.data, key)) };
+                        offlineMessage = cause instanceof Error ? cause.message : 'Cloudflare is unavailable.';
+                    }
+                }
                 if (!active) return;
-                const data = { ...initial.current(), ...restoreAttachments(stored?.data) };
-                session.current = { db, account, revision: stored?.revision ?? 0, confirmed: data, saving: false, failed: false };
+                const data = { ...initial.current(), ...restoreAttachments(record.data) };
+                session.current = { db, account, record, confirmed: data, saving: false, failed: false, blocked: false, sizeLimited: false };
                 setState(data);
-                setStatus('ready');
+                setError(offlineMessage);
+                setStatus(offlineMessage ? 'offline' : 'ready');
             } catch {
                 if (!active) return;
                 setError('This browser could not open saved workspace data. Reload or check site storage.');
@@ -100,42 +151,86 @@ export function useBrowserWorkspace<State extends Record<string, unknown>>(accou
             db?.close();
             if (session.current?.account === account) session.current = undefined;
         };
-    }, [account]);
+    }, [account, cloud]);
 
     const flush = useCallback(async () => {
         const current = session.current;
         if (!current || current.saving || current.failed) return;
         const update = latest.current;
-        const changes = Object.fromEntries(Object.keys(update).filter(key => update[key] !== current.confirmed[key])
-            .map(key => [key, update[key]])) as Partial<State>;
-        if (!Object.keys(changes).length) return;
-        const savedChanges = projection.current(update, changes);
+        const changed = workspaceSections.filter(key => update[key] !== current.confirmed[key]);
+        if (!changed.length && (!cloud || !current.record.pending?.length || current.blocked || current.sizeLimited)) return;
         current.saving = true;
-        setStatus('saving');
+        let phase: 'browser' | 'cloud' = 'browser';
         try {
-            current.revision = await writeWorkspace(current.db, current.account, current.revision, savedChanges);
-            if (session.current !== current) return;
-            current.confirmed = update;
-            setStatus('ready');
+            if (changed.length) {
+                current.sizeLimited = false;
+                const changes = Object.fromEntries(changed.map(key => [key, update[key]])) as Partial<State>;
+                const data = { ...current.record.data, ...projection.current(update, changes) };
+                const pending = cloud ? [...new Set([...(current.record.pending ?? []), ...changed])] : undefined;
+                if (!current.blocked) setStatus('saving');
+                current.record = await writeWorkspace(current.db, current.account, { ...current.record, data, pending });
+                current.confirmed = update;
+            }
+            if (session.current !== current || current.blocked) return;
+            const pending = current.record.pending ?? [];
+            if (cloud && pending.length) {
+                phase = 'cloud';
+                setStatus('saving');
+                const sections: CloudSections = {};
+                for (const key of pending) {
+                    sections[key] = { version: current.record.versions?.[key] ?? 0,
+                        content: await encodeWorkspaceSection(current.record.data[key]) };
+                }
+                const versions = await updateCloudWorkspace(sections);
+                phase = 'browser';
+                current.record = await writeWorkspace(current.db, current.account, {
+                    ...current.record, versions: { ...current.record.versions, ...versions }, pending: [],
+                });
+            }
+            if (session.current === current) {
+                setError('');
+                setStatus('ready');
+            }
         } catch (cause) {
             if (session.current !== current) return;
-            current.failed = true;
-            setStatus('error');
-            setError(cause instanceof Error ? cause.message : 'This browser could not save the workspace.');
+            const message = cause instanceof Error ? cause.message : 'Unable to save workspace.';
+            setError(message);
+            if (phase === 'browser') {
+                current.failed = true;
+                setStatus('error');
+            } else if (cause instanceof WorkspaceCloudError && cause.status === 409) {
+                current.blocked = true;
+                setConflicts(cause.conflicts);
+                setStatus('conflict');
+            } else {
+                current.sizeLimited = cause instanceof WorkspaceCloudError && cause.status === 413;
+                setStatus('offline');
+            }
         } finally {
             current.saving = false;
+            if (session.current === current && current.confirmed !== latest.current && !current.failed) void flush();
         }
-        if (session.current === current && latest.current !== update && !current.failed) void flush();
-    }, []);
+    }, [cloud]);
 
+    useLayoutEffect(() => { projection.current = project; }, [project]);
     useLayoutEffect(() => {
         latest.current = state;
-        projection.current = project;
         if (account && readyAccount === account) void flush();
-    }, [account, readyAccount, state, project, flush]);
+    }, [account, readyAccount, state, flush]);
 
     useEffect(() => {
-        if (status !== 'saving' && status !== 'error') return;
+        if (!cloud || !readyAccount) return;
+        const retry = () => { if (document.visibilityState === 'visible') void flush(); };
+        const timer = window.setInterval(retry, 15_000);
+        window.addEventListener('online', retry);
+        return () => {
+            window.clearInterval(timer);
+            window.removeEventListener('online', retry);
+        };
+    }, [cloud, readyAccount, flush]);
+
+    useEffect(() => {
+        if (!['saving', 'error', 'offline', 'conflict'].includes(status)) return;
         const warn = (event: BeforeUnloadEvent) => {
             if (!session.current || session.current.confirmed === latest.current) return;
             event.preventDefault();
@@ -145,7 +240,41 @@ export function useBrowserWorkspace<State extends Record<string, unknown>>(accou
         return () => window.removeEventListener('beforeunload', warn);
     }, [status]);
 
-    return { state, setState, status, error, ready: !account || readyAccount === account };
+    async function resolveConflict(keepBrowser: boolean) {
+        const current = session.current;
+        if (!current || current.saving || current.failed || !conflicts.length) return;
+        current.saving = true;
+        setStatus('saving');
+        try {
+            const remote = await openCloudWorkspace();
+            if (session.current !== current) return;
+            if (latest.current !== current.confirmed) {
+                setStatus('conflict');
+                return;
+            }
+            const record = mergeCloud({
+                ...current.record,
+                pending: keepBrowser ? current.record.pending : current.record.pending?.filter(key => !conflicts.includes(key)),
+            }, remote);
+            if (keepBrowser) {
+                for (const key of conflicts) record.versions[key] = remote[key]?.version ?? 0;
+            }
+            current.record = await writeWorkspace(current.db, current.account, record);
+            if (session.current !== current) return;
+            current.blocked = false;
+            // Reload to reapply the authoritative shared academic settings as well.
+            window.location.reload();
+        } catch (cause) {
+            if (session.current !== current) return;
+            setError(cause instanceof Error ? cause.message : 'Unable to resolve workspace conflicts.');
+            setStatus('conflict');
+        } finally {
+            current.saving = false;
+            if (session.current === current && latest.current !== current.confirmed) void flush();
+        }
+    }
+
+    return { state, setState, status, error, conflicts, resolveConflict, ready: !account || readyAccount === account };
 }
 
 export function useWorkspaceField<State, Key extends keyof State>(state: State,

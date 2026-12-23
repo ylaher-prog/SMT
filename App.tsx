@@ -164,7 +164,7 @@ const App: React.FC = () => {
             const { passwordHash: _passwordHash, ...record } = teacher;
             return record;
         }) };
-    });
+    }, isHostedSandbox);
     const [allTeachers, setAllTeachers] = useWorkspaceField(workspace.state, workspace.setState, 'allTeachers');
     const [allAcademicStructure, setAllAcademicStructure] = useWorkspaceField(workspace.state, workspace.setState, 'allAcademicStructure');
     const [allPhaseStructures, setAllPhaseStructures] = useWorkspaceField(workspace.state, workspace.setState, 'allPhaseStructures');
@@ -592,7 +592,10 @@ const App: React.FC = () => {
         <AcademicColoursProvider key={currentTenantId} tenant={currentTenantId}>
         <Layout
             activePage={activePage}
-            workspaceSave={workspaceAccount ? { status: workspace.status, error: workspace.error } : undefined}
+            workspaceSave={workspaceAccount ? {
+                status: workspace.status, error: workspace.error, cloud: isHostedSandbox,
+                conflicts: workspace.conflicts, resolveConflict: workspace.resolveConflict,
+            } : undefined}
             sharedSchool={currentTenantId === seniorPlanScope.tenantId && isHostedSandbox}
             setActivePage={page => {
                 if (page === 'settings' && activePage !== 'settings') {

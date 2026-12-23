@@ -10,7 +10,13 @@ interface LayoutProps {
   children: React.ReactNode;
   activePage: Page;
   sharedSchool?: boolean;
-  workspaceSave?: { status: 'loading' | 'ready' | 'saving' | 'error'; error: string };
+  workspaceSave?: {
+    status: 'loading' | 'ready' | 'saving' | 'offline' | 'error' | 'conflict';
+    error: string;
+    cloud: boolean;
+    conflicts: string[];
+    resolveConflict: (keepBrowser: boolean) => Promise<void>;
+  };
   setActivePage: (page: Page) => void;
   currentUser: Teacher;
   sandboxProfile?: { name: string; role?: string };
@@ -94,10 +100,20 @@ const Layout: React.FC<LayoutProps> = (props) => {
             props.sharedSchool && activePage === 'settings' ? 'Academic setup' :
             props.sharedSchool && (activePage === 'allocations' || activePage === 'dashboard') ? '2026 Senior Phase workspace' : 'Sample data.'}</span>
           {props.workspaceSave && <span aria-live="polite" className="ml-3">
-            {props.workspaceSave.status === 'saving' ? 'Saving to this browser…' :
-              props.workspaceSave.status === 'error' ? props.workspaceSave.error :
-              props.workspaceSave.status === 'ready' ? 'Workspace saved in this browser' : ''}
+            {props.workspaceSave.status === 'saving' ? (props.workspaceSave.cloud ? 'Syncing workspace…' : 'Saving to this browser…') :
+              props.workspaceSave.status === 'error' || props.workspaceSave.status === 'conflict' ? props.workspaceSave.error :
+              props.workspaceSave.status === 'offline' ? `Cloud sync paused. ${props.workspaceSave.error}` :
+              props.workspaceSave.status === 'ready' ? (props.workspaceSave.cloud ? 'Workspace synced to Cloudflare' : 'Workspace saved in this browser') : ''}
           </span>}
+          {props.workspaceSave?.status === 'conflict' && <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span>{props.workspaceSave.conflicts.map(key => key.replace(/^all/, '').replace(/([a-z])([A-Z])/g, '$1 $2')).join(', ')}</span>
+            <button type="button" className="rounded border border-amber-700 px-2 py-1" onClick={() => {
+              if (window.confirm('Replace the conflicting edits in this browser with the Cloudflare versions?')) void props.workspaceSave?.resolveConflict(false);
+            }}>Use Cloudflare versions</button>
+            <button type="button" className="rounded border border-amber-700 px-2 py-1" onClick={() => {
+              if (window.confirm('Replace the conflicting Cloudflare versions with the edits from this browser?')) void props.workspaceSave?.resolveConflict(true);
+            }}>Keep this browser’s edits</button>
+          </div>}
         </div>
         <main className="flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-6 lg:p-8">
           {children}

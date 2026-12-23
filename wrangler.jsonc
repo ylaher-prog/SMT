@@ -8,7 +8,7 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/allocations/senior-phase", "/api/academic-setup", "/api/academic-setup/2027", "/api/academic-colours", "/api/session", "/admin-assets/*", "/learner-analytics", "/learner-analytics/", "/learner-analytics/access", "/learner-analytics/access/", "/learner-assets/*", "/api/learner-analytics", "/api/learner-analytics/access"]
+    "run_worker_first": ["/api/allocations/senior-phase", "/api/academic-setup", "/api/academic-setup/2027", "/api/academic-colours", "/api/session", "/api/workspace", "/admin-assets/*", "/learner-analytics", "/learner-analytics/", "/learner-analytics/access", "/learner-analytics/access/", "/learner-assets/*", "/api/learner-analytics", "/api/learner-analytics/access"]
   },
   "vars": {
     "ACCESS_ISSUER": "https://aged-sun-f5ad.cloudflareaccess.com",

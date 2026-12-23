@@ -16,6 +16,8 @@ import { academicColourChange, academicColourKey, academicColoursPath, type Acad
 
 import { learnerAnalyticsAccessPath, learnerAnalyticsAdminPage, learnerAnalyticsAssets, learnerAnalyticsPage, learnerAnalyticsPath } from '../utils/learnerAnalytics';
 import { LearnerAnalyticsService } from './learnerAnalytics';
+import { cloudWorkspaceLimit, workspaceCloudPath } from '../utils/workspaceCloud';
+import { workspaceRequest } from './workspace';
 
 interface Env {
     ASSETS: Fetcher;
@@ -107,6 +109,7 @@ export class SeniorPhasePlan {
                 email, isSuperAdmin: request.headers.get('X-Smt-Admin') === '1',
             }, request.method === 'PUT' ? await request.text() : undefined);
         }
+        if (pathname === workspaceCloudPath) return workspaceRequest(this.state.storage, request);
         if (pathname === academicColoursPath) return this.academicColours(request);
         if (pathname === setup2027Path) return this.academicSetup2027(request);
         const setupRequest = pathname === academicSetupPath;
@@ -238,6 +241,7 @@ function privateAsset(asset: Awaited<ReturnType<Fetcher['fetch']>>) {
 export default {
     async fetch(request: WorkerRequest, env: Env) {
         const url = new URL(request.url);
+        const workspace = url.pathname === workspaceCloudPath;
         const sessionRequest = url.pathname === sandboxSessionPath;
         const sharedPlanRequest = url.pathname === sharedPlanPath;
         const setupRequest = url.pathname === academicSetupPath;
@@ -248,11 +252,27 @@ export default {
         const learnerPage = url.pathname.replace(/\/$/, '') === learnerAnalyticsPage;
         const learnerAdminPage = url.pathname.replace(/\/$/, '') === learnerAnalyticsAdminPage;
         const learnerAsset = url.pathname.startsWith(learnerAnalyticsAssets);
-        if (!learnerAPI && !learnerAdminPage && !learnerPage && !learnerAsset && !sessionRequest && !sharedPlanRequest && !setupRequest && !setup2027Request && !coloursRequest && !settingsAsset) return env.ASSETS.fetch(request);
+        if (!workspace && !learnerAPI && !learnerAdminPage && !learnerPage && !learnerAsset && !sessionRequest && !sharedPlanRequest && !setupRequest && !setup2027Request && !coloursRequest && !settingsAsset) return env.ASSETS.fetch(request);
 
         const identity = await getIdentity(request, env);
         if (!identity) {
             return respond({ error: 'Sign in to SMT with Cloudflare Access.' }, 401);
+        }
+
+        if (workspace) {
+            if (request.method !== 'GET' && request.method !== 'PUT') {
+                return new Response(null, { status: 405, headers: { Allow: 'GET, PUT', ...jsonHeaders } });
+            }
+            if (request.method === 'PUT') {
+                if (request.headers.get('Origin') !== url.origin) return respond({ error: 'Save changes from SMT.' }, 403);
+                if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/json') return respond({ error: 'Submit workspace changes as JSON.' }, 415);
+                if (Number(request.headers.get('Content-Length')) > cloudWorkspaceLimit) {
+                    return respond({ error: 'These workspace changes are too large to sync.' }, 413);
+                }
+            }
+            const scope = JSON.stringify(['personal-workspace', identity.email, identity.isSuperAdmin ? 'admin' : 'staff']);
+            const object = env.SENIOR_PLAN.get(env.SENIOR_PLAN.idFromName(scope));
+            return object.fetch(request);
         }
 
         if (learnerAPI) {
