@@ -197,8 +197,8 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
                 </div>
             </div>
             {name === 'grades' && data.programmes.some(row => !row.Grade) && <p className="border-b border-slate-200 px-4 py-3 text-sm dark:border-slate-700">
-                {data.grades.length ? 'Use Programme Rules to auto-link corrected grades to your existing programmes.' :
-                    'Import the corrected grades here, then open Programme Rules to auto-link them.'}
+                {data.grades.length ? 'Assign the corrected grades to existing entries in Programmes.' :
+                    'Import the corrected grades here, then assign them in Programmes.'}
             </p>}
             {removalResult && <p role={removalResult.ok ? 'status' : 'alert'} className={`border-b border-slate-200 px-4 py-3 text-sm dark:border-slate-700 ${removalResult.ok ? '' : 'text-red-800 dark:text-red-200'}`}>
                 {removalResult.ok ? `${title} cleared.` : removalResult.message}

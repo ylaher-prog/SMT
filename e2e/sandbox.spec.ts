@@ -267,11 +267,11 @@ test('generates programmes from curriculum grades and protects existing class li
   await button('Programme Rules').click();
   const rules = page.getByRole('table', { name: 'Grade and mode rules for Demo Curriculum' });
   await rules.getByRole('checkbox', { name: 'Offer grade 5' }).check();
-  await expect(button('Apply rules and generate programmes')).toBeDisabled();
+  await expect(button('Generate programmes')).toBeDisabled();
   await rules.getByRole('checkbox', { name: 'Grade 5: Live' }).check();
   await rules.getByRole('checkbox', { name: 'Offer grade 6' }).check();
   await rules.getByRole('checkbox', { name: 'Grade 6: Flipped Morning' }).check();
-  await button('Apply rules and generate programmes').click();
+  await button('Generate programmes').click();
   await expect(page.getByText(/1 programme generated/)).toBeVisible();
   const steps = page.getByRole('navigation', { name: '2027 setup steps' });
   await steps.getByRole('button', { name: /Programmes/ }).click();
@@ -308,7 +308,7 @@ test('generates programmes from curriculum grades and protects existing class li
   await steps.getByRole('button', { name: /Base Items/ }).click();
   await rules.getByRole('checkbox', { name: 'Grade 5: Live' }).uncheck();
   await rules.getByRole('checkbox', { name: 'Grade 5: Flipped Morning' }).check();
-  await button('Apply rules and generate programmes').click();
+  await button('Generate programmes').click();
   await expect(page.getByRole('alert')).toContainText('Group A');
   await expect(page.getByText(/2027 setup saved as version [0-9]+/)).toBeVisible();
   await steps.getByRole('button', { name: /Hierarchy/ }).click();
@@ -333,38 +333,6 @@ test('generates programmes from curriculum grades and protects existing class li
   await expect(subjects.getByRole('cell', { name: 'Alex Morgan', exact: true })).toHaveCount(2);
 });
 
-test('prefills grade and mode rules from programmes and flags programmes with no common mode', async ({ page }) => {
-  await page.goto('/');
-  const button = (name: string) => page.getByRole('button', { name, exact: true });
-  await button('Settings').click();
-  await importSetupTables(page, {
-    "Academic years": "Year\n2027 SH Jan-Dec",
-    "Curricula": "ID,CurriculumName\nCUR,Demo Curriculum",
-    "Grades": "Grade\n5\n6",
-    "Delivery modes": "Mode\nLive\nFlipped Morning",
-    "Programmes": "Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes,SubjectNames,Description\nP5,Grade 5,2027 SH Jan-Dec,Demo Curriculum,5,,,\nP6,Grade 6,2027 SH Jan-Dec,Demo Curriculum,6,S2;S3,Science;Art,",
-    "Subjects": "CourseCode,CourseSubjectName,Type,TeamName,TeamLeader,Curricula,Grades,Periods\nS1,Mathematics,Core,,,Demo Curriculum,5,Live:4\nS2,Science,Core,,,Demo Curriculum,6,Live:4\nS3,Art,Core,,,Demo Curriculum,6,Flipped Morning:4",
-  });
-  await button('Programme Rules').click();
-  await button('Prefill from programmes').click();
-  await expect(page.getByText(/1 grades prefilled · 1 need delivery mode review · 0 programmes linked to subjects/)).toBeVisible();
-  const ruleTable = page.getByRole('table', { name: 'Grade and mode rules for Demo Curriculum' });
-  await expect(ruleTable.getByRole('checkbox', { name: 'Grade 5: Live', exact: true })).toBeChecked();
-  await expect(ruleTable.getByRole('checkbox', { name: 'Grade 6: Live', exact: true })).not.toBeChecked();
-  await ruleTable.getByRole('checkbox', { name: 'Grade 6: Live', exact: true }).check();
-  await button('Apply rules and generate programmes').click();
-  const steps = page.getByRole('navigation', { name: '2027 setup steps' });
-  await steps.getByRole('button', { name: /Programmes/ }).click();
-  const programmes = page.getByRole('region', { name: 'Programmes table' });
-  await expect(programmes.getByRole('row', { name: /P5/ })).toContainText('Configured');
-  await expect(programmes.getByRole('row', { name: /P5/ }).getByRole('cell', { name: '1', exact: true })).toBeVisible();
-  await expect(page.getByText(/2027 setup saved as version [0-9]+/)).toBeVisible();
-  await page.reload();
-  await button('Settings').click();
-  await page.getByRole('navigation', { name: '2027 setup steps' }).getByRole('button', { name: /Programmes/ }).click();
-  await expect(page.getByRole('region', { name: 'Programmes table' }).getByRole('row', { name: /P5/ })).toContainText('Configured');
-});
-
 test('opens each next setup step and saves automatic programme links', async ({ page }) => {
   await page.goto('/?settings=2027');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -375,14 +343,18 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   });
   await importSetupTables(page, {
     'Academic years': 'Year\n2027 SH Jan-Dec',
-    Curricula: 'ID,CurriculumName\nCAPS,CAPS',
+    Curricula: 'ID,CurriculumName\nBIC,British International\nCAPS,CAPS',
     Grades: 'Grade\n5',
-    'Delivery modes': 'Mode\nLive',
+    'Delivery modes': 'Mode\nLive\nSelf-Paced',
   });
   await button('Programme Rules').click();
+  await expect(button('Prefill from programmes')).toHaveCount(0);
+  await expect(button('Auto-link grades and rebuild rules')).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Curriculum', exact: true }).selectOption('CAPS');
   await page.getByRole('checkbox', { name: 'Offer grade 5', exact: true }).check();
   await page.getByRole('checkbox', { name: 'Grade 5: Live', exact: true }).check();
-  await button('Apply rules and generate programmes').click();
+  await page.getByRole('checkbox', { name: 'Grade 5: Self-Paced', exact: true }).check();
+  await button('Generate programmes').click();
   await currentStep(/Subjects/);
   await expect(steps.getByRole('button', { name: /Class Groups/ })).toBeDisabled();
   await importTable('Subjects', 'CourseCode,CourseSubjectName,Curricula,Grades,Mode,WeeklyPeriods\nMTH,Math,CAPS,5,Live,4');
@@ -400,6 +372,12 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await button('Complete Setup').click();
   await expect(page.getByText('2027 academic setup completed.')).toBeVisible();
   await page.reload();
+  await steps.getByRole('button', { name: /Programmes/ }).click();
+  const programmeRows = page.getByRole('region', { name: 'Programmes table' }).getByRole('row');
+  await expect(programmeRows).toHaveCount(2);
+  const capsProgramme = programmeRows.filter({ hasText: 'CAPS-5-Y27' });
+  await expect(capsProgramme).toContainText('Live');
+  await expect(capsProgramme).toContainText('Self-Paced');
   await steps.getByRole('button', { name: /Phases/ }).click();
   await expect(page.getByRole('region', { name: 'Phases table' }).getByRole('row', { name: /Example Phase/ })).toContainText('CAPS-5-Y27');
   await steps.getByRole('button', { name: /Allocations/ }).click();
@@ -546,72 +524,4 @@ test('clears grade links and lets existing programmes be assigned to imported re
   await button('Apply entry').click();
   await expect(programmes.getByRole('row', { name: /P1/ })).toContainText('Grade 01/Year 02');
   await expect(page.getByText(/2027 setup saved as version/)).toBeVisible();
-});
-
-test('previews and restores existing programme grades and rules in bulk', async ({ page }) => {
-  await page.goto('/?settings=2027');
-  const button = (name: string) => page.getByRole('button', { name, exact: true });
-  const steps = page.getByRole('navigation', { name: '2027 setup steps' });
-  await importSetupTables(page, {
-    'Academic years': 'Year\n2027 SH Jan-Dec',
-    Curricula: 'ID,CurriculumName\nBIC,British\nCAPS,CAPS',
-    Grades: 'Grade\n4\nIG1\n5',
-    'Delivery modes': 'Mode\nLive\nSelf-Paced',
-    Programmes: [
-      'Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes',
-      'BIC-04-Y27,British (Grade 04 / Year 05) Y27,2027 SH Jan-Dec,British,4,S1',
-      'BIC-IG1-Y27,iGCSE (IG1 / Grade 10) Y27,2027 SH Jan-Dec,British,IG1,S2',
-      'CAPS-05-Y27,CAPS (Grade 04) Y27,2027 SH Jan-Dec,CAPS,5,S1',
-    ].join('\n'),
-    Subjects: 'CourseCode,CourseSubjectName,Mode,WeeklyPeriods\nS1,Math,Live,4\nS2,Science,Self-Paced,5',
-  });
-  await steps.getByRole('button', { name: /Class Groups/ }).click();
-  await page.getByLabel('Import AI Studio Class Groups CSV', { exact: true }).setInputFiles({
-    name: 'classes.csv', mimeType: 'text/csv',
-    buffer: Buffer.from('Code,Name,Programme,Mode,Learners\nG1,British class,BIC-04-Y27,Live,20'),
-  });
-  await expect(page.getByText('2027 setup saved as version 7.', { exact: true })).toBeVisible();
-  await steps.getByRole('button', { name: /Base Items/ }).click();
-  await button('Grades').click();
-  await button('Remove all').click();
-  await button('Clear grade links and remove all').click();
-  await expect(page.getByText('Grades cleared.', { exact: true })).toBeVisible();
-  await page.getByLabel('Import Grades CSV').setInputFiles({
-    name: 'grades.csv', mimeType: 'text/csv',
-    buffer: Buffer.from('Grade\nGrade 04/Year 05\nGrade 05/Year 06\nGrade 10\nInternational GCSE Year 1'),
-  });
-  await expect(page.getByText('4 grades added.', { exact: true })).toBeVisible();
-  await button('Programme Rules').click();
-  await button('Auto-link grades and rebuild rules').click();
-  const preview = page.getByRole('region', { name: 'Grade matches' });
-  await expect(preview).toContainText('BIC-04-Y27 → Grade 04/Year 05');
-  await expect(preview).toContainText('BIC-IG1-Y27 → International GCSE Year 1');
-  await expect(preview).toContainText('CAPS-05-Y27 · More than one possible grade');
-  await button('Apply grade links and rules').click();
-  await expect(page.getByText('2027 setup saved as version 10.', { exact: true })).toBeVisible();
-  await page.reload();
-  await button('Programme Rules').click();
-  const rules = page.getByRole('table', { name: 'Grade and mode rules for British' });
-  await expect(rules.getByRole('checkbox', { name: 'Grade Grade 04/Year 05: Live', exact: true })).toBeChecked();
-  await expect(rules.getByRole('checkbox', { name: 'Grade International GCSE Year 1: Self-Paced', exact: true })).toBeChecked();
-  await page.getByRole('combobox', { name: 'Curriculum', exact: true }).selectOption('CAPS');
-  const capsRules = page.getByRole('table', { name: 'Grade and mode rules for CAPS' });
-  const capsGrade = capsRules.getByRole('checkbox', { name: 'Offer grade Grade 05/Year 06', exact: true });
-  const capsMode = capsRules.getByRole('checkbox', { name: 'Grade Grade 05/Year 06: Live', exact: true });
-  await expect(capsGrade).toBeEnabled();
-  await expect(capsMode).toBeDisabled();
-  await capsGrade.check();
-  await capsMode.check();
-  await button('Apply rules').click();
-  await expect(page.getByText('2027 setup saved as version 11.', { exact: true })).toBeVisible();
-  await page.reload();
-  await button('Programme Rules').click();
-  await page.getByRole('combobox', { name: 'Curriculum', exact: true }).selectOption('CAPS');
-  await expect(capsMode).toBeChecked();
-  await steps.getByRole('button', { name: /Programmes/ }).click();
-  const programmes = page.getByRole('region', { name: 'Programmes table' });
-  await expect(programmes.getByRole('row', { name: /BIC-04-Y27/ })).toContainText('Grade 04/Year 05');
-  await expect(programmes.getByRole('row', { name: /BIC-IG1-Y27/ })).toContainText('International GCSE Year 1');
-  await expect(programmes.getByRole('row', { name: /CAPS-05-Y27/ })).not.toContainText('Grade 05/Year 06');
-  await expect(programmes.getByRole('row')).toHaveCount(4);
 });
