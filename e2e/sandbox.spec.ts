@@ -355,6 +355,12 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await page.getByRole('checkbox', { name: 'Grade 5: Live', exact: true }).check();
   await page.getByRole('checkbox', { name: 'Grade 5: Self-Paced', exact: true }).check();
   await button('Generate programmes').click();
+  await currentStep(/Programmes/);
+  const generated = page.getByRole('region', { name: 'Programmes table' }).getByRole('row', { name: /CAPS-5-Y27/ });
+  await expect(generated.getByRole('cell', { name: '5', exact: true })).toBeVisible();
+  await expect(generated).toContainText('Live');
+  await expect(generated).toContainText('Self-Paced');
+  await button('Next · Subjects').click();
   await currentStep(/Subjects/);
   await expect(steps.getByRole('button', { name: /Class Groups/ })).toBeDisabled();
   await button('Add entry').click();
@@ -498,7 +504,7 @@ test('removes a curriculum and its subject memberships without removing linked s
   await expect(subjects).not.toContainText('Quranic Studies (QR)');
 });
 
-test('clears grade links and lets existing programmes be assigned to imported replacements', async ({ page }) => {
+test('uses generated rules to restore an existing programme grade and mode', async ({ page }) => {
   await page.goto('/?settings=2027');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const tabs = page.getByRole('navigation', { name: 'Base Items tables' });
@@ -508,7 +514,7 @@ test('clears grade links and lets existing programmes be assigned to imported re
     Curricula: 'ID,CurriculumName\nC,Example Curriculum',
     Grades: 'Grade\n1',
     'Delivery modes': 'Mode\nLive',
-    Programmes: 'Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes,SubjectNames\nP1,Example Programme,2027 SH Jan-Dec,Example Curriculum,1,S1,Math',
+    Programmes: 'Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes,SubjectNames\nCUR-01-Y27,Example Grade 01,2027 SH Jan-Dec,Example Curriculum,1,S1,Math',
     Subjects: 'CourseCode,CourseSubjectName,Grades,Mode,WeeklyPeriods\nS1,Math,1,Live,4',
   });
   await tabs.getByRole('button', { name: 'Grades', exact: true }).click();
@@ -529,12 +535,18 @@ test('clears grade links and lets existing programmes be assigned to imported re
   await tabs.getByRole('button', { name: 'Grades', exact: true }).click();
   await expect(page.getByRole('cell', { name: 'Grade 01/Year 02', exact: true })).toBeVisible();
   await expect(page.getByRole('cell', { name: '1', exact: true })).toHaveCount(0);
+  await button('Programme Rules').click();
+  await page.getByRole('checkbox', { name: 'Offer grade Grade 01/Year 02', exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Grade Grade 01/Year 02: Live', exact: true }).check();
+  await button('Generate programmes').click();
+  await expect(page.getByText(/2027 setup saved as version/)).toBeVisible();
+  await expect(steps.getByRole('button', { name: /Programmes/ })).toHaveAttribute('aria-current', 'step');
+  await page.reload();
   await steps.getByRole('button', { name: /Programmes/ }).click();
   const programmes = page.getByRole('region', { name: 'Programmes table' });
-  await expect(programmes.getByRole('cell', { name: 'P1', exact: true })).toBeVisible();
-  await button('Edit P1').click();
-  await page.locator('form').getByRole('combobox', { name: 'Grade', exact: true }).selectOption('Grade 01/Year 02');
-  await button('Apply entry').click();
-  await expect(programmes.getByRole('row', { name: /P1/ })).toContainText('Grade 01/Year 02');
-  await expect(page.getByText(/2027 setup saved as version/)).toBeVisible();
+  await expect(programmes.getByRole('row')).toHaveCount(2);
+  const restored = programmes.getByRole('row', { name: /CUR-01-Y27/ });
+  await expect(restored.getByRole('cell', { name: 'Grade 01/Year 02', exact: true })).toBeVisible();
+  await expect(restored.getByRole('cell', { name: 'Live', exact: true })).toBeVisible();
+  await expect(restored.getByRole('cell', { name: '1', exact: true })).toBeVisible();
 });

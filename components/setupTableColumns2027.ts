@@ -35,9 +35,9 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
 
     switch (name) {
         case 'programmes':
-            return [field('Code'), field('ProgramName'), field('AcademicYear', true), field('Curriculum', true),
-                field('Grade', true), derived('AllowedModes', 'Delivery modes',
+            return [field('ProgramName'), field('Grade', true), derived('AllowedModes', 'Delivery modes',
                     row => programmeModes(data, row)?.join(';') || '', { filter: true, list: true }),
+                field('Curriculum', true), field('Code'), field('AcademicYear', true),
                 derived('RuleStatus', 'Programme rules', row => {
                     if (programmeNeedsModeReview(data, row)) return 'Needs mode review';
                     const allowed = programmeModes(data, row);

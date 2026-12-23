@@ -573,10 +573,10 @@ export default function AcademicSetup2027() {
                 const before = checkSetup(saved.data, true);
                 const after = checkSetup(record.data, true);
                 const passed = (index: number) => setupSteps[index].collections.every(name => !after[name].length);
-                const generated = stepIndex === 0 && record.data.programmes.length > saved.data.programmes.length;
+                const appliedRules = stepIndex === 0 && baseTable === 'programmeRules';
                 const completedStep = step.collections.some(name => before[name].length) && passed(stepIndex);
-                const target = generated && passed(1) ? 2 : stepIndex + 1;
-                if ((generated || completedStep) && setupSteps.slice(0, target).every((_, index) => passed(index))) {
+                const target = stepIndex + 1;
+                if ((appliedRules || completedStep) && setupSteps.slice(0, target).every((_, index) => passed(index))) {
                     setRequestedStep(previous => previous === requestedStep ? target : previous);
                     requestAnimationFrame(() => heading.current?.focus());
                 }

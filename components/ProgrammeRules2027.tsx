@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { AcademicColourLabel } from './AcademicColours';
+import { restoreLegacyProgrammeGrades } from '../utils/legacyProgrammeGrades2027';
 import { programmeAllowsMode, setupYear, synchronizeProgrammes, type ProgrammeRule, type SetupData } from '../utils/academicSetup2027';
 
 const gradeOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -23,21 +24,20 @@ function CurriculumRules({ data, curriculumId, onApply }: {
     const picked = offeredGrades.length;
     const incomplete = offeredGrades.some(([, modes]) => !modes.length);
     const curriculum = data.curricula.find(row => row.ID === curriculumId);
-    const programmesNeedGrades = data.programmes.some(row => row.AcademicYear === setupYear &&
-        row.Curriculum === curriculum?.CurriculumName && !row.Grade);
     const nextKey = JSON.stringify(offeredGrades.sort(([a], [b]) => a.localeCompare(b)));
     const savedKey = JSON.stringify((saved?.grades ?? []).map(row => [row.grade, row.modes]).sort(([a], [b]) => String(a).localeCompare(String(b))));
     const changed = nextKey !== savedKey;
 
     function apply(e: FormEvent) {
         e.preventDefault();
-        if (incomplete || !changed) return;
+        if (incomplete || (!changed && !picked) || !curriculum) return;
         const rule: ProgrammeRule = {
             curriculumId,
             grades: data.grades.flatMap(({ Grade }) => Object.hasOwn(draft, Grade) ? [{ grade: Grade, modes: draft[Grade] }] : []),
         };
         const programmeRules = [...(data.programmeRules ?? []).filter(item => item.curriculumId !== curriculumId), rule];
-        const updated = synchronizeProgrammes({ ...data, programmeRules });
+        const restored = restoreLegacyProgrammeGrades(data, curriculum.CurriculumName, rule);
+        const updated = synchronizeProgrammes({ ...restored, programmeRules });
         const programmes = new Map(updated.programmes.map(programme => [programme.Code, programme]));
         const affected = updated.groups.filter(group => !programmeAllowsMode(updated, programmes.get(group.Programme), group.Mode));
         if (affected.length) {
@@ -46,8 +46,10 @@ function CurriculumRules({ data, curriculumId, onApply }: {
         }
         setError('');
         const added = updated.programmes.length - data.programmes.length;
-        onApply(updated, added ? `${added} ${added === 1 ? 'programme generated' : 'programmes generated'}.`
-            : 'Programme rules updated.');
+        const pendingGrades = updated.programmes.filter(row => row.AcademicYear === setupYear &&
+            row.Curriculum === curriculum.CurriculumName && !row.Grade).length;
+        const result = added ? `${added} ${added === 1 ? 'programme generated' : 'programmes generated'}.` : 'Programme rules saved.';
+        onApply(updated, pendingGrades ? `${result} Assign the remaining grades in Programmes to finish generation.` : result);
     }
 
     return (
@@ -102,16 +104,11 @@ function CurriculumRules({ data, curriculumId, onApply }: {
                     </tbody>
                 </table>
             </div>
-            {programmesNeedGrades && <p className="text-sm text-slate-600 dark:text-slate-300">
-                You can save these rules now. To generate programmes for this curriculum, first assign grades to its existing programmes.
-            </p>}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <p role="status" className="text-sm text-slate-600 dark:text-slate-300">
                     {incomplete ? 'Choose a delivery mode for each selected grade.' : `${picked} ${picked === 1 ? 'grade' : 'grades'} selected`}
                 </p>
-                <button type="submit" className={action} disabled={!changed || incomplete}>
-                    {programmesNeedGrades ? 'Save rules' : 'Generate programmes'}
-                </button>
+                <button type="submit" className={action} disabled={incomplete || (!changed && !picked)}>Generate programmes</button>
             </div>
         </form>
     );
