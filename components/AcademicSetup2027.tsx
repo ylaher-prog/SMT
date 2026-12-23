@@ -20,6 +20,7 @@ const collectionLabels: Partial<Record<CollectionName, string>> = {
     years: 'Academic years', curricula: 'Curricula', grades: 'Grades', modes: 'Delivery modes',
 };
 const pageSize = 12;
+const baseItemColumns = new Intl.Collator(undefined, { numeric: true });
 const compactButton = 'inline-flex items-center rounded-md border border-slate-300 px-2.5 py-1.5 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
 const tableInput = 'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-900';
 
@@ -65,12 +66,15 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
             const value = column.value(row);
             return column.list ? splitValues(value).includes(filter) : value === filter;
         }));
-    const sortColumn = viewColumns.find(column => column.key === sort?.key);
-    if (sort && sortColumn) rows.sort((a, b) => {
+    const firstColumn = viewColumns[0];
+    const activeSort = sort ?? (collectionLabels[name] && !recentGrades.size
+        ? { key: firstColumn.key, direction: 'ascending' as const } : undefined);
+    const sortColumn = viewColumns.find(column => column.key === activeSort?.key);
+    if (activeSort && sortColumn) rows.sort((a, b) => {
         const left = sortColumn.value(a.row);
         const right = sortColumn.value(b.row);
-        const result = sortColumn.numeric ? Number(left) - Number(right) : left.localeCompare(right, undefined, { numeric: true });
-        return sort.direction === 'ascending' ? result : -result;
+        const result = sortColumn.numeric ? Number(left) - Number(right) : baseItemColumns.compare(left, right);
+        return activeSort.direction === 'ascending' ? result : -result;
     });
     if (!sortColumn && name === 'grades' && recentGrades.size) {
         rows.sort((left, right) => Number(recentGrades.has(right.row.Grade)) - Number(recentGrades.has(left.row.Grade)));
@@ -270,18 +274,24 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, onRemoveGra
                 <table className="w-full text-left text-sm">
                     <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                         <tr>
-                            {viewColumns.map(column => (
-                                <th key={column.key} scope="col" className="whitespace-nowrap px-3 py-2.5"
-                                    aria-sort={sort?.key === column.key ? sort.direction : undefined}>
-                                    <button type="button" className="inline-flex items-center gap-1 rounded text-left font-semibold hover:underline"
+                            {viewColumns.map((column, index) => {
+                                const direction = activeSort?.key === column.key ? activeSort.direction : undefined;
+                                return <th key={column.key} scope="col" className="whitespace-nowrap px-3 py-2.5"
+                                    aria-sort={direction}>
+                                    <button type="button" className="inline-flex items-center gap-1.5 rounded text-left font-semibold hover:underline focus-visible:outline focus-visible:outline-2"
+                                        title={`Sort ${column.label.toLowerCase()} ${direction === 'ascending' ? 'descending' : 'ascending'}`}
                                         onClick={() => {
-                                            setSort({ key: column.key, direction: sort?.key === column.key && sort.direction === 'ascending' ? 'descending' : 'ascending' });
+                                            setSort({ key: column.key, direction: direction === 'ascending' ? 'descending' : 'ascending' });
                                             setPage(0);
                                         }}>
-                                        {column.label}{sort?.key === column.key && <span aria-hidden="true">{sort.direction === 'ascending' ? '↑' : '↓'}</span>}
+                                        {column.label}
+                                        {(direction || (collectionLabels[name] && index === 0)) &&
+                                            <span aria-hidden="true" className={direction ? 'text-brand-primary dark:text-rose-300' : 'text-slate-500'}>
+                                                {direction === 'ascending' ? '↑' : direction === 'descending' ? '↓' : '↕'}
+                                            </span>}
                                     </button>
-                                </th>
-                            ))}
+                                </th>;
+                            })}
                             <th scope="col" className="px-3 py-2.5 text-right font-semibold">Actions</th>
                         </tr>
                     </thead>

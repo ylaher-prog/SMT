@@ -3,6 +3,7 @@ import { prefillProgrammeRules } from '../utils/prefillProgrammeRules2027';
 import { AcademicColourLabel } from './AcademicColours';
 import { programmeAllowsMode, synchronizeProgrammes, type ProgrammeRule, type SetupData } from '../utils/academicSetup2027';
 
+const gradeOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const input = 'rounded-md border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800';
 const action = 'rounded-md bg-brand-navy px-3 py-2 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-brand-primary';
 
@@ -16,6 +17,9 @@ function CurriculumRules({ data, curriculumId, onApply }: {
         (saved?.grades ?? []).map(item => [item.grade, item.modes]),
     ));
     const [error, setError] = useState('');
+    const [gradeDirection, setGradeDirection] = useState<'ascending' | 'descending'>('ascending');
+    const grades = [...data.grades].sort((left, right) => gradeDirection === 'ascending'
+        ? gradeOrder.compare(left.Grade, right.Grade) : gradeOrder.compare(right.Grade, left.Grade));
     const offeredGrades = Object.entries(draft) as [string, string[]][];
     const picked = offeredGrades.length;
     const incomplete = offeredGrades.some(([, modes]) => !modes.length);
@@ -52,14 +56,20 @@ function CurriculumRules({ data, curriculumId, onApply }: {
                 <table className="min-w-full text-left text-sm" aria-label={`Grade and mode rules for ${curriculum?.CurriculumName ?? curriculumId}`}>
                     <thead className="bg-slate-50 text-xs dark:bg-slate-800">
                         <tr>
-                            <th scope="col" className="px-3 py-2.5">Grade</th>
+                            <th scope="col" className="px-3 py-2.5" aria-sort={gradeDirection}>
+                                <button type="button" className="inline-flex items-center gap-1.5 rounded font-semibold hover:underline focus-visible:outline focus-visible:outline-2"
+                                    title={`Sort grade ${gradeDirection === 'ascending' ? 'descending' : 'ascending'}`}
+                                    onClick={() => setGradeDirection(direction => direction === 'ascending' ? 'descending' : 'ascending')}>
+                                    Grade <span aria-hidden="true" className="text-brand-primary dark:text-rose-300">{gradeDirection === 'ascending' ? '↑' : '↓'}</span>
+                                </button>
+                            </th>
                             {data.modes.map(({ Mode }) => <th scope="col" key={Mode} className="whitespace-nowrap px-3 py-2.5 text-center">
                                 <AcademicColourLabel kind="mode" value={Mode}>{Mode}</AcademicColourLabel>
                             </th>)}
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {data.grades.map(({ Grade }) => {
+                        {grades.map(({ Grade }) => {
                             const selected = Object.hasOwn(draft, Grade);
                             return <tr key={Grade}>
                                 <th scope="row" className="px-3 py-2.5 font-medium">
