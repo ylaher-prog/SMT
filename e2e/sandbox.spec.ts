@@ -468,3 +468,57 @@ test('clears grade links and lets existing programmes be assigned to imported re
   await expect(programmes.getByRole('row', { name: /P1/ })).toContainText('Grade 01/Year 02');
   await expect(page.getByText(/2027 setup saved as version/)).toBeVisible();
 });
+
+test('previews and restores existing programme grades and rules in bulk', async ({ page }) => {
+  await page.goto('/?settings=2027');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const steps = page.getByRole('navigation', { name: '2027 setup steps' });
+  await importSetupTables(page, {
+    'Academic years': 'Year\n2027 SH Jan-Dec',
+    Curricula: 'ID,CurriculumName\nBIC,British\nCAPS,CAPS',
+    Grades: 'Grade\n4\nIG1\n5',
+    'Delivery modes': 'Mode\nLive\nSelf-Paced',
+    Programmes: [
+      'Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes',
+      'BIC-04-Y27,British (Grade 04 / Year 05) Y27,2027 SH Jan-Dec,British,4,S1',
+      'BIC-IG1-Y27,iGCSE (IG1 / Grade 10) Y27,2027 SH Jan-Dec,British,IG1,S2',
+      'CAPS-05-Y27,CAPS (Grade 04) Y27,2027 SH Jan-Dec,CAPS,5,S1',
+    ].join('\n'),
+    Subjects: 'CourseCode,CourseSubjectName,Mode,WeeklyPeriods\nS1,Math,Live,4\nS2,Science,Self-Paced,5',
+  });
+  await steps.getByRole('button', { name: /Class Groups/ }).click();
+  await page.getByLabel('Import AI Studio Class Groups CSV', { exact: true }).setInputFiles({
+    name: 'classes.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Code,Name,Programme,Mode,Learners\nG1,British class,BIC-04-Y27,Live,20'),
+  });
+  await expect(page.getByText('2027 setup saved as version 7.', { exact: true })).toBeVisible();
+  await steps.getByRole('button', { name: /Base Items/ }).click();
+  await button('Grades').click();
+  await button('Remove all').click();
+  await button('Clear grade links and remove all').click();
+  await expect(page.getByText('Grades cleared.', { exact: true })).toBeVisible();
+  await page.getByLabel('Import Grades CSV').setInputFiles({
+    name: 'grades.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Grade\nGrade 04/Year 05\nGrade 05/Year 06\nGrade 10\nInternational GCSE Year 1'),
+  });
+  await expect(page.getByText('4 grades added.', { exact: true })).toBeVisible();
+  await button('Programme Rules').click();
+  await button('Auto-link grades and rebuild rules').click();
+  const preview = page.getByRole('region', { name: 'Grade matches' });
+  await expect(preview).toContainText('BIC-04-Y27 → Grade 04/Year 05');
+  await expect(preview).toContainText('BIC-IG1-Y27 → International GCSE Year 1');
+  await expect(preview).toContainText('CAPS-05-Y27 · More than one possible grade');
+  await button('Apply grade links and rules').click();
+  await expect(page.getByText('2027 setup saved as version 10.', { exact: true })).toBeVisible();
+  await page.reload();
+  await button('Programme Rules').click();
+  const rules = page.getByRole('table', { name: 'Grade and mode rules for British' });
+  await expect(rules.getByRole('checkbox', { name: 'Grade Grade 04/Year 05: Live', exact: true })).toBeChecked();
+  await expect(rules.getByRole('checkbox', { name: 'Grade International GCSE Year 1: Self-Paced', exact: true })).toBeChecked();
+  await steps.getByRole('button', { name: /Programmes/ }).click();
+  const programmes = page.getByRole('region', { name: 'Programmes table' });
+  await expect(programmes.getByRole('row', { name: /BIC-04-Y27/ })).toContainText('Grade 04/Year 05');
+  await expect(programmes.getByRole('row', { name: /BIC-IG1-Y27/ })).toContainText('International GCSE Year 1');
+  await expect(programmes.getByRole('row', { name: /CAPS-05-Y27/ })).not.toContainText('Grade 05/Year 06');
+  await expect(programmes.getByRole('row')).toHaveCount(4);
+});

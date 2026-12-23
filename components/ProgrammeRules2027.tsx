@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { prefillProgrammeRules } from '../utils/prefillProgrammeRules2027';
+import { prefillProgrammeRules, restoreProgrammeGrades } from '../utils/prefillProgrammeRules2027';
 import { AcademicColourLabel } from './AcademicColours';
 import { programmeAllowsMode, synchronizeProgrammes, type ProgrammeRule, type SetupData } from '../utils/academicSetup2027';
 
@@ -116,6 +116,8 @@ export default function ProgrammeRules2027({ data, onApply }: {
     onApply: (data: SetupData, message: string) => void;
 }) {
     const [selected, setSelected] = useState('');
+    const [showGradePreview, setShowGradePreview] = useState(false);
+    const gradePreview = showGradePreview ? restoreProgrammeGrades(data) : undefined;
     const pending = (data.programmeRules ?? []).flatMap(rule => {
         const label = data.curricula.find(row => row.ID === rule.curriculumId)?.CurriculumName ?? rule.curriculumId;
         return rule.grades.filter(grade => !grade.modes.length).map(grade => `${label} · ${grade.grade}`);
@@ -147,10 +149,30 @@ export default function ProgrammeRules2027({ data, onApply }: {
                     </select>
                 </label>
                 <button type="button" className={action} disabled={!data.programmes.length || data.programmes.some(row => !row.Grade)} onClick={prefill}>Prefill from programmes</button>
+                <button type="button" className={action} aria-expanded={showGradePreview} aria-controls="programme-grade-matches"
+                    disabled={!data.programmes.length} onClick={() => setShowGradePreview(value => !value)}>Auto-link grades and rebuild rules</button>
                 </div>
                 <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Prefill uses the modes shared by all linked subjects. It keeps existing rules and subject links.</p>
+                {gradePreview && <section id="programme-grade-matches" aria-label="Grade matches" className="mt-4 space-y-3 rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700">
+                    <h5 className="font-semibold">Review grade matches</h5>
+                    <p>{gradePreview.matches.length} programme grades matched · {gradePreview.filled} rules ready · {gradePreview.needsReview} rules need delivery mode review</p>
+                    <p className="text-slate-600 dark:text-slate-300">Rules use linked subject periods or existing class modes when period data is missing.</p>
+                    {gradePreview.matches.length > 0 && <ul aria-label="Matched programmes" className="max-h-48 list-inside list-disc overflow-auto">
+                        {gradePreview.matches.map(match => <li key={match.code}>{match.code} → {match.grade}</li>)}
+                    </ul>}
+                    {gradePreview.review.length > 0 && <div>
+                        <p className="font-medium">Review these entries in Programmes</p>
+                        <p className="mt-1">New rules are created once all programmes in that curriculum have a grade.</p>
+                        <ul className="max-h-48 list-inside list-disc overflow-auto">
+                            {gradePreview.review.map(item => <li key={item.code}>{item.code} · {item.reason}</li>)}
+                        </ul>
+                    </div>}
+                    {gradePreview.data === data ? <p>No changes ready to apply.</p> : <button type="button" className={action} onClick={() => {
+                        onApply(gradePreview.data, `${gradePreview.matches.length} programme grades linked · ${gradePreview.review.length} programmes need grade review · ${gradePreview.needsReview} rules need delivery mode review.`);
+                    }}>Apply grade links and rules</button>}
+                </section>}
                 {programmesNeedGrades ? <p className="mt-3 text-sm font-medium">
-                    Assign grades to this curriculum’s existing programmes in the Programmes step before generating programmes.
+                    Use Auto-link grades or assign grades in Programmes before generating programmes for this curriculum.
                 </p> : <div key={JSON.stringify([current.ID, currentRule?.grades])}>
                     <CurriculumRules data={data} curriculumId={current.ID} onApply={onApply} />
                 </div>}
