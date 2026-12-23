@@ -41,8 +41,8 @@ function CurriculumRules({ data, curriculumId, onApply }: {
         }
         setError('');
         const added = updated.programmes.length - data.programmes.length;
-        onApply(updated, added ? `${added} ${added === 1 ? 'programme generated' : 'programmes generated'}. Save 2027 setup to keep the rules.`
-            : 'Programme rules updated. Save 2027 setup to keep the rules.');
+        onApply(updated, added ? `${added} ${added === 1 ? 'programme generated' : 'programmes generated'}.`
+            : 'Programme rules updated.');
     }
 
     return (
@@ -114,7 +114,7 @@ export default function ProgrammeRules2027({ data, onApply }: {
     function prefill() {
         const result = prefillProgrammeRules(data);
         onApply(result.data, result.data === data ? 'There are no unconfigured programme rules or new subject links to fill.' :
-            `${result.filled} grades prefilled · ${result.needsReview} need delivery mode review · ${result.linkedProgrammes} programmes linked to subjects. Save 2027 setup to keep the changes.`);
+            `${result.filled} grades prefilled · ${result.needsReview} need delivery mode review · ${result.linkedProgrammes} programmes linked to subjects.`);
     }
     const current = data.curricula.find(row => row.ID === selected) ?? data.curricula[0];
     const ready = current && data.grades.length > 0 && data.modes.length > 0;

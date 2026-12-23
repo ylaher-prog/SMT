@@ -28,9 +28,10 @@ import Organogram from './Organogram';
 import CpdManager from './CpdManager';
 import ProgramManager from './ProgramManager';
 import TeacherCapacitySettings from './TeacherCapacitySettings';
-import { academicSetupDraft, initialAcademicSetup } from '../utils/academicSetup';
+import { initialAcademicSetup } from '../utils/academicSetup';
 import { seniorPlanScope } from '../utils/sharedAllocationPlan';
 import AcademicSetup2027 from './AcademicSetup2027';
+import type { AcademicSetup } from '../utils/academicSetup';
 import type { useAcademicSetup } from '../utils/useAcademicSetup';
 
 interface SettingsProps {
@@ -41,7 +42,8 @@ interface SettingsProps {
   phaseStructures: PhaseStructure[];
   setPhaseStructures: React.Dispatch<React.SetStateAction<PhaseStructure[]>>;
   classGroups: ClassGroup[];
-  setupGroups: ClassGroup[];
+  setupDraft: AcademicSetup;
+  unsavedSharedSetup: boolean;
   sharedSetup?: ReturnType<typeof useAcademicSetup>;
   initialSetupYear: '2026' | '2027';
   onOpenAllocations?: () => void;
@@ -77,7 +79,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
     teachers, setTeachers, 
     academicStructure, setAcademicStructure, 
     phaseStructures, setPhaseStructures,
-    classGroups, setClassGroups, setupGroups, sharedSetup, onOpenAllocations,
+    classGroups, setClassGroups, setupDraft, unsavedSharedSetup, sharedSetup, onOpenAllocations,
     allocationSettings, setAllocationSettings,
     generalSettings, setGeneralSettings,
     currentUser,
@@ -109,6 +111,8 @@ const Settings: React.FC<SettingsProps> = (props) => {
   const [groupFilters, setGroupFilters] = useState({ name: '', academicYear: currentAcademicYear, details: '' });
   const [groupSortConfig, setGroupSortConfig] = useState<{key: string, direction: 'ascending' | 'descending'} | null>(null);
 
+  useEffect(() => { if (supportsSetup2027) setSetupYear(props.initialSetupYear); }, [props.initialSetupYear, supportsSetup2027]);
+
   useEffect(() => {
     setGroupFilters(prev => ({...prev, academicYear: currentAcademicYear}));
   }, [currentAcademicYear]);
@@ -124,9 +128,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
   }
   const capacityTeacherIds = new Set(initialAcademicSetup.setup.teacherCapacity.map(item => item.teacherId));
   const capacityTeachers = sharedSetup ? teachers.filter(teacher => capacityTeacherIds.has(teacher.id)) : teachers;
-  const setupDraft = academicSetupDraft(academicStructure, phaseStructures, setupGroups, allocationSettings, teachers);
-  const setupHasChanges = Boolean(sharedSetup?.saved &&
-    JSON.stringify(setupDraft) !== JSON.stringify(sharedSetup.saved.setup));
+  const setupHasChanges = unsavedSharedSetup;
 
   function openSavedSetup() {
     if (!sharedSetup) return;
@@ -219,7 +221,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
                     <p className="mt-1 text-sm text-brand-text-light dark:text-slate-300">Set up classes, subjects, and teacher capacity for allocations.</p>
                     <p role="status" className="mt-1 text-sm text-brand-text-light dark:text-slate-300">
                       {sharedSetup.busy ? 'Updating academic setup…' :
-                        setupHasChanges ? 'You have unsaved changes.' :
+                        setupHasChanges ? (sharedSetup.error ? 'Changes need attention.' : 'Saving changes…') :
                         sharedSetup.saved?.savedAt ? `Version ${sharedSetup.saved.version} saved for staff.` :
                         'Using the sample academic setup.'}
                     </p>
@@ -230,8 +232,8 @@ const Settings: React.FC<SettingsProps> = (props) => {
                       className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50 dark:border-slate-600">Open allocations</button>}
                     <button type="button" disabled={sharedSetup.busy} onClick={openSavedSetup}
                       className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50 dark:border-slate-600">Open saved setup</button>
-                    <button type="button" disabled={sharedSetup.busy || !setupHasChanges} onClick={() => void sharedSetup.save(setupDraft)}
-                      className="rounded-md bg-brand-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Save academic setup</button>
+                    {sharedSetup.error && setupHasChanges && <button type="button" disabled={sharedSetup.busy} onClick={() => void sharedSetup.save(setupDraft)}
+                      className="rounded-md bg-brand-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Retry save</button>}
                   </div>
                 </div>
                 {!sharedSetup.saved && !sharedSetup.busy && !sharedSetup.error && <p className="mt-3 text-sm">Open the saved setup to continue.</p>}
@@ -257,7 +259,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
                   <StructureManager title="Academic Years" items={[...academicStructure.academicYears].sort().reverse()} onUpdateItems={(items) => handleUpdateStructure('academicYears', items)} itemNoun="academic year" />
                   <CurriculumManager academicStructure={academicStructure} onUpdateCurricula={(items: Curriculum[]) => setAcademicStructure(previous => ({
                     ...previous, curricula: [...previous.curricula.filter(item => item.tenantId !== currentTenantId), ...items],
-                  }))} classGroups={setupGroups} currentTenantId={currentTenantId}/>
+                  }))} classGroups={setupDraft.classGroups} currentTenantId={currentTenantId}/>
                   <StructureManager title="Grades" items={grades} onUpdateItems={(items) => handleUpdateStructure('grades', items)} itemNoun="grade" />
                   <StructureManager title="Modes" allowModeColours items={modes} onUpdateItems={(items) => handleUpdateStructure('modes', items)} itemNoun="mode" />
                 </div>

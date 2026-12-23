@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { AcademicColourLabel } from './AcademicColours';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import type {
     Teacher, ClassGroup, TeacherAllocation, Subject, AcademicStructure, TeacherWorkload, AllocationSettings,
     GeneralSettings, PhaseStructure, TimeGrid, TimetableHistoryEntry, Permission,
@@ -68,6 +68,7 @@ const Allocations = ({
     const [phaseId, setPhaseId] = useState(() => sharedYear ? seniorPlanScope.phaseId : phaseStructures[0]?.id ?? 'all');
     const [filters, setFilters] = useState(emptyFilters);
     const [clearDialogOpen, setClearDialogOpen] = useState(false);
+    const [localPending, setLocalPending] = useState<string[]>([]);
     const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>();
 
     const { subjects, curricula, grades, modes } = academicStructure;
@@ -109,10 +110,23 @@ const Allocations = ({
     const canAutoAllocate = hasPermission(permissions, 'auto:allocations');
     const canClear = hasPermission(permissions, 'reset:allocations');
 
-    const showChange = () => {
-        if (sharedYear) sharedPlan.markChanged();
-        setFeedback({ text: 'Plan changed. Save it to keep these assignments.' });
+    const showChange = (groupIds: string[]) => {
+        if (sharedYear && groupIds.some(id => sharedGroupIds.has(id))) sharedPlan.markChanged();
+        const localIds = sharedYear ? groupIds.filter(id => !sharedGroupIds.has(id)) : groupIds;
+        if (localIds.length) setLocalPending(previous => [...new Set([...previous, ...localIds])]);
+        setFeedback(undefined);
     };
+
+    useEffect(() => {
+        if (!localPending.length) return;
+        try {
+            saveSampleAllocationPlan(allocations, classGroups.filter(group => localPending.includes(group.id)));
+            setFeedback({ text: 'Plan saved in this browser. It will reopen here after a reload.' });
+        } catch (error) {
+            setFeedback({ text: error instanceof Error ? error.message : 'Unable to save this plan.', error: true });
+        }
+        setLocalPending([]);
+    }, [allocations, classGroups, localPending]);
 
     function handleUpdateAllocation(classGroupId: string, subjectId: string, teacherId: string) {
         const subject = subjectMap.get(subjectId);
@@ -130,7 +144,7 @@ const Allocations = ({
                 classGroupId, subjectId, teacherId, tenantId: currentTenantId, role: AllocationRole.Lead,
             }];
         });
-        showChange();
+        showChange([classGroupId]);
     }
 
     function handleAutoAllocate() {
@@ -195,13 +209,13 @@ const Allocations = ({
         }
 
         if (additions.length) {
-            if (sharedYear) sharedPlan.markChanged();
             setAllocations(previous => {
                 const occupied = new Set(previous.filter(allocation => allocation.tenantId === currentTenantId)
                     .map(allocation => slotKey(allocation.classGroupId, allocation.subjectId)));
                 return [...previous, ...additions.filter(allocation => !occupied.has(slotKey(allocation.classGroupId, allocation.subjectId)))];
             });
-            setFeedback({ text: `Filled ${additions.length} of ${openSlots.length} open slots within teacher capacity. Review and save the plan.` });
+            showChange(additions.map(item => item.classGroupId));
+            setFeedback({ text: `Filled ${additions.length} of ${openSlots.length} open slots within teacher capacity.` });
         } else {
             setFeedback({ text: 'No available teachers matched the open subjects within their configured capacity.' });
         }
@@ -212,7 +226,7 @@ const Allocations = ({
         setAllocations(previous => previous.filter(allocation =>
             allocation.tenantId !== currentTenantId || !visibleKeys.has(slotKey(allocation.classGroupId, allocation.subjectId))));
         setClearDialogOpen(false);
-        showChange();
+        showChange(slots.map(slot => slot.group.id));
     }
 
     async function handleSave() {
@@ -267,7 +281,7 @@ const Allocations = ({
                         <div className="flex flex-wrap items-end justify-between gap-4">
                             <div>
                                 <h2 className="text-lg font-semibold text-brand-text-dark dark:text-white">{sharedPhase ? 'Senior Phase allocations' : 'Teacher allocation plan'}</h2>
-                                {sharedPhase && <p className="mt-1 text-sm text-brand-text-light dark:text-slate-300">Assign teachers and save a shared version for staff.</p>}
+                                {sharedPhase && <p className="mt-1 text-sm text-brand-text-light dark:text-slate-300">Assignments save automatically for staff.</p>}
                                 <label className="mt-3 block text-sm font-medium">
                                     Phase
                                     <select
@@ -306,14 +320,14 @@ const Allocations = ({
                             <p className="mt-2 text-sm text-brand-text-light dark:text-slate-300">
                                 {(settingsVersion === undefined || sharedPlan.status === 'loading') ? 'Opening shared plan…' :
                                     sharedPlan.status === 'saving' ? 'Saving shared plan…' :
-                                    sharedPlan.dirty ? 'Unsaved allocation changes' :
+                                    sharedPlan.dirty ? (sharedPlan.error ? 'Changes need attention' : 'Saving allocation changes…') :
                                     sharedPlan.plan?.savedAt ? `Shared version ${sharedPlan.plan.version} · saved ${new Date(sharedPlan.plan.savedAt).toLocaleString()}` :
                                     canEdit ? 'Save this plan to share it with staff who can access SMT.' :
                                     'A Super Admin can save the shared plan.'}
                             </p>
                         )}
                         {sharedPhase && unsavedSharedSetup && (
-                            <p role="status" className="mt-2 text-sm text-brand-text-light dark:text-slate-300">Save or reopen Academic Setup in Settings before editing the shared plan.</p>
+                            <p role="status" className="mt-2 text-sm text-brand-text-light dark:text-slate-300">Wait for Academic Setup to save, or resolve any save errors in Settings.</p>
                         )}
                         {sharedPhase && settingsVersion === undefined && settingsError && (
                             <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">Academic Setup could not be opened. Reload SMT to try again.</p>

@@ -297,11 +297,14 @@ function SetupTable({ name, data, onChange, onLinkSubject, onImport, downloadCsv
 
 export default function AcademicSetup2027() {
     const hosted = import.meta.env.PROD;
+    const storageKey = 'smt.setup-2027.v1';
+    const saving = useRef(false);
     const [saved, setSaved] = useState<Setup2027>();
     const [data, setData] = useState(initialSetup2027.data);
     const [requestedStep, setRequestedStep] = useState(0);
     const [baseTable, setBaseTable] = useState<CollectionName | 'programmeRules'>('years');
     const [busy, setBusy] = useState(hosted);
+    const [saveError, setSaveError] = useState('');
     const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
     const [showMaster, setShowMaster] = useState(false);
@@ -332,8 +335,17 @@ export default function AcademicSetup2027() {
         setError('');
         setNotice('');
         setPendingImport(undefined);
+        setSaveError('');
         try {
-            const record = hosted ? await readSavedSetup(await fetch(setup2027Path, { signal, cache: 'no-store' })) : initialSetup2027;
+            let record = initialSetup2027;
+            if (hosted) {
+                record = await readSavedSetup(await fetch(setup2027Path, { signal, cache: 'no-store' }));
+            } else {
+                try {
+                    const local = localStorage.getItem(storageKey);
+                    if (local) record = JSON.parse(local);
+                } catch { /* Use the sample setup when local storage is unavailable. */ }
+            }
             if (signal?.aborted) return;
             setSaved(record);
             setData(record.data);
@@ -361,13 +373,28 @@ export default function AcademicSetup2027() {
         requestAnimationFrame(() => heading.current?.focus());
     }
 
+    useEffect(() => {
+        if (!changed || busy || saveError) return;
+        const timer = window.setTimeout(() => void save(), 240);
+        return () => window.clearTimeout(timer);
+    }, [data, changed, busy, saveError]);
+
+    useEffect(() => {
+        if (!changed) return;
+        const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+        window.addEventListener('beforeunload', warn);
+        return () => window.removeEventListener('beforeunload', warn);
+    }, [changed]);
+
     async function save(complete = false, nextData = data) {
-        if (!saved || busy || (complete && !allReady)) return;
+        if (!saved || busy || saving.current || (complete && !allReady)) return;
+        const submitted = nextData;
         nextData = synchronizeProgrammes(nextData);
         const issue = Object.values(checkSetup(nextData, complete)).flat()[0];
-        if (issue) { setError(issue); return; }
+        if (issue) { setSaveError(issue); return; }
+        saving.current = true;
         setBusy(true);
-        setError('');
+        setSaveError('');
         setNotice('');
         try {
             let record: Setup2027;
@@ -381,13 +408,14 @@ export default function AcademicSetup2027() {
                 record = { data: nextData, version: saved.version + 1, completedAt: complete ? at : null,
                     audit: [{ version: saved.version + 1, at, action: complete ? 'Completed' : 'Saved' }, ...saved.audit] };
             }
+            if (!hosted) localStorage.setItem(storageKey, JSON.stringify(record));
             setSaved(record);
-            setData(record.data);
-            setStepNotice('');
+            setData(previous => previous === submitted ? record.data : previous);
             setNotice(complete ? '2027 academic setup completed.' : `2027 setup saved as version ${record.version}.`);
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : 'The setup could not be saved.');
+            setSaveError(cause instanceof Error ? cause.message : 'The setup could not be saved.');
         } finally {
+            saving.current = false;
             setBusy(false);
         }
     }
@@ -422,9 +450,10 @@ export default function AcademicSetup2027() {
                 : 'The CSV has no entries that match the current 2027 setup.');
             const issue = Object.values(checkSetup(result.data, false)).flat()[0];
             if (issue) throw new Error(issue);
+            setSaveError('');
             setData(result.data);
             setNotice('');
-            setStepNotice(`${result.count} imported${result.skipped ? ` · ${result.skipped} rows skipped` : ''}. Save 2027 setup to keep the changes.`);
+            setStepNotice(`${result.count} imported${result.skipped ? ` · ${result.skipped} rows skipped` : ''}.`);
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : 'The CSV could not be imported.');
         }
@@ -470,7 +499,7 @@ export default function AcademicSetup2027() {
                     <p className="text-sm font-medium text-slate-600 dark:text-slate-300">{setupYear}</p>
                     <h2 className="mt-1 text-xl font-semibold">Academic Setup</h2>
                     <p className="mt-1 text-sm text-slate-600 dark:text-slate-300" role="status">
-                        {notice || (busy ? 'Opening 2027 setup…' : changed ? 'Unsaved changes' : completed ? 'Setup complete' : saved?.version ? `Saved version ${saved.version}` : 'No saved setup yet')}
+                        {busy ? (saved ? 'Saving 2027 setup…' : 'Opening 2027 setup…') : changed ? (saveError ? 'Changes need attention' : 'Saving changes…') : notice || (completed ? 'Setup complete' : saved?.version ? `Saved version ${saved.version}` : 'No saved setup yet')}
                     </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -478,7 +507,7 @@ export default function AcademicSetup2027() {
                     <button className={button} type="button" disabled={busy || !saved} aria-expanded={showMaster}
                         onClick={() => { setShowMaster(!showMaster); setPendingImport(undefined); }}>2027 Master Data</button>
                     <button className={button} type="button" disabled={busy} onClick={() => void openLatest()}>Open saved setup</button>
-                    <button className={primary} type="button" disabled={busy || !changed} onClick={() => void save()}>Save 2027 setup</button>
+                    {saveError && <button className={primary} type="button" disabled={busy || !changed} onClick={() => void save()}>Retry save</button>}
                 </div>
             </header>
             <dialog ref={guide} aria-labelledby="academic-setup-guide" className="max-h-[85vh] w-[calc(100%-2rem)] max-w-xl rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/50 dark:border-slate-700 dark:bg-slate-900 dark:text-white">
@@ -498,9 +527,10 @@ export default function AcademicSetup2027() {
                     ))}
                 </ol>
                 <footer className="border-t border-slate-200 px-5 py-4 text-sm dark:border-slate-700">
-                    Use <strong>Save 2027 setup</strong> to keep your progress before leaving Settings.
+                    Applied changes save automatically. Use <strong>Complete Setup</strong> after all checks pass.
                 </footer>
             </dialog>
+            {saveError && <p className="border-b border-red-200 bg-red-50 px-5 py-3 text-sm text-red-800" role="alert">{saveError}</p>}
             {error && <p className="border-b border-red-200 bg-red-50 px-5 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200" role="alert">{error}</p>}
             {showMaster && <section className="space-y-3 border-b border-slate-200 bg-slate-50 p-5 dark:border-slate-700 dark:bg-slate-800/60">
                 <h3 className="font-semibold">Import or export base items</h3>
@@ -573,7 +603,7 @@ export default function AcademicSetup2027() {
                                 onClick={() => { setBaseTable('programmeRules'); setStepNotice(''); }}>Programme Rules</button>
                         </nav>}
                         {stepIndex === 0 && baseTable === 'programmeRules' && <ProgrammeRules2027 data={data}
-                            onApply={(next, message) => { setData(next); setStepNotice(message); setError(''); setNotice(''); }} />}
+                            onApply={(next, message) => { setSaveError(''); setData(next); setStepNotice(message); setError(''); setNotice(''); }} />}
                         {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">
                                 <SetupTable name={name} data={data} onImport={upload => importStep(name, upload)} downloadCsv={downloadCsv}
                                     actions={name === 'groups' ? (
@@ -615,7 +645,7 @@ export default function AcademicSetup2027() {
                                             };
                                         }),
                                     }))}
-                                    onChange={rows => { setData(previous => ({ ...previous, [name]: rows })); setNotice(''); setError(''); }} />
+                                    onChange={rows => { setSaveError(''); setData(previous => ({ ...previous, [name]: rows })); setNotice(''); setError(''); }} />
                             </div>)}
                         {summary && <>
                             <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 dark:divide-slate-700 dark:border-slate-700">

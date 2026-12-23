@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { academicSetupPath, type AcademicSetup, type SavedAcademicSetup } from './academicSetup';
 
 async function readSetup(response: Response): Promise<SavedAcademicSetup> {
@@ -12,6 +12,8 @@ export function useAcademicSetup(enabled: boolean, applySetup: (settings: Academ
     const [saved, setSaved] = useState<SavedAcademicSetup>();
     const [busy, setBusy] = useState(enabled);
     const [error, setError] = useState('');
+    const saving = useRef(false);
+    const lastSavedDraft = useRef('');
 
     const load = useCallback(async (signal?: AbortSignal) => {
         setBusy(true);
@@ -19,6 +21,7 @@ export function useAcademicSetup(enabled: boolean, applySetup: (settings: Academ
         try {
             const data = await readSetup(await fetch(academicSetupPath, { cache: 'no-store', signal }));
             if (signal?.aborted) return;
+            lastSavedDraft.current = '';
             applySetup(data.setup);
             setSaved(data);
         } catch (cause) {
@@ -35,8 +38,9 @@ export function useAcademicSetup(enabled: boolean, applySetup: (settings: Academ
         return () => controller.abort();
     }, [enabled, load]);
 
-    async function save(setup: AcademicSetup) {
-        if (!saved || busy) return;
+    const save = useCallback(async (setup: AcademicSetup) => {
+        if (!saved || busy || saving.current) return;
+        saving.current = true;
         setBusy(true);
         setError('');
         try {
@@ -45,14 +49,15 @@ export function useAcademicSetup(enabled: boolean, applySetup: (settings: Academ
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ version: saved.version, setup }),
             }));
-            applySetup(data.setup);
+            lastSavedDraft.current = JSON.stringify(setup);
             setSaved(data);
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : 'Could not save the academic setup.');
         } finally {
+            saving.current = false;
             setBusy(false);
         }
-    }
+    }, [saved, busy]);
 
-    return { saved, busy, error, load, save };
+    return { saved, busy, error, load, save, lastSavedDraft };
 }

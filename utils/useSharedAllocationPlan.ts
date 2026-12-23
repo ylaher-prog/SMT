@@ -24,10 +24,14 @@ export function useSharedAllocationPlan(
     const [error, setError] = useState('');
     const [dirty, setDirty] = useState(false);
     const draft = useRef(false);
+    const revision = useRef(0);
+    const saving = useRef(false);
     const draftBase = useRef<SharedAllocationPlan>();
     const markChanged = () => {
+        revision.current++;
         draft.current = true;
         setDirty(true);
+        if (status !== 'conflict') setError('');
     };
 
     const load = useCallback(async ({ signal, resetDraft }: { signal?: AbortSignal; resetDraft?: boolean } = {}) => {
@@ -72,9 +76,11 @@ export function useSharedAllocationPlan(
         return () => controller.abort();
     }, [enabled, load]);
 
-    async function save(allocations: TeacherAllocation[]): Promise<boolean> {
+    const save = useCallback(async (allocations: TeacherAllocation[]): Promise<boolean> => {
         const base = draftBase.current;
-        if (!base || status !== 'ready' || base.settingsVersion !== settingsVersion) return false;
+        if (!base || status !== 'ready' || saving.current || base.settingsVersion !== settingsVersion) return false;
+        saving.current = true;
+        const submittedRevision = revision.current;
         setStatus('saving');
         setError('');
         try {
@@ -93,16 +99,20 @@ export function useSharedAllocationPlan(
             draftBase.current = saved;
             setPlan(saved);
             setStatus('ready');
-            draft.current = false;
-            setDirty(false);
+            if (revision.current === submittedRevision) {
+                draft.current = false;
+                setDirty(false);
+            }
             return true;
         } catch (cause) {
             setStatus('ready');
             setError(cause instanceof Error && !(cause instanceof TypeError)
                 ? cause.message : 'The shared plan could not be saved. Check your connection and sign-in, then try again.');
             return false;
+        } finally {
+            saving.current = false;
         }
-    }
+    }, [status, settingsVersion]);
 
     return { plan, status, error, dirty, markChanged, load, save };
 }

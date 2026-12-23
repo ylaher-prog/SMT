@@ -67,7 +67,6 @@ test('reassigns an overloaded Senior Phase teacher and reopens the saved plan', 
   await expect(mathematics).toHaveValue('subject-leader-01');
   await expect(gradeEight.getByText('Live periods 17 of 18').first()).toBeVisible();
   await expect(gradeEight.getByText(/over capacity/)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Save plan', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText(/Plan saved in this browser/);
 
   await page.reload();
@@ -145,7 +144,7 @@ test('imports the 2027 master archive into its own nine-step setup', async ({ pa
     'Class B,P1,Live,18,,2027 SH Jan-Dec,true',
     'Old class,P1,Live,20,,2026,true',
   ].join('\n'));
-  await expect(page.getByText('2 imported · 1 rows skipped. Save 2027 setup to keep the changes.')).toBeVisible();
+  await expect(page.getByText('2 imported · 1 rows skipped.')).toBeVisible();
   const groupTable = page.getByRole('region', { name: 'Class Groups table' });
   await expect(groupTable.getByRole('columnheader', { name: 'Learners' })).toBeVisible();
   await page.getByRole('button', { name: 'Auto-Link Programmes', exact: true }).click();
@@ -174,7 +173,7 @@ test('imports the 2027 master archive into its own nine-step setup', async ({ pa
   });
   await expect(groupTable.getByRole('cell', { name: '19', exact: true })).toBeVisible();
   await upload('Hierarchy', 'ID,PositionName,ReportsTo,Permissions\ninst,Teacher,None,');
-  await expect(page.getByText('1 imported. Save 2027 setup to keep the changes.')).toBeVisible();
+  await expect(page.getByText('1 imported.')).toBeVisible();
   await upload('Teachers', 'Full Name,Employee Code,Position,Programmes,Max Learners,Max Periods By Mode\nDemo Teacher,T1,Teacher,P1,25,Live:4');
   await expect(page.getByRole('region', { name: 'Teachers table' }).getByRole('cell', { name: 'P1', exact: true })).toBeVisible();
   await expect(steps.getByRole('button', { name: /Allocations/ })).toBeDisabled();
@@ -298,8 +297,7 @@ test('generates programmes from curriculum grades and protects existing class li
   await rules.getByRole('checkbox', { name: 'Grade 5: Flipped Morning' }).check();
   await button('Apply rules and generate programmes').click();
   await expect(page.getByRole('alert')).toContainText('Group A');
-  await button('Save 2027 setup').click();
-  await expect(page.getByText('2027 setup saved as version 2.')).toBeVisible();
+  await expect(page.getByText(/2027 setup saved as version [2-9]/)).toBeVisible();
   await steps.getByRole('button', { name: /Hierarchy/ }).click();
   await page.getByLabel('Import AI Studio Hierarchy CSV').setInputFiles({
     name: 'positions.csv', mimeType: 'text/csv', buffer: Buffer.from('ID,PositionName,ReportsTo,Permissions\nlead,Subject Lead,None,'),
@@ -360,6 +358,9 @@ test('prefills grade and mode rules from Master Data and flags programmes with n
   const programmes = page.getByRole('region', { name: 'Programmes table' });
   await expect(programmes.getByRole('row', { name: /P5/ })).toContainText('Configured');
   await expect(programmes.getByRole('row', { name: /P5/ }).getByRole('cell', { name: '1', exact: true })).toBeVisible();
-  await button('Save 2027 setup').click();
-  await expect(page.getByText('2027 setup saved as version 2.')).toBeVisible();
+  await expect(page.getByText(/2027 setup saved as version [2-9]/)).toBeVisible();
+  await page.reload();
+  await button('Settings').click();
+  await page.getByRole('navigation', { name: '2027 setup steps' }).getByRole('button', { name: /Programmes/ }).click();
+  await expect(page.getByRole('region', { name: 'Programmes table' }).getByRole('row', { name: /P5/ })).toContainText('Configured');
 });

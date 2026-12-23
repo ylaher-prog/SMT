@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import React, { lazy, Suspense, useState, useMemo, useEffect, useCallback } from 'react';
+import React, { lazy, Suspense, useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { AcademicColoursProvider } from './components/AcademicColours';
 import Layout from './components/Layout';
 import Dashboard from './components/Dashboard';
@@ -58,6 +58,7 @@ const App: React.FC = () => {
         window.addEventListener('popstate', navigateBack);
         return () => window.removeEventListener('popstate', navigateBack);
     }, []);
+    const [settingsVisited, setSettingsVisited] = useState(false);
     const [settingsEntryYear, setSettingsEntryYear] = useState<'2026' | '2027'>('2027');
     const [sandboxIdentity, setSandboxIdentity] = useState<SandboxIdentity>();
     const isHostedSandbox = import.meta.env.PROD;
@@ -258,10 +259,44 @@ const App: React.FC = () => {
 
     const { teachers, academicStructure, phaseStructures, classGroups, allocations, leaveRequests, observations, procurementRequests, parentQueries, timeGrids, timeConstraints, timetableHistory, taskBoards, workflows, allocationSettings, generalSettings, monitoringTemplates, auditLog, notifications, documents, changeRequests, parentQuerySlaSettings, leavePolicies, vendors, budgets, rateCards, payrollHistory, workflowTemplates, vacancies, applications, interviews, cpdCourses, teacherCpdRecords, assets, assetAssignments, programs } = tenantData;
     
-    const pilotGroups = allClassGroups.filter(group => group.tenantId === currentTenantId);
+    const pilotGroups = useMemo(() => allClassGroups.filter(group => group.tenantId === currentTenantId), [allClassGroups, currentTenantId]);
+    const setupDraft = useMemo(() => academicSetupDraft(academicStructure, phaseStructures, pilotGroups, allocationSettings, teachers),
+        [academicStructure, phaseStructures, pilotGroups, allocationSettings, teachers]);
+    const setupDraftKey = JSON.stringify(setupDraft);
     const unsavedSharedSetup = Boolean(savedSetup && currentTenantId === seniorPlanScope.tenantId &&
-        JSON.stringify(academicSetupDraft(academicStructure, phaseStructures, pilotGroups, allocationSettings, teachers)) !==
-            JSON.stringify(savedSetup));
+        setupDraftKey !== JSON.stringify(savedSetup) && setupDraftKey !== academicSetup.lastSavedDraft.current);
+    const lastSetupAttempt = useRef('');
+    const canAutosaveShared = isHostedSandbox && sandboxIdentity?.isSuperAdmin === true;
+
+    useEffect(() => {
+        if (!unsavedSharedSetup) lastSetupAttempt.current = '';
+        if (!canAutosaveShared || !unsavedSharedSetup || academicSetup.busy || sharedPlan.status === 'saving') return;
+        const attempt = `${academicSetup.saved?.version}:${setupDraftKey}`;
+        if (lastSetupAttempt.current === attempt) return;
+        const timer = window.setTimeout(() => {
+            lastSetupAttempt.current = attempt;
+            void academicSetup.save(setupDraft);
+        }, 300);
+        return () => window.clearTimeout(timer);
+    }, [canAutosaveShared, unsavedSharedSetup, academicSetup.busy, academicSetup.saved?.version,
+        academicSetup.error, academicSetup.save, setupDraft, setupDraftKey, sharedPlan.status]);
+
+    useEffect(() => {
+        if (!canAutosaveShared || unsavedSharedSetup || academicSetup.busy || !sharedPlan.dirty ||
+            sharedPlan.status !== 'ready' || sharedPlan.error) return;
+        const timer = window.setTimeout(() => {
+            void sharedPlan.save(allAllocations.filter(item => sharedGroupIds.has(item.classGroupId)));
+        }, 300);
+        return () => window.clearTimeout(timer);
+    }, [canAutosaveShared, unsavedSharedSetup, academicSetup.busy, sharedPlan.dirty, sharedPlan.status, sharedPlan.error,
+        sharedPlan.save, allAllocations, sharedGroupIds]);
+
+    useEffect(() => {
+        if (!canAutosaveShared || (!unsavedSharedSetup && !sharedPlan.dirty)) return;
+        const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+        window.addEventListener('beforeunload', warn);
+        return () => window.removeEventListener('beforeunload', warn);
+    }, [canAutosaveShared, unsavedSharedSetup, sharedPlan.dirty]);
 
     const permissions = useMemo(() => {
         const userPermissions = currentUser ? getUserPermissions(currentUser, academicStructure.positions) : [];
@@ -376,6 +411,12 @@ const App: React.FC = () => {
         return <div className="flex items-center justify-center h-screen">Loading user data or select a school...</div>;
     }
 
+    const renderSettings = () => {
+        if (!hasPermission(permissions, 'view:settings')) return <p role="status">Settings require Super Admin access.</p>;
+        return <Settings initialSetupYear={settingsEntryYear} onOpenAllocations={isSeniorWorkspace ? () => setActivePage('allocations') : undefined} key={currentTenantId} sharedSetup={isHostedSandbox && currentTenantId === seniorPlanScope.tenantId ? academicSetup : undefined}
+                    setupDraft={setupDraft} unsavedSharedSetup={unsavedSharedSetup} teachers={teachers} setTeachers={setAllTeachers} academicStructure={academicStructure} setAcademicStructure={setAllAcademicStructure} phaseStructures={phaseStructures} setPhaseStructures={setAllPhaseStructures} classGroups={classGroups} setClassGroups={setAllClassGroups} allocationSettings={allocationSettings} setAllocationSettings={handleSetAllocationSettings} generalSettings={generalSettings} setGeneralSettings={handleSetGeneralSettings} currentUser={currentUser} onResetState={resetStateToDefault} currentAcademicYear={currentAcademicYear} permissions={permissions} auditLog={auditLog} logAction={logAction} allocations={allocations} workloads={workloads} vacancies={vacancies} setVacancies={setAllVacancies} budgets={budgets} currentTenantId={currentTenantId} cpdCourses={cpdCourses} setCpdCourses={setAllCpdCourses} programs={programs} setAllPrograms={setAllPrograms} />;
+    };
+
     const renderPage = () => {
         switch (activePage) {
             case 'dashboard':
@@ -401,6 +442,7 @@ const App: React.FC = () => {
                 return <Allocations key={`${currentTenantId}:${currentAcademicYear}`} sharedGroupIds={sharedGroupIds} sharedPlan={sharedPlan}
                     published={{ classGroups: savedSeniorGroups, subjects: publishedSubjects, teachers: savedTeachers, workloads: publishedWorkloads }}
                     onOpenSettings={hasPermission(permissions, 'view:settings') ? () => {
+                        setSettingsVisited(true);
                         setSettingsEntryYear('2026');
                         setActivePage('settings');
                     } : undefined} settingsVersion={academicSetup.saved?.version} settingsError={academicSetup.error} unsavedSharedSetup={unsavedSharedSetup} currentAcademicYear={currentAcademicYear} teachers={teachers} setTeachers={setAllTeachers} classGroups={classGroups} allocations={allocations} academicStructure={academicStructure} phaseStructures={phaseStructures} setAllocations={setAllAllocations} teacherWorkloads={workloads} allocationSettings={allocationSettings} generalSettings={generalSettings} timeGrids={timeGrids} timetableHistory={timetableHistory} permissions={permissions} currentTenantId={currentTenantId}/>;
@@ -439,13 +481,7 @@ const App: React.FC = () => {
                 }
                 return <LearnerAnalytics canManage={sandboxIdentity?.isSuperAdmin === true} />;
             case 'settings':
-                if (!hasPermission(permissions, 'view:settings')) {
-                    return <p role="status">Settings require Super Admin access.</p>;
-                }
-                // FIX: Pass currentTenantId to Settings component
-                // FIX: Pass programs and setAllPrograms to Settings component
-                return <Settings initialSetupYear={settingsEntryYear} onOpenAllocations={isSeniorWorkspace ? () => setActivePage('allocations') : undefined} key={currentTenantId} sharedSetup={isHostedSandbox && currentTenantId === seniorPlanScope.tenantId ? academicSetup : undefined}
-                    setupGroups={pilotGroups} teachers={teachers} setTeachers={setAllTeachers} academicStructure={academicStructure} setAcademicStructure={setAllAcademicStructure} phaseStructures={phaseStructures} setPhaseStructures={setAllPhaseStructures} classGroups={classGroups} setClassGroups={setAllClassGroups} allocationSettings={allocationSettings} setAllocationSettings={handleSetAllocationSettings} generalSettings={generalSettings} setGeneralSettings={handleSetGeneralSettings} currentUser={currentUser} onResetState={resetStateToDefault} currentAcademicYear={currentAcademicYear} permissions={permissions} auditLog={auditLog} logAction={logAction} allocations={allocations} workloads={workloads} vacancies={vacancies} setVacancies={setAllVacancies} budgets={budgets} currentTenantId={currentTenantId} cpdCourses={cpdCourses} setCpdCourses={setAllCpdCourses} programs={programs} setAllPrograms={setAllPrograms} />;
+                return null;
             case 'recruitment':
                  // FIX: Pass currentTenantId to Recruitment component
                  return <Recruitment vacancies={vacancies} setVacancies={setAllVacancies} candidates={candidates} applications={applications} setApplications={setAllApplications} interviews={interviews} academicStructure={academicStructure} teachers={teachers} setTeachers={setAllTeachers} permissions={permissions} logAction={logAction} currentTenantId={currentTenantId} />;
@@ -487,7 +523,10 @@ const App: React.FC = () => {
         <Layout
             activePage={activePage}
             setActivePage={page => {
-                if (page === 'settings' && activePage !== 'settings') setSettingsEntryYear('2027');
+                if (page === 'settings' && activePage !== 'settings') {
+                    setSettingsVisited(true);
+                    setSettingsEntryYear('2027');
+                }
                 if (page === 'learner-analytics') { window.location.assign(learnerAnalyticsPage); return; }
                 if (activePage === 'learner-analytics' && page !== activePage) window.history.pushState(null, '', '/');
                 setActivePage(page);
@@ -523,7 +562,8 @@ const App: React.FC = () => {
             }}
         >
             <Suspense fallback={<LoadingFallback />}>
-                {renderPage()}
+                {activePage !== 'settings' && renderPage()}
+                {(settingsVisited || activePage === 'settings') && <div hidden={activePage !== 'settings'}>{renderSettings()}</div>}
             </Suspense>
         </Layout>
         </AcademicColoursProvider>
