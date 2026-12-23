@@ -509,17 +509,11 @@ export default function AcademicSetup2027() {
                 const existing = new Set(data.grades.map(row => row.Grade));
                 const added = result.data.grades.filter(row => !existing.has(row.Grade)).map(row => row.Grade);
                 const present = result.count - added.length;
-                if (added.length) {
-                    setSaveError('');
-                    setData(result.data);
-                    setNotice('');
-                }
+                if (added.length && !await save(false, result.data, data)) return;
                 setStepNotice(`${added.length} ${added.length === 1 ? 'grade' : 'grades'} added${present ? ` · ${present} already present` : ''}.`);
                 return added;
             }
-            setSaveError('');
-            setData(result.data);
-            setNotice('');
+            if (!await save(false, result.data, data)) return;
             setStepNotice(`${result.count} imported${result.skipped ? ` · ${result.skipped} rows skipped` : ''}.`);
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : 'The CSV could not be imported.');
@@ -566,8 +560,11 @@ export default function AcademicSetup2027() {
                     <p className="text-sm font-medium text-slate-600 dark:text-slate-300">{setupYear}</p>
                     <h2 className="mt-1 text-xl font-semibold">Academic Setup</h2>
                     <p className="mt-1 text-sm text-slate-600 dark:text-slate-300" role="status">
-                        {busy ? (saved ? 'Saving 2027 setup…' : 'Opening 2027 setup…') : changed ? (saveError ? 'Changes need attention' : 'Saving changes…') : notice || (completed ? 'Setup complete' : saved?.version ? `Saved version ${saved.version}` : 'No saved setup yet')}
+                        {busy ? (saved ? 'Saving 2027 setup…' : 'Opening 2027 setup…') : changed ? (saveError ? 'Changes need attention' : 'Saving changes…') : notice || (completed ? 'Setup complete' : saved?.version ? `Saved version ${saved.version}` : (saved ? hosted ? 'No shared 2027 setup has been saved.' : 'No 2027 setup saved in this browser.' : 'Saved setup unavailable'))}
                     </p>
+                    {Boolean(saved?.version) && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                        {hosted ? 'Shared setup' : 'This browser'} · {saved?.data.grades.length} grades · {saved?.data.programmes.length} programmes
+                    </p>}
                 </div>
                 <div className="flex flex-wrap gap-2">
                     <button className={button} type="button" aria-haspopup="dialog" onClick={() => guide.current?.showModal()}>Setup guide</button>
@@ -612,11 +609,10 @@ export default function AcademicSetup2027() {
                 {pendingImport && <div className="flex flex-wrap items-center gap-2 text-sm">
                     <p>{pendingImport.data.programmes.length} programmes · {pendingImport.data.subjects.length} subjects
                         {pendingImport.duplicates > 0 && ` · ${pendingImport.duplicates} duplicate rows merged`}</p>
-                    <button className={primary} type="button" disabled={busy} onClick={() => {
+                    <button className={primary} type="button" disabled={busy} onClick={async () => {
                         try {
                             const { data: imported } = readMasterData(pendingImport.csv, data);
-                            setData(imported);
-                            void save(false, imported);
+                            if (!await save(false, imported, data)) return;
                             setPendingImport(undefined);
                             if (file.current) file.current.value = '';
                         } catch (cause) {

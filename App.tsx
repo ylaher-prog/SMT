@@ -48,18 +48,35 @@ const LoadingFallback: React.FC = () => (
     </div>
 );
 
+function settingsYearFromUrl() {
+    const year = new URLSearchParams(window.location.search).get('settings');
+    return year === '2026' || year === '2027' ? year : undefined;
+}
+
 const App: React.FC = () => {
     const [activePage, setActivePage] = useState<Page>(() =>
-        window.location.pathname.replace(/\/$/, '') === learnerAnalyticsAdminPage ? 'learner-analytics' : 'dashboard');
+        window.location.pathname.replace(/\/$/, '') === learnerAnalyticsAdminPage ? 'learner-analytics' :
+            settingsYearFromUrl() ? 'settings' : 'dashboard');
     const [sessionChecked, setSessionChecked] = useState(false);
+    const [settingsVisited, setSettingsVisited] = useState(() => Boolean(settingsYearFromUrl()));
+    const [settingsEntryYear, setSettingsEntryYear] = useState<'2026' | '2027'>(() => settingsYearFromUrl() ?? '2027');
     useEffect(() => {
-        const navigateBack = () => setActivePage(window.location.pathname.replace(/\/$/, '') === learnerAnalyticsAdminPage
-            ? 'learner-analytics' : 'dashboard');
+        const navigateBack = () => {
+            const year = settingsYearFromUrl();
+            if (year) setSettingsEntryYear(year);
+            setActivePage(window.location.pathname.replace(/\/$/, '') === learnerAnalyticsAdminPage
+                ? 'learner-analytics' : year ? 'settings' : 'dashboard');
+        };
         window.addEventListener('popstate', navigateBack);
         return () => window.removeEventListener('popstate', navigateBack);
     }, []);
-    const [settingsVisited, setSettingsVisited] = useState(false);
-    const [settingsEntryYear, setSettingsEntryYear] = useState<'2026' | '2027'>('2027');
+    useEffect(() => {
+        if (activePage === 'learner-analytics') return;
+        const url = new URL(window.location.href);
+        if (activePage === 'settings') url.searchParams.set('settings', settingsEntryYear);
+        else url.searchParams.delete('settings');
+        if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+    }, [activePage, settingsEntryYear]);
     const [sandboxIdentity, setSandboxIdentity] = useState<SandboxIdentity>();
     const isHostedSandbox = import.meta.env.PROD;
     const canManageSandbox = !isHostedSandbox || sandboxIdentity?.isSuperAdmin === true;
@@ -413,7 +430,7 @@ const App: React.FC = () => {
 
     const renderSettings = () => {
         if (!hasPermission(permissions, 'view:settings')) return <p role="status">Settings require Super Admin access.</p>;
-        return <Settings initialSetupYear={settingsEntryYear} onOpenAllocations={isSeniorWorkspace ? () => setActivePage('allocations') : undefined} key={currentTenantId} sharedSetup={isHostedSandbox && currentTenantId === seniorPlanScope.tenantId ? academicSetup : undefined}
+        return <Settings initialSetupYear={settingsEntryYear} onSetupYearChange={year => { if (year === '2026' || year === '2027') setSettingsEntryYear(year); }} onOpenAllocations={isSeniorWorkspace ? () => setActivePage('allocations') : undefined} key={currentTenantId} sharedSetup={isHostedSandbox && currentTenantId === seniorPlanScope.tenantId ? academicSetup : undefined}
                     setupDraft={setupDraft} unsavedSharedSetup={unsavedSharedSetup} teachers={teachers} setTeachers={setAllTeachers} academicStructure={academicStructure} setAcademicStructure={setAllAcademicStructure} phaseStructures={phaseStructures} setPhaseStructures={setAllPhaseStructures} classGroups={classGroups} setClassGroups={setAllClassGroups} allocationSettings={allocationSettings} setAllocationSettings={handleSetAllocationSettings} generalSettings={generalSettings} setGeneralSettings={handleSetGeneralSettings} currentUser={currentUser} onResetState={resetStateToDefault} currentAcademicYear={currentAcademicYear} permissions={permissions} auditLog={auditLog} logAction={logAction} allocations={allocations} workloads={workloads} vacancies={vacancies} setVacancies={setAllVacancies} budgets={budgets} currentTenantId={currentTenantId} cpdCourses={cpdCourses} setCpdCourses={setAllCpdCourses} programs={programs} setAllPrograms={setAllPrograms} />;
     };
 
@@ -522,6 +539,7 @@ const App: React.FC = () => {
         <AcademicColoursProvider key={currentTenantId} tenant={currentTenantId}>
         <Layout
             activePage={activePage}
+            sharedSchool={currentTenantId === seniorPlanScope.tenantId && isHostedSandbox}
             setActivePage={page => {
                 if (page === 'settings' && activePage !== 'settings') {
                     setSettingsVisited(true);

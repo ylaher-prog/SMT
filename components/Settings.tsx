@@ -46,6 +46,7 @@ interface SettingsProps {
   unsavedSharedSetup: boolean;
   sharedSetup?: ReturnType<typeof useAcademicSetup>;
   initialSetupYear: '2026' | '2027';
+  onSetupYearChange: (year: string) => void;
   onOpenAllocations?: () => void;
   setClassGroups: React.Dispatch<React.SetStateAction<ClassGroup[]>>;
   allocationSettings: AllocationSettings;
@@ -95,7 +96,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
   
   const [activeTab, setActiveTab] = useState<SettingsTab>('academicSetup');
   const supportsSetup2027 = currentTenantId === seniorPlanScope.tenantId;
-  const [setupYear, setSetupYear] = useState<string>(supportsSetup2027 ? props.initialSetupYear : '2026');
+  const setupYear = supportsSetup2027 ? props.initialSetupYear : '2026';
   const [activeAcademicTab, setActiveAcademicTab] = useState<AcademicSubTab>('baseItems');
   const [activeGeneralTab, setActiveGeneralTab] = useState<GeneralSubTab>('system');
 
@@ -110,8 +111,6 @@ const Settings: React.FC<SettingsProps> = (props) => {
 
   const [groupFilters, setGroupFilters] = useState({ name: '', academicYear: currentAcademicYear, details: '' });
   const [groupSortConfig, setGroupSortConfig] = useState<{key: string, direction: 'ascending' | 'descending'} | null>(null);
-
-  useEffect(() => { if (supportsSetup2027) setSetupYear(props.initialSetupYear); }, [props.initialSetupYear, supportsSetup2027]);
 
   useEffect(() => {
     setGroupFilters(prev => ({...prev, academicYear: currentAcademicYear}));
@@ -203,8 +202,8 @@ const Settings: React.FC<SettingsProps> = (props) => {
 
       {activeTab === 'academicSetup' && canViewAcademicSetup && supportsSetup2027 && (
         <nav aria-label="Academic setup year" className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
-          <TabButton tabId="2027" label="2027 Academic Setup" activeTab={setupYear} setActiveTab={setSetupYear} />
-          <TabButton tabId="2026" label="2026 Senior Phase" activeTab={setupYear} setActiveTab={setSetupYear} />
+          <TabButton tabId="2027" label="2027 Academic Setup" activeTab={setupYear} setActiveTab={props.onSetupYearChange} />
+          <TabButton tabId="2026" label="2026 Senior Phase" activeTab={setupYear} setActiveTab={props.onSetupYearChange} />
         </nav>
       )}
       <div hidden={activeTab !== 'academicSetup' || setupYear !== '2027'}>
