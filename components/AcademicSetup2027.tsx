@@ -8,7 +8,7 @@ import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, employmentStatuses, gradeReferences, isTeacherAvailable, nextSetupCode, phaseCurricula, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherFields, teacherProgrammeCodes, usesScheduledPeriods, validReportingLine,
+    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, employmentStatuses, gradeReferences, isTeacherAvailable, nextSetupCode, phaseCurricula, phaseTeachingSubjectCodes, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherFields, teacherProgrammeCodes, usesScheduledPeriods, validReportingLine,
     type BaseItemCollection, type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
 import { allocateProgrammes, linkSetupRecords, subjectMatchesProgramme, updateSetupLinks } from '../utils/allocation2027';
@@ -292,6 +292,10 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                                     row.Programmes = data.programmes.filter(programme => codes.has(programme.Code) && selected.has(programme.Curriculum))
                                         .map(programme => programme.Code).join(';');
                                 }
+                                if (name === 'teachers' && key === 'Phases' && next !== value) {
+                                    const allowed = phaseTeachingSubjectCodes(next, data);
+                                    row.TeachingSubjects = splitValues(row.TeachingSubjects).filter(code => allowed.has(code)).join(';');
+                                }
                                 setEditor({ ...editor, row });
                             };
                             const options = reference ? data[reference[0]].filter(row => {
@@ -326,6 +330,15 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                                 </label>
                                 <p id="teacher-join-date-format" className="mt-1 text-xs text-slate-600 dark:text-slate-300">Saved as YYYY-MM-DD.</p>
                             </div>;
+                            if (name === 'teachers' && key === 'TeachingSubjects') {
+                                const phases = editor.row.Phases ?? '';
+                                const allowed = phaseTeachingSubjectCodes(phases, data);
+                                const options = data.subjects.filter(row => allowed.has(row.CourseCode));
+                                return <div key={key}><MultiSelectFilter label={label} field disabled={!phases}
+                                    emptyLabel={!phases ? 'Select phases first' : !options.length ? 'No subjects linked to these phases' : undefined}
+                                    options={options.map(row => ({ id: row.CourseCode, name: optionLabel(row, row.CourseCode) }))}
+                                    selected={splitValues(value)} onChange={values => update(values.join(';'))} /></div>;
+                            }
                             if (listReference) {
                                 const [collection, keyField] = listReference;
                                 const curricula = new Set(splitValues(editor.row.Curricula));

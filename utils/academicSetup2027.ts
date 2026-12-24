@@ -314,6 +314,11 @@ export function teacherProgrammeCodes(teacher: SetupRow, data: Pick<SetupData, '
         phases.some(phase => phaseIncludesProgramme(phase, programme))).map(programme => programme.Code);
 }
 
+export function phaseTeachingSubjectCodes(phases: string, data: Pick<SetupData, 'phases' | 'programmes'>) {
+    const programmes = new Set(teacherProgrammeCodes({ Phases: phases }, data));
+    return new Set(data.programmes.filter(row => programmes.has(row.Code)).flatMap(row => classSubjects(undefined, row)));
+}
+
 export const usesScheduledPeriods = (mode = '') => !/^self[\s-]*paced$/i.test(mode.trim());
 
 export function scheduledGroupSubjects(group: SetupRow, programme: SetupRow | undefined, periods: ReadonlyMap<string, ReadonlyMap<string, number>>) {
