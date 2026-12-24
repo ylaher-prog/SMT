@@ -1,4 +1,4 @@
-import { isTeacherAvailable, periodLimits, phaseIncludesProgramme, programmeAllowsMode, programmeModes, scheduledGroupSubjects, setupYear, splitValues, teacherProgrammeCodes, usesScheduledPeriods, type SetupData, type SetupRow } from './academicSetup2027';
+import { isTeacherAvailable, periodLimits, phaseIncludesProgramme, programmeAllowsMode, programmeModes, scheduledGroupSubjects, setupYear, splitValues, teacherLearnerLimit, teacherProgrammeCodes, usesScheduledPeriods, type SetupData, type SetupRow } from './academicSetup2027';
 
 export const normalized = (text = '') => text.trim().toLowerCase();
 
@@ -40,7 +40,7 @@ export function allocateProgrammes(data: SetupData, programmeCode = '') {
     const staff = new Map(data.teachers.filter(isTeacherAvailable)
         .map(row => [row.Code, {
             row, programmes: new Set(teacherProgrammeCodes(row, data)), phases: new Set(splitValues(row.Phases)),
-            limits: periodLimits(row.MaxPeriods),
+            limits: periodLimits(row.MaxPeriods), maxLearners: teacherLearnerLimit(row.MaxLearners) ?? 0,
             loadByMode: new Map<string, number>(), classes: new Set<string>(), learners: 0, periods: 0,
         }]));
     const slotKey = (group: string, subject: string) => JSON.stringify([group, subject]);
@@ -84,10 +84,9 @@ export function allocateProgrammes(data: SetupData, programmeCode = '') {
         const programmeSubject = slotKey(programme.Code, subject);
         const choices = pool.flatMap(teacher => {
             const nextLearners = teacher.learners + (teacher.classes.has(group.Code) ? 0 : Number(group.Learners));
-            const maxLearners = teacher.row.MaxLearners ? Number(teacher.row.MaxLearners) : 250;
             const modeLoad = (teacher.loadByMode.get(group.Mode) ?? 0) + periods;
             const modeLimit = teacher.limits.get(group.Mode) ?? 0;
-            if (nextLearners > maxLearners || modeLoad > modeLimit) return [];
+            if (nextLearners > teacher.maxLearners || modeLoad > modeLimit) return [];
             const totalLimit = [...teacher.limits.values()].reduce((total, limit) => total + limit, 0);
             const score = (teacher.periods + periods) / totalLimit * 100
                 - (phases.some(code => teacher.phases.has(code)) ? 100 : 0)

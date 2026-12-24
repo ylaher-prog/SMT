@@ -54,7 +54,7 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
         }
         case 'teachers':
             return [field('Code'), field('Name'), field('Email'), field('Position', true), field('Phases', true, true), field('TeachingSubjects', true, true),
-                field('MaxLearners', false, false, true), field('Status', true), field('JoinDate'),
+                field('MaxLearners'), field('Status', true), field('JoinDate'),
                 derived('MaxPeriods', 'Weekly period limits', row => row.MaxPeriods ?? '')];
         case 'phases':
             return [field('Code'), field('Name'), derived('Curricula', 'Curricula', row => phaseCurricula(row, data.programmes).join(';'), { filter: true, list: true }),

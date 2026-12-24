@@ -8,7 +8,7 @@ import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, employmentStatuses, gradeReferences, isTeacherAvailable, nextSetupCode, phaseCurricula, phaseTeachingSubjectCodes, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherFields, teacherProgrammeCodes, usesScheduledPeriods, validReportingLine,
+    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, defaultTeacherLearnerLimit, employmentStatuses, gradeReferences, isTeacherAvailable, nextSetupCode, phaseCurricula, phaseTeachingSubjectCodes, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherFields, teacherLearnerRanges, teacherProgrammeCodes, usesScheduledPeriods, validReportingLine,
     type BaseItemCollection, type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
 import { allocateProgrammes, linkSetupRecords, subjectMatchesProgramme, updateSetupLinks } from '../utils/allocation2027';
@@ -316,6 +316,19 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                                 const display = row.Name ?? row.ProgramName ?? row.CourseSubjectName ?? row[listReference?.[2] ?? ''];
                                 return display && display !== code ? `${code} · ${display}` : code;
                             };
+                            if (name === 'teachers' && key === 'MaxLearners') return <div key={key}>
+                                <label className="text-sm font-medium">{label}
+                                    <select className={fieldStyle} value={value} aria-describedby="teacher-learner-limit"
+                                        onChange={event => update(event.target.value)}>
+                                        <option value="">Use default ({defaultTeacherLearnerLimit})</option>
+                                        {value && !teacherLearnerRanges.has(value) && <option value={value}>{value} (existing limit)</option>}
+                                        {[...teacherLearnerRanges.keys()].map(range => <option key={range} value={range}>{range}</option>)}
+                                    </select>
+                                </label>
+                                <p id="teacher-learner-limit" className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                                    Auto-Allocate uses the upper end of the range. 500+ has no learner limit.
+                                </p>
+                            </div>;
                             if (name === 'teachers' && key === 'Status') return <label key={key} className="text-sm font-medium">{label}
                                 <select className={fieldStyle} value={value} onChange={event => update(event.target.value)}>
                                     <option value="">Select employment status</option>

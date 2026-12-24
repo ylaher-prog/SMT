@@ -27,7 +27,7 @@ export const setupCollections = {
     positions: collection({ Code: 'Position code', Name: 'Position', Manager: 'Reports to (position code)' }, 'Code'),
     teachers: collection({
         Code: 'Staff code', Name: 'Teacher name', Email: 'Email address', Position: 'Position code', Phases: 'Phases',
-        TeachingSubjects: 'Teaching subjects (optional)', MaxLearners: 'Learner capacity', Status: 'Employment status', JoinDate: 'Join date',
+        TeachingSubjects: 'Teaching subjects (optional)', MaxLearners: 'Max number of learners', Status: 'Employment status', JoinDate: 'Join date',
         MaxPeriods: 'Weekly period limits by mode (Live:24)',
         Programmes: 'Programmes', LeadSubjects: 'Subjects led', PreferredGrades: 'Preferred grades',
     }, 'Code'),
@@ -88,6 +88,18 @@ export const setupSteps: { title: string; collections: CollectionName[]; descrip
 ];
 
 export const employmentStatuses = ['Permanent', 'Part Time', 'Locum', 'Contract'];
+export const defaultTeacherLearnerLimit = 250;
+export const teacherLearnerRanges = new Map([
+    ['0-100', 100], ['100-150', 150], ['150-200', 200], ['200-250', 250], ['250-300', 300],
+    ['300-350', 350], ['350-400', 400], ['400-450', 450], ['450-500', 500], ['500+', Infinity],
+]);
+
+export function teacherLearnerLimit(value = '') {
+    if (!value) return defaultTeacherLearnerLimit;
+    if (/^\d{1,5}$/.test(value)) return Number(value);
+    return teacherLearnerRanges.get(value);
+}
+
 export const teacherFields = ['Code', 'Name', 'Email', 'Position', 'Phases', 'TeachingSubjects', 'MaxLearners', 'Status', 'JoinDate', 'MaxPeriods'] as const;
 
 export const isTeacherAvailable = (row: SetupRow) => !/^(on leave|exited|inactive)$/i.test(row.Status?.trim() ?? '');
@@ -513,9 +525,10 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
                 issues.teachers.push(`Enter a valid join date for ${row.Code} in YYYY-MM-DD format.`);
             }
         }
-        if (!validPeriods(row.MaxPeriods) || (row.MaxLearners && !/^\d{1,5}$/.test(row.MaxLearners))) {
-            issues.teachers.push(`Check the capacity limits for ${row.Code}.`);
+        if (teacherLearnerLimit(row.MaxLearners) === undefined) {
+            issues.teachers.push(`Choose a valid learner capacity range for ${row.Code}.`);
         }
+        if (!validPeriods(row.MaxPeriods)) issues.teachers.push(`Check the period limits for ${row.Code}.`);
     }
     for (const [code, team] of subjectTeams(data)) {
         if (team.leads.length > 1) issues.teachers.push(`Choose one subject team leader for ${code}.`);
