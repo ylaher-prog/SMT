@@ -1,4 +1,4 @@
-import { classSubjects, isTeacherAvailable, periodLimits, programmeAllowsMode, programmeModes, setupYear, splitValues, type SetupData, type SetupRow } from './academicSetup2027';
+import { classSubjects, isTeacherAvailable, periodLimits, programmeAllowsMode, programmeModes, scheduledGroupSubjects, setupYear, splitValues, usesScheduledPeriods, type SetupData, type SetupRow } from './academicSetup2027';
 
 export const normalized = (text = '') => text.trim().toLowerCase();
 
@@ -52,11 +52,14 @@ export function allocateProgrammes(data: SetupData, programmeCode = '') {
         const group = groups.get(assignment.Class);
         const teacher = staff.get(assignment.Teacher);
         if (!group || !teacher) return;
-        const periods = periodsFor(assignment.Subject, group.Mode);
-        if (periods === undefined) teacher.missingPeriods = true;
-        else {
-            teacher.periods += periods;
-            teacher.loadByMode.set(group.Mode, (teacher.loadByMode.get(group.Mode) ?? 0) + periods);
+        if (usesScheduledPeriods(group.Mode)) {
+            const periods = periodsFor(assignment.Subject, group.Mode);
+            if (periods === 0) return;
+            if (periods === undefined) teacher.missingPeriods = true;
+            else {
+                teacher.periods += periods;
+                teacher.loadByMode.set(group.Mode, (teacher.loadByMode.get(group.Mode) ?? 0) + periods);
+            }
         }
         if (!teacher.classes.has(group.Code)) teacher.learners += Number(group.Learners);
         teacher.classes.add(group.Code);
@@ -70,9 +73,9 @@ export function allocateProgrammes(data: SetupData, programmeCode = '') {
             const linked = splitValues(phase.Programmes);
             return linked.length ? linked.includes(programme.Code) : splitValues(phase.Grades).includes(programme.Grade);
         }).map(phase => phase.Code);
-        return classSubjects(group, programme)
-            .filter(subject => subjects.has(subject) && !occupied.has(slotKey(group.Code, subject)))
-            .map(subject => ({ group, programme, phases, subject, periods: periodsFor(subject, group.Mode) }));
+        return scheduledGroupSubjects(group, programme, subjects)
+            .filter(({ code }) => subjects.has(code) && !occupied.has(slotKey(group.Code, code)))
+            .map(({ code, periods }) => ({ group, programme, phases, subject: code, periods }));
     }).sort((a, b) => (b.periods ?? 0) - (a.periods ?? 0));
 
     const additions: SetupRow[] = [];

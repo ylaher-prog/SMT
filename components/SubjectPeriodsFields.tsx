@@ -1,4 +1,5 @@
 import { AcademicColourLabel } from './AcademicColours';
+import { usesScheduledPeriods } from '../utils/academicSetup2027';
 
 export interface SubjectPeriodInput {
     mode: string;
@@ -19,7 +20,7 @@ export default function SubjectPeriodsFields({ modes, entries, onChange }: {
                 {availableModes.map(mode => (
                     <label key={mode} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm dark:border-slate-700">
                         <AcademicColourLabel kind="mode" value={mode}>{mode}</AcademicColourLabel>
-                        <input type="number" min="0" max="10000" step="1" value={periods.get(mode) ?? ''}
+                        {usesScheduledPeriods(mode) ? <input type="number" min="0" max="10000" step="1" value={periods.get(mode) ?? ''}
                             aria-label={`Weekly periods for ${mode}`}
                             className="w-20 rounded-md border border-slate-300 bg-white px-2 py-1.5 dark:border-slate-600 dark:bg-slate-800"
                             onChange={event => {
@@ -30,11 +31,11 @@ export default function SubjectPeriodsFields({ modes, entries, onChange }: {
                                     const value = periods.get(mode);
                                     return value === undefined ? [] : [{ mode, periods: value }];
                                 }));
-                            }} />
+                            }} /> : <span className="text-xs text-slate-600 dark:text-slate-300">No scheduled periods</span>}
                     </label>
                 ))}
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300">Leave the field blank for any mode you aren’t setting up.</p>
+            <p className="text-xs text-slate-600 dark:text-slate-300">Enter 0 if this subject is not taught in a scheduled mode. A blank field leaves the count pending.</p>
         </fieldset>
     );
 }

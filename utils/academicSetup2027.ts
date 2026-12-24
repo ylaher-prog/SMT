@@ -76,12 +76,12 @@ export const initialSetup2027: Setup2027 = { version: 0, data: emptySetup, compl
 export const setupSteps: { title: string; collections: CollectionName[]; description: string; guide: string }[] = [
     { title: 'Base Items', collections: ['years', 'curricula', 'grades', 'modes'], description: 'Set the academic years, curricula, grades, and delivery modes.', guide: 'Import a CSV in each Base Items table or add the records individually. Use Programme Rules to choose each curriculum’s grades and delivery modes.' },
     { title: 'Programmes', collections: ['programmes'], description: 'Link each programme to an academic year, curriculum, grade, and subjects.', guide: 'Review the programmes generated from your rules. You can add subject links in the next step.' },
-    { title: 'Subjects', collections: ['subjects'], description: 'Link subjects to programmes and set weekly periods by delivery mode.', guide: 'Use one CSV row per subject. In the Periods column, enter mode and count pairs such as Live:4;Self-Paced:2.' },
+    { title: 'Subjects', collections: ['subjects'], description: 'Link subjects to programmes and set weekly periods for scheduled modes.', guide: 'Use one CSV row per subject. In Periods, enter mode and count pairs such as Live:4;Flipped Morning:0. Enter 0 for a subject that is not taught in that mode.' },
     { title: 'Groups', collections: ['groups'], description: 'Create groups from your programmes.', guide: 'Choose a programme and an allowed delivery mode. Review its subjects, then enter the group name and learner count. The CSV template uses programme codes, and subjects are inherited.' },
     { title: 'Hierarchy', collections: ['positions'], description: 'Define staff positions and reporting lines.', guide: 'Import or add staff positions and check their reporting lines before adding teachers.' },
     { title: 'Teachers', collections: ['teachers'], description: 'Add staff who will teach or lead a phase.', guide: 'Import the teacher roster, assign positions, and link available teachers to each programme that has classes.' },
     { title: 'Phases', collections: ['phases'], description: 'Group grades into phases and assign phase leads.', guide: 'Add phases, select their grades or programmes, and choose an existing teacher as phase lead.' },
-    { title: 'Allocations', collections: ['allocations'], description: 'Assign teachers to the subjects each class takes.', guide: 'Run Auto-Allocate and review capacity and missing links. Every class subject needs a teacher before you continue.' },
+    { title: 'Allocations', collections: ['allocations'], description: 'Assign teachers to scheduled subjects.', guide: 'Run Auto-Allocate and review capacity and missing links. Every scheduled subject needs a teacher before you continue.' },
     { title: 'Summary & Audit', collections: [], description: 'Check what is still outstanding and complete the setup.', guide: 'Review the save history and choose Complete Setup to save the verified 2027 configuration.' },
 ];
 
@@ -285,6 +285,16 @@ export function synchronizeProgrammes(data: SetupData): SetupData {
 export const classSubjects = (group?: SetupRow, programme?: SetupRow) =>
     [...new Set(splitValues(group?.Subjects?.trim() || programme?.SubjectCodes))];
 
+export const usesScheduledPeriods = (mode = '') => !/^self[\s-]*paced$/i.test(mode.trim());
+
+export function scheduledGroupSubjects(group: SetupRow, programme: SetupRow | undefined, periods: ReadonlyMap<string, ReadonlyMap<string, number>>) {
+    if (!usesScheduledPeriods(group.Mode)) return [];
+    return classSubjects(group, programme).flatMap(code => {
+        const count = periods.get(code)?.get(group.Mode);
+        return count === 0 ? [] : [{ code, periods: count }];
+    });
+}
+
 export function nextGroupCode(name: string, groups: Iterable<SetupRow>) {
     const used = new Set(Array.from(groups, row => row.Code.toLowerCase()));
     const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 120) || 'group';
@@ -356,7 +366,7 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
             if (keys.has(key)) issues[name].push(`Duplicate entry for ${name === 'allocations' ? row.Class + ' / ' + row.Subject : key}.`);
             keys.add(key);
         }
-        if (requireRecords && data[name].length === 0) issues[name].push('Add at least one entry.');
+        if (requireRecords && name !== 'allocations' && data[name].length === 0) issues[name].push('Add at least one entry.');
     }
     if (curricula.size !== data.curricula.length) issues.curricula.push('Curriculum names must be unique.');
     if (data.programmes.length > 1000) issues.programmes.push('Keep the 2027 setup to 1,000 programmes or fewer.');
@@ -384,9 +394,8 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
     if (requireRecords && !data.programmes.some(programme => programme.AcademicYear === setupYear && programme.Grade && programmeModes(data, programme)?.length !== 0)) {
         issues.programmes.push(`Add at least one programme for ${setupYear}.`);
     }
-    const linkedSubjectCodes = new Set(data.programmes.filter(row => row.AcademicYear === setupYear && programmeModes(data, row)?.length !== 0)
-        .flatMap(row => splitValues(row.SubjectCodes)));
     const subjectPeriods = new Map(data.subjects.map(row => [row.CourseCode, periodLimits(row.Periods)]));
+    const programmesWithScheduledSubjects = new Set<string>();
     const managedTuples = new Set<string>();
     for (const row of data.programmes) {
         if (programmeModes(data, row) !== undefined) {
@@ -414,10 +423,8 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         }
     }
     for (const row of data.subjects) {
-        const hasPeriods = [...(subjectPeriods.get(row.CourseCode)?.values() ?? [])].some(periods => periods > 0);
-        if (!validPeriods(row.Periods) || (requireRecords && [...(subjectPeriods.get(row.CourseCode)?.keys() ?? [])].some(mode => !modes.has(mode))) ||
-            (requireRecords && linkedSubjectCodes.has(row.CourseCode) && !hasPeriods)) {
-            issues.subjects.push(`Set weekly periods for ${row.CourseCode} in at least one delivery mode.`);
+        if (!validPeriods(row.Periods) || (requireRecords && [...(subjectPeriods.get(row.CourseCode)?.keys() ?? [])].some(mode => !modes.has(mode)))) {
+            issues.subjects.push(`Check the weekly periods and delivery modes for ${row.CourseCode}.`);
         }
     }
     for (const row of data.groups) {
@@ -433,9 +440,11 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         if (courses.some(code => !subjects.has(code))) issues.groups.push(`Check the subjects for ${row.Code}.`);
         if (requireRecords && !courses.length) issues.groups.push(`Link subjects to ${row.Code}.`);
         if (requireRecords) {
-            const missingPeriods = courses.filter(code => !(Number(subjectPeriods.get(code)?.get(row.Mode)) > 0));
-            if (missingPeriods.length) issues.groups.push(`${row.Code} needs ${row.Mode} periods for ${missingPeriods.join(', ')}. Edit Subjects or adjust the class subject list.`);
-            const unassigned = courses.filter(code =>
+            const scheduled = scheduledGroupSubjects(row, programme, subjectPeriods);
+            if (scheduled.length) programmesWithScheduledSubjects.add(row.Programme);
+            const missingPeriods = scheduled.filter(item => item.periods === undefined).map(item => item.code);
+            if (missingPeriods.length) issues.groups.push(`${row.Code} needs ${row.Mode} periods for ${missingPeriods.join(', ')}. Enter 0 in Subjects if a subject is not taught in this mode.`);
+            const unassigned = scheduled.map(item => item.code).filter(code =>
                 !allocatedSlots.has(setupKey('allocations', { Class: row.Code, Subject: code })));
             if (unassigned.length) issues.allocations.push(`${row.Code} has ${unassigned.length} unassigned subjects.`);
         }
@@ -468,7 +477,7 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
     }
     if (requireRecords) {
         const linkedProgrammes = new Set(data.teachers.filter(isTeacherAvailable).flatMap(row => splitValues(row.Programmes)));
-        for (const code of new Set(data.groups.map(group => group.Programme))) {
+        for (const code of programmesWithScheduledSubjects) {
             if (programmes.has(code) && !linkedProgrammes.has(code)) issues.teachers.push(`Link an available teacher to programme ${code}.`);
         }
     }

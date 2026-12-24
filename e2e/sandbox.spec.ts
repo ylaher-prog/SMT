@@ -121,7 +121,7 @@ test('imports individual CSVs into the nine-step academic setup', async ({ page 
   await expect(page.getByRole('button', { name: /Next · Programmes/ })).toBeDisabled();
   await page.getByRole('button', { name: 'Setup guide', exact: true }).click();
   const guide = page.getByRole('dialog', { name: 'Complete Academic Setup' });
-  await expect(guide.getByText(/Every class subject needs a teacher/)).toBeVisible();
+  await expect(guide.getByText(/Every scheduled subject needs a teacher/)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(guide).toBeHidden();
   await importSetupTables(page, {
@@ -379,10 +379,15 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await subjectEditor.getByRole('checkbox', { name: 'CAPS', exact: true }).check();
   await subjectEditor.getByRole('checkbox', { name: '5', exact: true }).check();
   await subjectEditor.getByRole('spinbutton', { name: 'Weekly periods for Live', exact: true }).fill('4');
-  await subjectEditor.getByRole('spinbutton', { name: 'Weekly periods for Self-Paced', exact: true }).fill('2');
+  await expect(subjectEditor.getByText('No scheduled periods', { exact: true })).toBeVisible();
+  await subjectEditor.getByRole('spinbutton', { name: 'Weekly periods for Flipped Morning', exact: true }).fill('2');
   await expect(subjectEditor.getByRole('region', { name: 'Programme links' })).toContainText('CAPS · 5');
   await button('Apply entry').click();
   await currentStep(/Groups/);
+  await steps.getByRole('button', { name: /Subjects/ }).click();
+  await importTable('Subjects', 'CourseCode,CourseSubjectName,Curricula,Grades,Periods\nPE,Physical Education,CAPS,5,Live:0');
+  await expect(page.getByText('1 imported.', { exact: true })).toBeVisible();
+  await steps.getByRole('button', { name: /Groups/ }).click();
   await button('Add entry').click();
   await expect(page.locator('form').getByRole('combobox', { name: 'Delivery mode', exact: true })).toBeDisabled();
   await page.locator('form').getByRole('combobox', { name: 'Programme', exact: true }).selectOption('CAPS-5-Y27');
@@ -394,6 +399,10 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await page.getByRole('spinbutton', { name: 'Learners', exact: true }).fill('20');
   await button('Apply entry').click();
   await currentStep(/Hierarchy/);
+  await steps.getByRole('button', { name: /Groups/ }).click();
+  await importTable('Groups', 'Programme,Mode,GroupName,Learners\nCAPS-5-Y27,Self-Paced,CAPS Self-Paced,15');
+  await expect(page.getByText('1 imported.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Groups table' }).getByRole('cell', { name: 'CAPS Self-Paced', exact: true })).toBeVisible();
   await importTable('AI Studio Hierarchy', 'Code,Name\nTEACH,Teacher');
   await currentStep(/Teachers/);
   await importTable('AI Studio Teachers', 'Code,Name,Position,TeachingSubjects\nT1,Example Teacher,TEACH,MTH');
@@ -415,7 +424,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await button('Export CSV').click();
   const programmeCsv = await readFile((await (await download).path())!, 'utf8');
   expect(programmeCsv).toContain('"Programme","Grade","Delivery modes","Curriculum","Programme code","Academic year","Programme rules","Subjects"');
-  expect(programmeCsv).toContain('"CAPS · 5","5","Live;Self-Paced","CAPS","CAPS-5-Y27","2027 SH Jan-Dec","Configured","1"');
+  expect(programmeCsv).toContain('"CAPS · 5","5","Live;Self-Paced","CAPS","CAPS-5-Y27","2027 SH Jan-Dec","Configured","2"');
   await page.getByLabel('Import Programmes CSV', { exact: true }).setInputFiles({
     name: 'programmes.csv', mimeType: 'text/csv', buffer: Buffer.from(programmeCsv.replace('Live;Self-Paced', 'Live;Self-Paced;Flipped Morning')),
   });
@@ -424,7 +433,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   const subject = page.getByRole('region', { name: 'Subjects table' }).getByRole('row', { name: /MTH/ });
   await expect(subject).toContainText('CAPS-5-Y27');
   await expect(subject.getByText('Live: 4', { exact: true })).toBeVisible();
-  await expect(subject.getByText('Self-Paced: 2', { exact: true })).toBeVisible();
+  await expect(subject.getByText('Flipped Morning: 2', { exact: true })).toBeVisible();
   await steps.getByRole('button', { name: /Phases/ }).click();
   await expect(page.getByRole('region', { name: 'Phases table' }).getByRole('row', { name: /Example Phase/ })).toContainText('CAPS-5-Y27');
   await steps.getByRole('button', { name: /Allocations/ }).click();
@@ -434,7 +443,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   const confirmation = page.getByRole('dialog');
   await page.getByRole('searchbox', { name: 'Search' }).fill('never matches');
   await deleteGroups.click();
-  await expect(confirmation).toContainText('every group (1), including any hidden by filters');
+  await expect(confirmation).toContainText('every group (2), including any hidden by filters');
   await expect(confirmation).toContainText('allocations (1)');
   await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
   await button('Clear filters').click();

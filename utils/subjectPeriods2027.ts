@@ -7,7 +7,7 @@ export function writeCsvRows(rows: string[][]) {
 export function combinedSubjectPeriodRows(code: string, value: string) {
     const periods = periodLimits(value);
     if (periods.size !== splitValues(value).length) {
-        throw new Error(`Check Periods for ${code}. Enter each mode once, for example Live:4;Self-Paced:2.`);
+        throw new Error(`Check Periods for ${code}. Enter each mode once, for example Live:4;Flipped Morning:0.`);
     }
     return periods.size ? [...periods].map(([mode, count]) => [code, mode, String(count)]) : [[code, '', '']];
 }
