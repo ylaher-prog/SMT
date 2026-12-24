@@ -341,12 +341,12 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                             if (name === 'teachers' && key === 'Email') return <label key={key} className="text-sm font-medium">{label}
                                 <input type="email" className={fieldStyle} value={value} maxLength={254} onChange={event => update(event.target.value)} />
                             </label>;
-                            if (name === 'teachers' && key === 'JoinDate') return <div key={key}>
+                            if (name === 'teachers' && (key === 'JoinDate' || key === 'DateOfBirth')) return <div key={key}>
                                 <label className="text-sm font-medium">{label}
-                                    <input type="date" className={fieldStyle} value={value} aria-describedby="teacher-join-date-format"
+                                    <input type="date" className={fieldStyle} value={value} aria-describedby={`teacher-${key}-format`}
                                         onChange={event => update(event.target.value)} />
                                 </label>
-                                <p id="teacher-join-date-format" className="mt-1 text-xs text-slate-600 dark:text-slate-300">Saved as YYYY-MM-DD.</p>
+                                <p id={`teacher-${key}-format`} className="mt-1 text-xs text-slate-600 dark:text-slate-300">Saved as YYYY-MM-DD.</p>
                             </div>;
                             if (name === 'teachers' && key === 'TeachingSubjects') {
                                 const phases = editor.row.Phases ?? '';

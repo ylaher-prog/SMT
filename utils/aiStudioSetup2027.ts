@@ -65,6 +65,8 @@ export function importAiStudioSetup(step: ImportStep, csv: string, data: SetupDa
                 Code: row.employeecode || existing?.Code || normalized(row.fullname).replace(/[^a-z0-9]+/g, '-'),
                 Name: row.fullname,
                 Email: row.emailaddress ?? row.email ?? existing?.Email ?? '',
+                Gender: row.gender ?? existing?.Gender ?? '',
+                DateOfBirth: row.dateofbirth ?? row.dob ?? existing?.DateOfBirth ?? '',
                 Position: matchCode(row.position, data.positions, ['Name', 'Code'], 'Code', 'position'),
                 Programmes: splitValues(row.programmes).map(programme =>
                     matchCode(programme, data.programmes, ['Code', 'ProgramName', 'SourceCode'], 'Code', 'programme')).join(';'),
@@ -73,7 +75,7 @@ export function importAiStudioSetup(step: ImportStep, csv: string, data: SetupDa
                 LeadSubjects: row.leadsubjects === undefined ? existing?.LeadSubjects ?? '' : splitValues(row.leadsubjects).map(subject =>
                     matchCode(subject, data.subjects, ['CourseCode', 'CourseSubjectName'], 'CourseCode', 'subject')).join(';'),
                 PreferredGrades: row.preferredgrades ?? '', MaxLearners: row.maxnumberoflearners ?? row.maxlearners ?? row.learnercapacity ?? existing?.MaxLearners ?? '',
-                MaxPeriods: row.maxperiodsbymode ?? '', Status: row.employmentstatus ?? '', JoinDate: row.joindate ?? existing?.JoinDate ?? '',
+                MaxPeriods: row.maxperiodsbymode ?? '', Status: row.employmentstatus ?? '', JoinDate: row.joineddate ?? row.joindate ?? existing?.JoinDate ?? '',
                 Phases: phaseCodes === undefined ? existing?.Phases ?? '' : splitValues(phaseCodes).map(phase =>
                     matchCode(phase, data.phases, ['Code', 'Name'], 'Code', 'phase')).join(';'),
             };

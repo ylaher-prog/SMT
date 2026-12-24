@@ -53,7 +53,7 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
             return [field('Code'), field('Name'), derived('Manager', 'Reports to', row => row.Manager ? labels.get(row.Manager) ?? row.Manager : hierarchyRoot, { filter: true })];
         }
         case 'teachers':
-            return [field('Code'), field('Name'), field('Email'), field('Position', true), field('Phases', true, true), field('TeachingSubjects', true, true),
+            return [field('Code'), field('Name'), field('Email'), field('Position', true), field('Phases', true, true), field('Gender', true), field('DateOfBirth'), field('TeachingSubjects', true, true),
                 field('MaxLearners'), field('Status', true), field('JoinDate'),
                 derived('MaxPeriods', 'Weekly period limits', row => row.MaxPeriods ?? '')];
         case 'phases':

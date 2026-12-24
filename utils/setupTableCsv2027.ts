@@ -184,7 +184,8 @@ export function importSetupTableCsv(name: CollectionName, csv: string, data: Set
     for (const key of Object.keys(fields)) allowed.set(key.toLowerCase(), key);
     if (name === 'teachers') {
         allowed.set('teacher', 'Name').set('teaching subjects', 'TeachingSubjects')
-            .set('learner capacity', 'MaxLearners').set('max learners', 'MaxLearners');
+            .set('learner capacity', 'MaxLearners').set('max learners', 'MaxLearners')
+            .set('join date', 'JoinDate').set('dob', 'DateOfBirth');
     }
     if (name === 'subjects') allowed.set('team', 'TeamName');
     if (name === 'phases') allowed.set('phase lead (staff code)', 'Lead');

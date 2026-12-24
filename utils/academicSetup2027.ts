@@ -27,7 +27,7 @@ export const setupCollections = {
     positions: collection({ Code: 'Position code', Name: 'Position', Manager: 'Reports to (position code)' }, 'Code'),
     teachers: collection({
         Code: 'Staff code', Name: 'Teacher name', Email: 'Email address', Position: 'Position code', Phases: 'Phase code',
-        TeachingSubjects: 'Teaching subjects (optional)', MaxLearners: 'Max number of learners', Status: 'Employment status', JoinDate: 'Join date',
+        Gender: 'Gender', DateOfBirth: 'Date of birth', TeachingSubjects: 'Teaching subjects (optional)', MaxLearners: 'Max number of learners', Status: 'Employment status', JoinDate: 'Joined date',
         MaxPeriods: 'Weekly period limits by mode (Live:24)',
         Programmes: 'Programmes', LeadSubjects: 'Subjects led', PreferredGrades: 'Preferred grades',
     }, 'Code'),
@@ -100,7 +100,7 @@ export function teacherLearnerLimit(value = '') {
     return teacherLearnerRanges.get(value);
 }
 
-export const teacherFields = ['Code', 'Name', 'Email', 'Position', 'Phases', 'TeachingSubjects', 'MaxLearners', 'Status', 'JoinDate', 'MaxPeriods'] as const;
+export const teacherFields = ['Code', 'Name', 'Email', 'Position', 'Phases', 'Gender', 'DateOfBirth', 'TeachingSubjects', 'MaxLearners', 'Status', 'JoinDate', 'MaxPeriods'] as const;
 
 export const isTeacherAvailable = (row: SetupRow) => !/^(on leave|exited|inactive)$/i.test(row.Status?.trim() ?? '');
 
@@ -529,10 +529,13 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         if (splitValues(row.TeachingSubjects).some(code => !subjects.has(code))) {
             issues.teachers.push(`Check the teaching subjects for ${row.Code}.`);
         }
-        if (row.JoinDate) {
-            const date = new Date(`${row.JoinDate}T00:00:00Z`);
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(row.JoinDate) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== row.JoinDate) {
-                issues.teachers.push(`Enter a valid join date for ${row.Code} in YYYY-MM-DD format.`);
+        for (const field of ['DateOfBirth', 'JoinDate']) {
+            const value = row[field];
+            if (!value) continue;
+            const date = new Date(`${value}T00:00:00Z`);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+                const label = setupCollections.teachers.fields[field].toLowerCase();
+                issues.teachers.push(`Enter a valid ${label} for ${row.Code} in YYYY-MM-DD format.`);
             }
         }
         if (teacherLearnerLimit(row.MaxLearners) === undefined) {

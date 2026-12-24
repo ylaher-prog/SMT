@@ -486,7 +486,9 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(employment.getByRole('option')).toHaveText(['Select employment status', 'Permanent', 'Part Time', 'Locum', 'Contract']);
   await employment.selectOption('Part Time');
   await teacherForm.getByRole('textbox', { name: 'Email address', exact: true }).fill('teacher@example.com');
-  await teacherForm.getByLabel('Join date', { exact: true }).fill('2027-01-11');
+  await teacherForm.getByRole('textbox', { name: 'Gender', exact: true }).fill('Female');
+  await teacherForm.getByLabel('Date of birth', { exact: true }).fill('1990-05-17');
+  await teacherForm.getByLabel('Joined date', { exact: true }).fill('2027-01-11');
   await expect(teacherForm.getByRole('button', { name: 'Programmes', exact: true })).toHaveCount(0);
   await expect(teacherForm.getByRole('button', { name: 'Subjects led', exact: true })).toHaveCount(0);
   await expect(teacherForm.getByRole('button', { name: 'Preferred grades', exact: true })).toHaveCount(0);
@@ -501,7 +503,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await button('Auto-Allocate').click();
   await expect(page.getByText('0 open slots filled · 0 need linked teachers · 1 exceed capacity.')).toBeVisible();
   await steps.getByRole('button', { name: /Teachers/ }).click();
-  await importTable('AI Studio Teachers', 'Staff code,Teacher name,Position code\nT1,Example Teacher,TEACH-01');
+  await importTable('AI Studio Teachers', 'Staff code,Teacher name,Position code,Join date\nT1,Example Teacher,TEACH-01,2027-01-11');
   await expect(page.getByText('1 imported.', { exact: true })).toBeVisible();
   await expect(teacherRow.getByRole('cell', { name: 'MTH', exact: true })).toBeVisible();
   const teacherTemplate = page.waitForEvent('download');
@@ -509,7 +511,8 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   const teacherHeaders = await readFile((await (await teacherTemplate).path())!, 'utf8');
   expect(teacherHeaders).toContain('"Teacher name","Email address","Position code","Phase code"');
   await expect(page.getByRole('region', { name: 'Teachers table' }).getByRole('columnheader', { name: 'Phase code', exact: true })).toBeVisible();
-  expect(teacherHeaders).toContain('"Teaching subjects (optional)","Max number of learners"');
+  expect(teacherHeaders).toContain('"Gender","Date of birth","Teaching subjects (optional)","Max number of learners"');
+  expect(teacherHeaders).toContain('"Joined date"');
   await button('Edit T1').click();
   const learnerLimit = teacherForm.getByRole('combobox', { name: 'Max number of learners', exact: true });
   await expect(learnerLimit.getByRole('option')).toHaveText([
@@ -525,7 +528,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await button('Export CSV').click();
   const teacherCsv = await readFile((await (await teacherDownload).path())!, 'utf8');
   expect(teacherCsv).toContain('"Teaching subjects (optional)"');
-  expect(teacherCsv).toContain('"PH1","","0-100","Part Time","2027-01-11","Live:10"');
+  expect(teacherCsv).toContain('"PH1","Female","1990-05-17","","0-100","Part Time","2027-01-11","Live:10"');
   expect(teacherCsv).not.toContain('"Programmes"');
   expect(teacherCsv).toContain('"Example Teacher","teacher@example.com","TEACH-01"');
   await importTable('AI Studio Teachers', teacherCsv.replace('teacher@example.com', 'updated@example.com'));
@@ -534,6 +537,8 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await steps.getByRole('button', { name: /Teachers/ }).click();
   await expect(teacherRow).toContainText('2027-01-11');
   await expect(teacherRow.getByRole('cell', { name: 'updated@example.com', exact: true })).toBeVisible();
+  await expect(teacherRow.getByRole('cell', { name: 'Female', exact: true })).toBeVisible();
+  await expect(teacherRow.getByRole('cell', { name: '1990-05-17', exact: true })).toBeVisible();
   await expect(teacherRow).toContainText('Live: 10');
   await expect(teacherRow.getByRole('cell', { name: 'MTH', exact: true })).toHaveCount(0);
   await expect(teacherRow.getByRole('cell', { name: '0-100', exact: true })).toBeVisible();
