@@ -1,4 +1,4 @@
-import { classSubjects, programmeModes, programmeNeedsModeReview, setupCollections, splitValues, type CollectionName, type SetupData, type SetupRow } from '../utils/academicSetup2027';
+import { classSubjects, programmeModes, programmeRuleStatus, setupCollections, splitValues, type CollectionName, type SetupData, type SetupRow } from '../utils/academicSetup2027';
 
 interface ViewColumn {
     key: string;
@@ -37,11 +37,7 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
             return [field('ProgramName'), field('Grade', true), derived('AllowedModes', 'Delivery modes',
                     row => programmeModes(data, row)?.join(';') || '', { filter: true, list: true }),
                 field('Curriculum', true), field('Code'), field('AcademicYear', true),
-                derived('RuleStatus', 'Programme rules', row => {
-                    if (programmeNeedsModeReview(data, row)) return 'Needs mode review';
-                    const allowed = programmeModes(data, row);
-                    return allowed ? allowed.length ? 'Configured' : 'Outside rules' : 'No rules set';
-                }, { filter: true }), count('SubjectCodes', 'Subjects')];
+                derived('RuleStatus', 'Programme rules', row => programmeRuleStatus(data, row), { filter: true }), count('SubjectCodes', 'Subjects')];
         case 'subjects':
             return [field('CourseCode'), field('CourseSubjectName'), field('Type', true), field('Curricula', true, true),
                 field('Grades', true, true), derived('ProgrammeLinks', 'Programmes', row => (subjectProgrammes.get(row.CourseCode) ?? []).join(';'), { filter: true, list: true }),

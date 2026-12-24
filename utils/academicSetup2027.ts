@@ -240,6 +240,13 @@ export function programmeModes(data: SetupData, programme?: SetupRow): string[] 
     return grade ? (grade.modes.length ? grade.modes : undefined) : [];
 }
 
+export function programmeRuleStatus(data: SetupData, programme: SetupRow) {
+    if (programmeNeedsModeReview(data, programme)) return 'Needs mode review';
+    const allowed = programmeModes(data, programme);
+    if (!allowed) return 'No rules set';
+    return allowed.length ? 'Configured' : 'Outside rules';
+}
+
 export function programmeAllowsMode(data: SetupData, programme: SetupRow | undefined, mode: string) {
     const allowed = programmeModes(data, programme);
     return !allowed || allowed.includes(mode);

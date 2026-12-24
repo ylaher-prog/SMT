@@ -411,6 +411,15 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   const capsProgramme = programmeRows.filter({ hasText: 'CAPS-5-Y27' });
   await expect(capsProgramme).toContainText('Live');
   await expect(capsProgramme).toContainText('Self-Paced');
+  const download = page.waitForEvent('download');
+  await button('Export CSV').click();
+  const programmeCsv = await readFile((await (await download).path())!, 'utf8');
+  expect(programmeCsv).toContain('"Programme","Grade","Delivery modes","Curriculum","Programme code","Academic year","Programme rules","Subjects"');
+  expect(programmeCsv).toContain('"CAPS · 5","5","Live;Self-Paced","CAPS","CAPS-5-Y27","2027 SH Jan-Dec","Configured","1"');
+  await page.getByLabel('Import Programmes CSV', { exact: true }).setInputFiles({
+    name: 'programmes.csv', mimeType: 'text/csv', buffer: Buffer.from(programmeCsv.replace('Live;Self-Paced', 'Live;Self-Paced;Flipped Morning')),
+  });
+  await expect(capsProgramme).toContainText('Flipped Morning');
   await steps.getByRole('button', { name: /Subjects/ }).click();
   const subject = page.getByRole('region', { name: 'Subjects table' }).getByRole('row', { name: /MTH/ });
   await expect(subject).toContainText('CAPS-5-Y27');
@@ -420,6 +429,26 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(page.getByRole('region', { name: 'Phases table' }).getByRole('row', { name: /Example Phase/ })).toContainText('CAPS-5-Y27');
   await steps.getByRole('button', { name: /Allocations/ }).click();
   await expect(page.getByRole('region', { name: 'Allocations table' }).getByRole('row', { name: /CAPS Class A/ })).toContainText('Example Teacher');
+  await steps.getByRole('button', { name: /Groups/ }).click();
+  const deleteGroups = button('Delete all groups');
+  const confirmation = page.getByRole('dialog');
+  await page.getByRole('searchbox', { name: 'Search' }).fill('never matches');
+  await deleteGroups.click();
+  await expect(confirmation).toContainText('every group (1), including any hidden by filters');
+  await expect(confirmation).toContainText('allocations (1)');
+  await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await button('Clear filters').click();
+  await expect(page.getByRole('cell', { name: 'CAPS Class A', exact: true })).toBeVisible();
+  await deleteGroups.click();
+  await confirmation.getByRole('button', { name: 'Delete all groups', exact: true }).click();
+  await expect(page.getByText('Groups cleared.', { exact: true })).toBeVisible();
+  await page.reload();
+  await steps.getByRole('button', { name: /Groups/ }).click();
+  await expect(deleteGroups).toBeDisabled();
+  await importTable('Groups', 'Programme,Mode,GroupName,Learners\nCAPS-5-Y27,Live,CAPS Class B,22');
+  await steps.getByRole('button', { name: /Allocations/ }).click();
+  await expect(page.getByRole('region', { name: 'Allocations table' }).getByRole('row')).toHaveCount(2);
+  await expect(page.getByRole('cell', { name: /No entries yet/ })).toBeVisible();
 });
 
 test('keeps task additions, edits and deletions after reload', async ({ page }) => {

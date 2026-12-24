@@ -33,6 +33,7 @@ class SetupRequestError extends Error {
 
 type SaveResult = { ok: true } | { ok: false; message: string; status?: number };
 type EntryRemoval = SaveResult & { confirmation?: string };
+type RemovableCollection = BaseItemCollection | 'subjects' | 'groups';
 
 async function readSavedSetup(response: Response): Promise<Setup2027> {
     if (response.redirected || response.status === 401) throw new Error('Sign in again to open the 2027 setup.');
@@ -50,7 +51,7 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
     onImport: (file?: File) => Promise<string[] | undefined>;
     onRemoveGrade: (grade: string, replacement?: string) => Promise<EntryRemoval>;
     onRemoveCurriculum: (id: string) => Promise<EntryRemoval>;
-    onRemoveAll: (collection: BaseItemCollection | 'subjects', clearGradeLinks: boolean) => Promise<SaveResult>;
+    onRemoveAll: (collection: RemovableCollection, clearGradeLinks: boolean) => Promise<SaveResult>;
     onOpenLatest: () => Promise<boolean>;
     downloadCsv: (name: string, csv: string) => void;
     actions?: ReactNode;
@@ -70,8 +71,9 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
     const viewColumns = useMemo(() => setupViewColumns(name, data), [name, data]);
     const gradeBlockers = confirmRemoveAll && name === 'grades' ? baseItemRemovalBlockers(data, 'grades') : [];
     const clearGradeLinks = gradeBlockers.length > 0;
-    const canRemoveAll = isBaseItem(name) || name === 'subjects';
-    const removeAllLabel = name === 'subjects' ? 'Delete all subjects' : 'Remove all';
+    const deletesRecords = name === 'subjects' || name === 'groups';
+    const canRemoveAll = isBaseItem(name) || deletesRecords;
+    const removeAllLabel = deletesRecords ? `Delete all ${name}` : 'Remove all';
     const title = isBaseItem(name) ? collectionLabels[name] : setupSteps.find(step => step.collections.includes(name))?.title ?? name;
     const [filters, setFilters] = useState<Record<string, string>>({});
     const [sort, setSort] = useState<{ key: string; direction: 'ascending' | 'descending' }>();
@@ -212,13 +214,15 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
                     if (result.ok) setEditor(undefined);
                 }} />}
             {confirmRemoveAll && canRemoveAll && <ConfirmationModal isOpen onClose={() => setConfirmRemoveAll(false)}
-                title={name === 'subjects' ? 'Delete all subjects?' : `Remove all ${title.toLowerCase()}?`}
+                title={deletesRecords ? `${removeAllLabel}?` : `Remove all ${title.toLowerCase()}?`}
                 message={clearGradeLinks
                     ? `Remove all ${data.grades.length} grades and clear grade links in ${gradeBlockers.join(', ')}? Programmes, subjects, classes and allocations are kept. Import the corrected grades, then assign the grade links again.`
                     : name === 'subjects'
                     ? `Delete every subject (${data.subjects.length}), including any hidden by filters? This clears subject links from programmes, class groups and teachers, and deletes all subject allocations (${data.allocations.length}). The programme, class group and teacher records are kept.`
+                    : name === 'groups'
+                    ? `Delete every group (${data.groups.length}), including any hidden by filters? This also deletes their allocations (${data.allocations.length}). You can then import new groups using the Groups template.`
                     : `Remove all ${data[name].length} ${data[name].length === 1 ? 'entry' : 'entries'} in this table, including rows hidden by filters?`}
-                confirmButtonText={clearGradeLinks ? 'Clear grade links and remove all' : name === 'subjects' ? removeAllLabel : 'Remove all entries'} onConfirm={async () => {
+                confirmButtonText={clearGradeLinks ? 'Clear grade links and remove all' : deletesRecords ? removeAllLabel : 'Remove all entries'} onConfirm={async () => {
                     setConfirmRemoveAll(false);
                     const result = await onRemoveAll(name, clearGradeLinks);
                     setRemovalResult(result);
@@ -625,11 +629,12 @@ export default function AcademicSetup2027() {
         }
     }
 
-    async function removeAllRows(collection: BaseItemCollection | 'subjects', clearGradeLinks: boolean): Promise<SaveResult> {
+    async function removeAllRows(collection: RemovableCollection, clearGradeLinks: boolean): Promise<SaveResult> {
         setError('');
         setSaveError('');
         setStepNotice('');
         if (collection === 'subjects') return save(false, clearSubjectsAndLinks(data), data, false);
+        if (collection === 'groups') return save(false, { ...data, groups: [], allocations: [] }, data, false);
         if (collection === 'grades' && clearGradeLinks) return save(false, clearGradesAndLinks(data), data, false);
         const blockers = baseItemRemovalBlockers(data, collection);
         if (blockers.length) {
