@@ -79,8 +79,8 @@ export const setupSteps: { title: string; collections: CollectionName[]; descrip
     { title: 'Subjects', collections: ['subjects'], description: 'Link subjects to programmes and set weekly periods for scheduled modes.', guide: 'Use one CSV row per subject. In Periods, list only the modes the subject is taught in, for example Live:4;Flipped Morning:2.' },
     { title: 'Groups', collections: ['groups'], description: 'Create groups from your programmes.', guide: 'Choose a programme and an allowed delivery mode. Review its subjects, then enter the group name and learner count. The CSV template uses programme codes, and subjects are inherited.' },
     { title: 'Hierarchy', collections: ['positions'], description: 'Set up staff positions and who they report to.', guide: 'Enter a position code and name. Once saved, the position can be selected in Reports to for other positions. Leave Reports to blank in the CSV for positions that report directly to SMT.' },
-    { title: 'Teachers', collections: ['teachers'], description: 'Add staff who will teach or lead a phase.', guide: 'Import the teacher roster, assign positions, and link available teachers to each programme that has classes.' },
-    { title: 'Phases', collections: ['phases'], description: 'Group grades into phases and assign phase leads.', guide: 'Add phases, select their grades or programmes, and choose an existing teacher as phase lead.' },
+    { title: 'Phases', collections: ['phases'], description: 'Group grades and programmes into phases.', guide: 'Set up the phases and match their grades and programmes. Assign phase leads after adding staff in Teachers.' },
+    { title: 'Teachers', collections: ['teachers'], description: 'Add staff and assign their positions, phases and programmes.', guide: 'Add or import teachers, choose their positions and phases, and assign phase leads before continuing to Allocations.' },
     { title: 'Allocations', collections: ['allocations'], description: 'Assign teachers to scheduled subjects.', guide: 'Run Auto-Allocate and review capacity and missing links. Every scheduled subject needs a teacher before you continue.' },
     { title: 'Summary & Audit', collections: [], description: 'Check what is still outstanding and complete the setup.', guide: 'Review the save history and choose Complete Setup to save the verified 2027 configuration.' },
 ];
@@ -485,9 +485,11 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
     }
     for (const row of data.phases) {
         if (requireRecords && !splitValues(row.Grades).length) issues.phases.push(`Assign grades to phase ${row.Code}.`);
-        if (splitValues(row.Grades).some(grade => !grades.has(grade)) || splitValues(row.Programmes).some(code => !programmes.has(code)) || ((row.Lead || requireRecords) && !teachers.has(row.Lead))) {
-            issues.phases.push(`Check the grades and phase lead for ${row.Code}.`);
+        if (splitValues(row.Grades).some(grade => !grades.has(grade)) || splitValues(row.Programmes).some(code => !programmes.has(code))) {
+            issues.phases.push(`Check the grades and programmes for ${row.Code}.`);
         }
+        if (row.Lead && !teachers.has(row.Lead)) issues.teachers.push(`Check the phase lead for ${row.Name || row.Code}.`);
+        if (requireRecords && !row.Lead) issues.teachers.push(`Choose a phase lead for ${row.Name || row.Code}.`);
     }
     if (requireRecords) {
         for (const code of new Set(data.groups.map(group => group.Programme))) {

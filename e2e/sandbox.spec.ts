@@ -181,13 +181,17 @@ test('imports individual CSVs into the nine-step academic setup', async ({ page 
   await expect(groupTable.getByRole('cell', { name: '19', exact: true })).toBeVisible();
   await upload('Hierarchy', 'ID,PositionName,ReportsTo,Permissions\ninst,Teacher,None,');
   await expect(page.getByText('1 imported.')).toBeVisible();
-  await upload('Teachers', 'Full Name,Employee Code,Position,Programmes,Max Learners,Max Periods By Mode\nDemo Teacher,T1,Teacher,P1,25,Live:4');
-  await expect(page.getByRole('region', { name: 'Teachers table' }).getByRole('cell', { name: 'P1', exact: true })).toBeVisible();
-  await expect(steps.getByRole('button', { name: /Allocations/ })).toBeDisabled();
+  await expect(steps.getByRole('button', { name: /Teachers/ })).toBeDisabled();
   await steps.getByRole('button', { name: /Phases/ }).click();
   await page.getByLabel('Import Phases CSV', { exact: true }).setInputFiles({
-    name: 'fixture-phases.csv', mimeType: 'text/csv', buffer: Buffer.from('Code,Name,Grades,Lead\nPH1,Senior Phase,5,T1'),
+    name: 'fixture-phases.csv', mimeType: 'text/csv', buffer: Buffer.from('Code,Name,Grades\nPH1,Senior Phase,5'),
   });
+  await upload('Teachers', 'Full Name,Employee Code,Position,Programmes,Max Learners,Max Periods By Mode,Phases\nDemo Teacher,T1,Teacher,P1,25,Live:4,Senior Phase');
+  const teacher = page.getByRole('region', { name: 'Teachers table' }).getByRole('row', { name: /Demo Teacher/ });
+  await expect(teacher).toContainText('P1');
+  await expect(teacher).toContainText('PH1');
+  await expect(steps.getByRole('button', { name: /Allocations/ })).toBeDisabled();
+  await page.getByRole('combobox', { name: 'Senior Phase', exact: true }).selectOption('T1');
   await expect(steps.getByRole('button', { name: /Allocations/ })).toBeEnabled();
   await steps.getByRole('button', { name: /Allocations/ }).click();
   await page.getByRole('button', { name: 'Auto-Allocate', exact: true }).click();
@@ -321,6 +325,10 @@ test('generates programmes from curriculum grades and protects existing class li
   await page.getByLabel('Import Hierarchy CSV').setInputFiles({
     name: 'positions.csv', mimeType: 'text/csv', buffer: Buffer.from('ID,PositionName,ReportsTo,Permissions\nlead,Subject Lead,None,'),
   });
+  await steps.getByRole('button', { name: /Phases/ }).click();
+  await page.getByLabel('Import Phases CSV', { exact: true }).setInputFiles({
+    name: 'phases.csv', mimeType: 'text/csv', buffer: Buffer.from('Code,Name,Grades\nPH1,Senior Phase,5'),
+  });
   await steps.getByRole('button', { name: /Teachers/ }).click();
   await page.getByLabel('Import AI Studio Teachers CSV').setInputFiles({
     name: 'teachers.csv', mimeType: 'text/csv',
@@ -413,7 +421,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await positionCode.fill('TEACH-01');
   await positionForm.getByRole('textbox', { name: 'Position', exact: true }).fill('Teacher');
   await button('Save position').click();
-  await currentStep(/Teachers/);
+  await currentStep(/Phases/);
   await steps.getByRole('button', { name: /Hierarchy/ }).click();
   await button('Add position').click();
   await positionCode.fill('AST-01');
@@ -436,10 +444,17 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   expect(hierarchyCsv.split('\r\n')).toEqual([headers, '"TEACH-01","Teacher","SMT"', '"AST-01","Assistant","Teacher"']);
   await importTable('Hierarchy', hierarchyCsv);
   await expect(page.getByText('2 imported.', { exact: true })).toBeVisible();
-  await steps.getByRole('button', { name: /Teachers/ }).click();
+  await expect(steps.getByRole('button', { name: /Teachers/ })).toBeDisabled();
+  await steps.getByRole('button', { name: /Phases/ }).click();
+  await importTable('Phases', 'Code,Name,Grades\nPH1,Example Phase,5');
+  await currentStep(/Teachers/);
   await importTable('AI Studio Teachers', 'Code,Name,Position,TeachingSubjects\nT1,Example Teacher,TEACH-01,MTH');
-  await currentStep(/Phases/);
-  await importTable('Phases', 'Code,Name,Grades,Lead\nPH1,Example Phase,5,T1');
+  await button('Edit T1').click();
+  const phasePicker = page.locator('form').getByRole('listbox', { name: /Phases/ });
+  await phasePicker.selectOption('PH1');
+  await button('Apply entry').click();
+  await expect(page.getByRole('region', { name: 'Teachers table' }).getByRole('row', { name: /Example Teacher/ })).toContainText('PH1');
+  await page.getByRole('combobox', { name: 'Example Phase', exact: true }).selectOption('T1');
   await currentStep(/Allocations/);
   await button('Auto-Allocate').click();
   await currentStep(/Summary & Audit/);

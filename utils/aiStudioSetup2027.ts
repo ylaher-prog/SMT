@@ -71,11 +71,8 @@ export function importAiStudioSetup(step: ImportStep, csv: string, data: SetupDa
                     matchCode(subject, data.subjects, ['CourseCode', 'CourseSubjectName'], 'CourseCode', 'subject')).join(';'),
                 PreferredGrades: row.preferredgrades ?? '', MaxLearners: row.maxlearners ?? '',
                 MaxPeriods: row.maxperiodsbymode ?? '', Status: row.employmentstatus ?? '',
-                // A roster can be imported before the phase list. Only copy phase links already present.
-                Phases: splitValues(row.phases).flatMap(name => {
-                    const matches = data.phases.filter(phase => [phase.Code, phase.Name].some(value => normalized(value) === normalized(name)));
-                    return matches.length === 1 ? [matches[0].Code] : [];
-                }).join(';') || existing?.Phases || '',
+                Phases: row.phases === undefined ? existing?.Phases ?? '' : splitValues(row.phases).map(phase =>
+                    matchCode(phase, data.phases, ['Code', 'Name'], 'Code', 'phase')).join(';'),
             };
         });
         return { count: updates.length, skipped: 0, data: { ...data, teachers: mergeRows(data.teachers, updates, row => row.Code) } };

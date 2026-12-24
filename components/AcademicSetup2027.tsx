@@ -268,6 +268,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                     <h5 ref={editorHeading} tabIndex={-1} className="mb-3 text-sm font-semibold">{editor.index < 0 ? 'New entry' : 'Edit entry'}</h5>
                     {name === 'groups' ? <GroupFields2027 data={data} row={editor.row} onChange={row => setEditor({ ...editor, row })} /> : <div className="grid gap-3 md:grid-cols-2">
                         {columns.filter(([key]) => key !== 'SubjectNames' && key !== 'SourceCode' &&
+                            (name !== 'phases' || key !== 'Lead' || data.teachers.length > 0) &&
                             (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Curricula', 'Grades', 'Periods'].includes(key))).map(([key, label]) => {
                             const listReference = listReferences[key];
                             const reference = (key !== primaryField || name === 'allocations') && references[key];
@@ -713,6 +714,14 @@ export default function AcademicSetup2027() {
         setStepNotice(`${result.linked} updated · ${result.unresolved} need a link selected.`);
     }
 
+    function setPhaseLead(code: string, lead: string) {
+        setError('');
+        setSaveError('');
+        setNotice('');
+        setStepNotice('');
+        setData(previous => ({ ...previous, phases: previous.phases.map(phase => phase.Code === code ? { ...phase, Lead: lead } : phase) }));
+    }
+
     function autoAllocate() {
         const result = allocateProgrammes(data, programmeScope);
         setError('');
@@ -820,14 +829,25 @@ export default function AcademicSetup2027() {
                         {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">
                                 <SetupTable name={name} data={data} onSavePosition={savePosition} onRemoveGrade={deleteGrade} onRemoveCurriculum={deleteCurriculum} onRemoveAll={removeAllRows} onOpenLatest={() => openLatest()} onImport={upload => importStep(name, upload)} downloadCsv={downloadCsv}
                                     actions={name === 'programmes' || name === 'phases' || name === 'teachers' ? (
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            {name === 'programmes' && <button type="button" className={compactButton} onClick={() => {
-                                                setBaseTable('programmeRules');
-                                                selectStep(0);
-                                            }}>Programme Rules</button>}
-                                        <button type="button" className={compactButton}
-                                            disabled={!data[name].length || (name === 'programmes' ? !data.subjects.length : !data.programmes.length)}
-                                            onClick={() => autoLinkRecords(name)}>{name === 'programmes' ? 'Auto-Link Subjects' : 'Auto-Link Programmes'}</button>
+                                        <div className="space-y-3">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                {name === 'programmes' && <button type="button" className={compactButton} onClick={() => {
+                                                    setBaseTable('programmeRules');
+                                                    selectStep(0);
+                                                }}>Programme Rules</button>}
+                                                <button type="button" className={compactButton}
+                                                    disabled={!data[name].length || (name === 'programmes' ? !data.subjects.length : !data.programmes.length)}
+                                                    onClick={() => autoLinkRecords(name)}>{name === 'programmes' ? 'Auto-Link Subjects' : 'Auto-Link Programmes'}</button>
+                                            </div>
+                                            {name === 'teachers' && data.teachers.length > 0 && <fieldset className="grid gap-2 sm:grid-cols-2">
+                                                <legend className="pb-1 text-sm font-semibold">Phase leads</legend>
+                                                {data.phases.map(phase => <label key={phase.Code} className="text-sm font-medium">{phase.Name}
+                                                    <select className={fieldStyle} value={phase.Lead ?? ''} onChange={event => setPhaseLead(phase.Code, event.target.value)}>
+                                                        <option value="">Select a phase lead</option>
+                                                        {data.teachers.map(teacher => <option key={teacher.Code} value={teacher.Code}>{teacher.Name} · {teacher.Code}</option>)}
+                                                    </select>
+                                                </label>)}
+                                            </fieldset>}
                                         </div>
                                     ) : name === 'allocations' ? (
                                         <div className="flex flex-wrap items-end gap-2">
@@ -838,7 +858,7 @@ export default function AcademicSetup2027() {
                                                 </select>
                                             </label>
                                             <button type="button" className={primary} disabled={!data.groups.length || !data.teachers.length} onClick={autoAllocate}>Auto-Allocate</button>
-                                            {(!data.groups.length || !data.teachers.length) && <p className="w-full text-sm text-slate-600 dark:text-slate-300">Add groups in step 4 and link teachers to programmes in step 6.</p>}
+                                            {(!data.groups.length || !data.teachers.length) && <p className="w-full text-sm text-slate-600 dark:text-slate-300">Add groups and link teachers to programmes before allocating lessons.</p>}
                                         </div>
                                     ) : undefined}
                                     onChange={rows => { setSaveError(''); setData(previous => ({ ...previous, [name]: rows })); setNotice(''); setError(''); }} />
