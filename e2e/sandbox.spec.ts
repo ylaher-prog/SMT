@@ -403,6 +403,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await importTable('Groups', 'Programme,Mode,GroupName,Learners\nCAPS-5-Y27,Self-Paced,CAPS Self-Paced,15');
   await expect(page.getByText('1 imported.', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Groups table' }).getByRole('cell', { name: 'CAPS Self-Paced', exact: true })).toBeVisible();
+  await steps.getByRole('button', { name: /Hierarchy/ }).click();
   await importTable('AI Studio Hierarchy', 'Code,Name\nTEACH,Teacher');
   await currentStep(/Teachers/);
   await importTable('AI Studio Teachers', 'Code,Name,Position,TeachingSubjects\nT1,Example Teacher,TEACH,MTH');
