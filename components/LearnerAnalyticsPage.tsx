@@ -1,3 +1,4 @@
+import MultiSelectFilter from './MultiSelectFilter';
 import { useSaveFeedback } from './SaveFeedback';
 import React, { useEffect, useState } from 'react';
 import { learnerAnalyticsAccessPath, learnerAnalyticsPage, phaseRows, type LearnerGrant } from '../utils/learnerAnalytics';
@@ -70,12 +71,9 @@ function AccessManager() {
                     <option value="phase">Selected phases</option><option value="smt">SMT · all phases</option>
                 </select></label>
             </div>
-            {role === 'phase' && <fieldset className="flex flex-wrap gap-3 text-sm">
-                <legend className="mb-1 font-semibold">Allowed phases</legend>
-                {phaseRows.map(([phase]) => <label className="flex items-center gap-1.5" key={phase}>
-                    <input type="checkbox" checked={phases.includes(phase)} onChange={event => setPhases(event.target.checked ? [...phases, phase] : phases.filter(item => item !== phase))} />{phase}
-                </label>)}
-            </fieldset>}
+            {role === 'phase' && <MultiSelectFilter field label="Allowed phases"
+                options={phaseRows.map(([phase]) => ({ id: phase, name: phase }))}
+                selected={phases} onChange={setPhases} disabled={pending} />}
             <button className={button} disabled={pending || (role === 'phase' && !phases.length)}>Save access</button>
         </form>
         {!!status && <p className="mt-3 text-sm" role="status">{status}</p>}

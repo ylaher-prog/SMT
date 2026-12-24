@@ -1,8 +1,9 @@
+import MultiSelectFilter from './MultiSelectFilter';
 
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Modal from './Modal';
-import { FormLabel, FormInput, FormSelect, Checkbox, Fieldset, ModalFooter, PrimaryButton } from './FormControls';
+import { FormLabel, FormInput, FormSelect, Fieldset, ModalFooter, PrimaryButton } from './FormControls';
 import type { Teacher, AcademicStructure } from '../types';
 import { EmploymentStatus } from '../types';
 import { CheckCircleIcon } from './Icons';
@@ -94,24 +95,6 @@ const AddEditTeacherModal: React.FC<AddEditTeacherModalProps> = ({ isOpen, onClo
         return teachers.filter(t => t.positionId === managerPositionId && t.id !== existingTeacher?.id);
     }, [formData.positionId, teachers, positionMap, existingTeacher]);
 
-
-    const handleSpecialtyChange = (subjectName: string) => {
-        setFormData(prev => {
-            const newSpecialties = prev.specialties.includes(subjectName)
-                ? prev.specialties.filter(s => s !== subjectName)
-                : [...prev.specialties, subjectName];
-            return { ...prev, specialties: newSpecialties };
-        });
-    };
-    
-    const handlePreferredGradeChange = (grade: string) => {
-        setFormData(prev => {
-            const newGrades = prev.preferredGrades.includes(grade)
-                ? prev.preferredGrades.filter(g => g !== grade)
-                : [...prev.preferredGrades, grade];
-            return { ...prev, preferredGrades: newGrades };
-        });
-    };
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
         const { name, value } = e.target;
@@ -308,26 +291,14 @@ const AddEditTeacherModal: React.FC<AddEditTeacherModalProps> = ({ isOpen, onClo
             </Fieldset>
 
             <Fieldset legend="Specialties & Preferences">
-                <div>
-                    <FormLabel>Specialties</FormLabel>
-                    <div className="mt-2 p-3 border dark:border-slate-600 rounded-md max-h-40 overflow-y-auto bg-gray-50 dark:bg-slate-900/50">
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                            {subjects.map(subject => (
-                                <Checkbox key={subject.id} label={subject.name} checked={formData.specialties.includes(subject.name)} onChange={() => handleSpecialtyChange(subject.name)} />
-                            ))}
-                        </div>
-                    </div>
-                </div>
+                <MultiSelectFilter field label="Specialties"
+                    options={[...new Set(subjects.map(subject => subject.name))].map(name => ({ id: name, name }))}
+                    selected={formData.specialties}
+                    onChange={specialties => setFormData(prev => ({ ...prev, specialties }))} />
                 <div className="mt-4">
-                    <FormLabel>Preferred Grades</FormLabel>
-                    <div className="mt-2 p-3 border dark:border-slate-600 rounded-md max-h-40 overflow-y-auto bg-gray-50 dark:bg-slate-900/50">
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                            {grades.map(grade => (
-                                <Checkbox key={grade} label={grade} checked={formData.preferredGrades.includes(grade)} onChange={() => handlePreferredGradeChange(grade)} />
-                            ))}
-                        </div>
-                        {grades.length === 0 && <p className="text-xs text-center text-gray-400">No grades defined in settings.</p>}
-                    </div>
+                    <MultiSelectFilter field label="Preferred Grades" options={grades.map(grade => ({ id: grade, name: grade }))}
+                        selected={formData.preferredGrades}
+                        onChange={preferredGrades => setFormData(prev => ({ ...prev, preferredGrades }))} />
                 </div>
             </Fieldset>
           </form>

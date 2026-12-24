@@ -1,3 +1,4 @@
+import MultiSelectFilter from './MultiSelectFilter';
 import React, { useState, useEffect, useMemo } from 'react';
 import Modal from './Modal';
 import { FormLabel, FormInput, FormSelect, FormTextarea, Fieldset, ModalFooter, PrimaryButton } from './FormControls';
@@ -29,14 +30,6 @@ const AddEditTaskModal: React.FC<AddEditTaskModalProps> = (props) => {
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
         const { name, value } = e.target;
         setFormData(prev => ({ ...prev, [name]: value }));
-    };
-
-    const handleMultiSelectChange = (field: 'dependencyIds', value: string) => {
-        setFormData(prev => {
-            const currentValues = prev[field] || [];
-            const newValues = currentValues.includes(value) ? currentValues.filter(v => v !== value) : [...currentValues, value];
-            return { ...prev, [field]: newValues };
-        });
     };
 
     const handleSubmit = (e: React.FormEvent) => {
@@ -112,16 +105,11 @@ const AddEditTaskModal: React.FC<AddEditTaskModalProps> = (props) => {
                             </FormSelect>
                         </div>
                     </div>
-                     <div className="mt-4">
-                        <FormLabel>Dependencies (this task can't start until these are done)</FormLabel>
-                        <div className="grid grid-cols-2 md:grid-cols-3 gap-2 mt-1 border p-2 rounded-md max-h-32 overflow-y-auto">
-                            {boardTasks.filter(t => t.id !== existingTask?.id).map(task => (
-                                <label key={task.id} className="flex items-center space-x-2 text-sm">
-                                    <input type="checkbox" checked={(formData.dependencyIds || []).includes(task.id)} onChange={() => handleMultiSelectChange('dependencyIds', task.id)} />
-                                    <span>{task.title}</span>
-                                </label>
-                            ))}
-                        </div>
+                    <div className="mt-4">
+                        <MultiSelectFilter field label="Dependencies"
+                            options={boardTasks.filter(task => task.id !== existingTask?.id).map(task => ({ id: task.id, name: task.title }))}
+                            selected={formData.dependencyIds ?? []}
+                            onChange={dependencyIds => setFormData(prev => ({ ...prev, dependencyIds }))} />
                     </div>
                 </Fieldset>
                 <Fieldset legend="Link to Record (Optional)">

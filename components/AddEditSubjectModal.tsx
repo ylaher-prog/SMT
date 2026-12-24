@@ -1,3 +1,4 @@
+import MultiSelectFilter from './MultiSelectFilter';
 
 
 
@@ -72,27 +73,6 @@ export const AddEditSubjectModal: React.FC<AddEditSubjectModalProps> = ({ isOpen
         }
     };
 
-    const handleMultiSelectChange = (field: 'grades' | 'curriculumIds', value: string) => {
-        setFormData(prev => {
-            const currentValues = prev[field];
-            const newValues = currentValues.includes(value)
-                ? currentValues.filter(v => v !== value)
-                : [...currentValues, value];
-            return { ...prev, [field]: newValues };
-        });
-    };
-
-    const handleModeToggle = (mode: string) => {
-        setFormData(prev => {
-            const exists = prev.periodsByMode.some(pbm => pbm.mode === mode);
-            if (exists) {
-                return { ...prev, periodsByMode: prev.periodsByMode.filter(pbm => pbm.mode !== mode) };
-            } else {
-                return { ...prev, periodsByMode: [...prev.periodsByMode, { mode, periods: 0 }] };
-            }
-        });
-    };
-
     const handlePeriodChange = (mode: string, value: string) => {
         const periods = parseInt(value, 10);
         setFormData(prev => ({
@@ -155,26 +135,6 @@ export const AddEditSubjectModal: React.FC<AddEditSubjectModalProps> = ({ isOpen
         onClose();
     };
 
-    const CheckboxGroup: React.FC<{ title: string; items: {id: string, name: string}[]; selectedItems: string[]; onChange: (item: string) => void; }> = ({ title, items, selectedItems, onChange }) => (
-         <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">{title}</label>
-            <div className="mt-2 p-3 border border-gray-300 dark:border-slate-600 rounded-md max-h-40 overflow-y-auto">
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                    {items.map(item => (
-                        <label key={item.id} className="flex items-center space-x-2 text-sm cursor-pointer dark:text-gray-300">
-                            <input
-                                type="checkbox"
-                                checked={selectedItems.includes(item.id)}
-                                onChange={() => onChange(item.id)}
-                                className="h-4 w-4 rounded border-gray-300 dark:border-slate-500 text-brand-primary focus:ring-brand-primary bg-transparent dark:bg-slate-700"
-                            />
-                            <span>{item.name}</span>
-                        </label>
-                    ))}
-                </div>
-            </div>
-        </div>
-    );
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={existingSubject ? "Edit Subject" : "Add New Subject"} size="lg">
@@ -208,52 +168,32 @@ export const AddEditSubjectModal: React.FC<AddEditSubjectModalProps> = ({ isOpen
         )}
 
         {/* FIX: Corrected typo from 'curriculaIds' to 'curriculumIds'. */}
-        <CheckboxGroup 
-            title="Applicable Curricula"
-            items={academicStructure.curricula.map(c => ({id: c.id, name: c.name}))}
-            selectedItems={formData.curriculumIds}
-            onChange={(curriculumId) => handleMultiSelectChange('curriculumIds', curriculumId)}
+        <MultiSelectFilter field label="Applicable Curricula" colourKind="curriculum"
+            options={academicStructure.curricula.map(c => ({id: c.id, name: c.name}))}
+            selected={formData.curriculumIds}
+            onChange={values => setFormData(prev => ({ ...prev, curriculumIds: values }))}
         />
         
-        <CheckboxGroup 
-            title="Applicable Grades"
-            items={academicStructure.grades.map(g => ({id: g, name: g}))}
-            selectedItems={formData.grades}
-            onChange={(grade) => handleMultiSelectChange('grades', grade)}
+        <MultiSelectFilter field label="Applicable Grades"
+            options={academicStructure.grades.map(g => ({id: g, name: g}))}
+            selected={formData.grades}
+            onChange={values => setFormData(prev => ({ ...prev, grades: values }))}
         />
         
-        <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Available Modes &amp; Periods</label>
-            <div className="mt-2 p-3 border border-gray-300 dark:border-slate-600 rounded-md max-h-48 overflow-y-auto space-y-3">
-                {academicStructure.modes.map(mode => {
-                    const modeData = formData.periodsByMode.find(pbm => pbm.mode === mode);
-                    const isChecked = !!modeData;
-
-                    return (
-                        <div key={mode} className="flex items-center gap-3 bg-gray-50 dark:bg-slate-700/50 p-2 rounded-md">
-                            <input
-                                type="checkbox"
-                                checked={isChecked}
-                                onChange={() => handleModeToggle(mode)}
-                                className="h-4 w-4 rounded border-gray-300 dark:border-slate-500 text-brand-primary focus:ring-brand-primary bg-transparent dark:bg-slate-700"
-                            />
-                            <span className="flex-1 text-sm dark:text-gray-300 font-medium">{mode}</span>
-                            <div className="flex items-center gap-2">
-                                <label className="text-sm text-gray-500 dark:text-gray-400">Periods:</label>
-                                <input
-                                    type="number"
-                                    value={isChecked ? modeData.periods : ''}
-                                    onChange={(e) => handlePeriodChange(mode, e.target.value)}
-                                    disabled={!isChecked}
-                                    min="0"
-                                    className="w-24 border-gray-300 dark:border-slate-600 rounded-md shadow-sm sm:text-sm bg-transparent dark:text-gray-200 disabled:bg-gray-200 dark:disabled:bg-slate-800"
-                                    placeholder="Periods"
-                                />
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
+        <div className="space-y-2">
+            <MultiSelectFilter field label="Available Modes" colourKind="mode"
+                options={academicStructure.modes.map(mode => ({ id: mode, name: mode }))}
+                selected={formData.periodsByMode.map(row => row.mode)}
+                onChange={modes => setFormData(prev => ({
+                    ...prev, periodsByMode: modes.map(mode => prev.periodsByMode.find(row => row.mode === mode) ?? { mode, periods: 0 }),
+                }))} />
+            {formData.periodsByMode.map(({ mode, periods }) => (
+                <label key={mode} className="flex items-center justify-between gap-3 rounded-md border border-slate-200 p-2 text-sm dark:border-slate-700">
+                    {mode} periods
+                    <input type="number" min="0" value={periods} onChange={event => handlePeriodChange(mode, event.target.value)}
+                        className="w-24 rounded-md border border-slate-300 bg-transparent p-2 dark:border-slate-600" />
+                </label>
+            ))}
         </div>
 
         <div>

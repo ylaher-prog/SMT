@@ -1,4 +1,4 @@
-import { classSubjects, programmeModes, programmeRuleStatus, setupCollections, splitValues, type CollectionName, type SetupData, type SetupRow } from '../utils/academicSetup2027';
+import { classSubjects, phaseCurricula, programmeModes, programmeRuleStatus, setupCollections, splitValues, type CollectionName, type SetupData, type SetupRow } from '../utils/academicSetup2027';
 import { hierarchyRoot, reportingPositionLabels } from '../utils/hierarchy2027';
 
 interface ViewColumn {
@@ -57,7 +57,8 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
             return [field('Code'), field('Name'), derived('PositionName', 'Position', row => positions.get(row.Position)?.Name ?? row.Position ?? '', { filter: true }),
                 field('Programmes', true, true), field('Phases', true, true), field('Status', true), field('TeachingSubjects', true, true), field('LeadSubjects', true, true), field('MaxLearners', false, false, true), field('MaxPeriods')];
         case 'phases':
-            return [field('Code'), field('Name'), field('Grades', true, true), field('Programmes', true, true),
+            return [field('Code'), field('Name'), derived('Curricula', 'Curricula', row => phaseCurricula(row, data.programmes).join(';'), { filter: true, list: true }),
+                field('Programmes', true, true), field('Grades', false, true),
                 derived('Lead', 'Phase lead', row => teachers.get(row.Lead)?.Name ?? row.Lead ?? '', { filter: true })];
         case 'allocations':
             return [derived('Class', 'Class group', row => groups.get(row.Class)?.Name ?? row.Class, { filter: true }),

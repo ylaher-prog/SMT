@@ -1,5 +1,6 @@
 import SubjectPeriodsFields, { type SubjectPeriodInput } from './SubjectPeriodsFields';
 import GroupFields2027 from './GroupFields2027';
+import MultiSelectFilter from './MultiSelectFilter';
 import ConfirmationModal from './ConfirmationModal';
 import { useSaveFeedback } from './SaveFeedback';
 import ProgrammeRules2027 from './ProgrammeRules2027';
@@ -7,7 +8,7 @@ import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, gradeReferences, nextSetupCode, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, usesScheduledPeriods, validReportingLine,
+    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, gradeReferences, nextSetupCode, phaseCurricula, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, usesScheduledPeriods, validReportingLine,
     type BaseItemCollection, type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
 import { allocateProgrammes, linkSetupRecords, subjectMatchesProgramme, updateSetupLinks } from '../utils/allocation2027';
@@ -113,6 +114,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
     const editing = Boolean(editor);
     const editedGrade = name === 'grades' && editor && editor.index >= 0 ? data.grades[editor.index]?.Grade : undefined;
     const gradeLinks = editedGrade ? gradeReferences(data, editedGrade) : [];
+    const phaseNeedsSelections = name === 'phases' && editor && (!editor.row.Curricula || !editor.row.Programmes);
     const subjectProgrammes = name === 'subjects' && editor ? data.programmes.filter(programme =>
         splitValues(programme.SubjectCodes).includes(editor.row.CourseCode?.trim()) || subjectMatchesProgramme(data, editor.row, programme)) : [];
     useEffect(() => {
@@ -153,6 +155,11 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
             return;
         }
         if (name === 'subjects') row.Periods = subjectPeriods.map(entry => `${entry.mode}:${entry.periods}`).join(';');
+        if (name === 'phases') {
+            if (phaseNeedsSelections) return;
+            const codes = new Set(splitValues(row.Programmes));
+            row.Grades = [...new Set(data.programmes.filter(programme => codes.has(programme.Code)).map(programme => programme.Grade).filter(Boolean))].join(';');
+        }
         if (name === 'programmes') {
             const subjects = new Map(data.subjects.map(subject => [subject.CourseCode, subject.CourseSubjectName]));
             row.SubjectNames = splitValues(row.SubjectCodes).map(code => subjects.get(code) ?? code).join(';');
@@ -167,7 +174,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
         if (name === 'subjects') setSubjectPeriods([...periodLimits(row.Periods)].map(([mode, periods]) => ({ mode, periods: String(periods) })));
         setReplacementGrade('');
         setEntryRemoval(undefined);
-        setEditor({ index, row });
+        setEditor({ index, row: name === 'phases' ? { ...row, Curricula: phaseCurricula(row, data.programmes).join(';') } : row });
     }
 
     return (
@@ -268,8 +275,8 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                     <h5 ref={editorHeading} tabIndex={-1} className="mb-3 text-sm font-semibold">{editor.index < 0 ? 'New entry' : 'Edit entry'}</h5>
                     {name === 'groups' ? <GroupFields2027 data={data} row={editor.row} onChange={row => setEditor({ ...editor, row })} /> : <div className="grid gap-3 md:grid-cols-2">
                         {columns.filter(([key]) => key !== 'SubjectNames' && key !== 'SourceCode' &&
-                            (name !== 'phases' || key !== 'Lead' || data.teachers.length > 0) &&
-                            (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Curricula', 'Grades', 'Periods'].includes(key))).map(([key, label]) => {
+                            (name !== 'phases' || (key !== 'Grades' && (key !== 'Lead' || data.teachers.length > 0))) &&
+                            (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Periods'].includes(key))).map(([key, label]) => {
                             const listReference = listReferences[key];
                             const reference = (key !== primaryField || name === 'allocations') && references[key];
                             const value = editor.row[key] ?? '';
@@ -277,6 +284,12 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                                 (key === 'Grade' && gradeLinks.length > 0);
                             const update = (next: string) => {
                                 const row = { ...editor.row, [key]: next };
+                                if (name === 'phases' && key === 'Curricula') {
+                                    const selected = new Set(splitValues(next));
+                                    const codes = new Set(splitValues(row.Programmes));
+                                    row.Programmes = data.programmes.filter(programme => codes.has(programme.Code) && selected.has(programme.Curriculum))
+                                        .map(programme => programme.Code).join(';');
+                                }
                                 setEditor({ ...editor, row });
                             };
                             const options = reference ? data[reference[0]].filter(row => {
@@ -293,42 +306,29 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                             }) : [];
                             const optionLabel = (row: SetupRow, code: string) => {
                                 if (key === 'Manager') return positionLabels.get(code) ?? code;
-                                const display = row.Name ?? row.ProgramName ?? row.CourseSubjectName;
+                                const display = row.Name ?? row.ProgramName ?? row.CourseSubjectName ?? row[listReference?.[2] ?? ''];
                                 return display && display !== code ? `${code} · ${display}` : code;
                             };
+                            if (listReference) {
+                                const [collection, keyField] = listReference;
+                                const curricula = new Set(splitValues(editor.row.Curricula));
+                                const scoped = name === 'phases' && key === 'Programmes';
+                                const candidates = scoped ? data.programmes.filter(programme => programme.AcademicYear === setupYear &&
+                                    programmeModes(data, programme)?.length !== 0 && curricula.has(programme.Curriculum)) : data[collection];
+                                return <MultiSelectFilter key={key} label={label} field disabled={scoped && !curricula.size}
+                                    emptyLabel={scoped && !curricula.size ? 'Select curricula first' : undefined}
+                                    colourKind={key === 'Curricula' ? 'curriculum' : undefined}
+                                    options={candidates.map(row => ({ id: row[keyField], name: optionLabel(row, row[keyField]), colourValue: row.ID }))}
+                                    selected={splitValues(value)} onChange={values => update(values.join(';'))} />;
+                            }
                             return <label key={key} className="text-sm font-medium">{key === 'Manager' ? 'Reports to' : label}
-                                {fixed ? <input className={fieldStyle} readOnly value={value} /> : listReference ? <select multiple size={5} className={fieldStyle} value={splitValues(value)}
-                                    onChange={event => update(Array.from(event.currentTarget.selectedOptions as HTMLCollectionOf<HTMLOptionElement>, option => option.value).join(';'))}>
-                                    {data[listReference[0]].map(row => <option key={row[listReference[1]]} value={row[listReference[1]]}>
-                                        {optionLabel(row, row[listReference[1]])}
-                                    </option>)}
-                                </select> : reference ? <select className={fieldStyle} value={value} onChange={event => update(event.target.value)}>
+                                {fixed ? <input className={fieldStyle} readOnly value={value} /> : reference ? <select className={fieldStyle} value={value} onChange={event => update(event.target.value)}>
                                     <option value="">{key === 'Manager' ? hierarchyRoot : `Select ${label.toLowerCase()}`}</option>
                                     {value && !options.some(row => row[reference[1]] === value) && <option value={value}>{value}</option>}
                                     {options.map((row, index) => <option key={index} value={row[reference[1]]}>{optionLabel(row, row[reference[1]])}</option>)}
                                 </select> : <input className={fieldStyle} value={value} maxLength={2400}
                                     required={key === primaryField || (name === 'positions' && key === 'Name')} onChange={event => update(event.target.value)} />}
-                                {listReference && <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">Select one or more entries.</span>}
                             </label>;
-                        })}
-                        {name === 'subjects' && (['Curricula', 'Grades'] as const).map(field => {
-                            const selected = new Set(splitValues(editor.row[field]));
-                            const choices = field === 'Curricula' ? data.curricula.map(row => ({ value: row.CurriculumName, id: row.ID })) :
-                                [...data.grades].sort((left, right) => baseItemColumns.compare(left.Grade, right.Grade))
-                                    .map(row => ({ value: row.Grade, id: row.Grade }));
-                            return <fieldset key={field} className="min-w-0 rounded-md border border-slate-200 px-3 py-2 dark:border-slate-700">
-                                <legend className="px-1 text-sm font-medium">{field}</legend>
-                                <div className="flex max-h-36 flex-wrap content-start gap-x-4 gap-y-2 overflow-auto py-1">
-                                    {choices.map(({ value, id }) => <label key={id} className="inline-flex items-center gap-2 text-sm">
-                                        <input type="checkbox" className="accent-brand-primary" checked={selected.has(value)} onChange={event => {
-                                            if (event.currentTarget.checked) selected.add(value);
-                                            else selected.delete(value);
-                                            setEditor({ ...editor, row: { ...editor.row, [field]: [...selected].join(';') } });
-                                        }} />
-                                        {field === 'Curricula' ? <AcademicColourLabel kind="curriculum" value={id}>{value}</AcademicColourLabel> : value}
-                                    </label>)}
-                                </div>
-                            </fieldset>;
                         })}
                     </div>}
                     {name === 'subjects' && <div className="mt-4 space-y-4">
@@ -367,7 +367,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                         }}>Open latest saved setup</button>}
                     </div>}
                     <div className="mt-4 flex flex-wrap gap-2">
-                        <button className={primary} type="submit" disabled={gradeLinks.length > 0}>{name === 'positions' ? 'Save position' : 'Apply entry'}</button>
+                        <button className={primary} type="submit" disabled={gradeLinks.length > 0 || Boolean(phaseNeedsSelections)}>{name === 'positions' ? 'Save position' : 'Apply entry'}</button>
                         <button className={button} type="button" onClick={() => { setEditor(undefined); setEntryRemoval(undefined); }}>Cancel</button>
                         {editor.index >= 0 && !managed && <button className={button} type="button"
                             disabled={removingGrade || (gradeLinks.length > 0 && !replacementGrade)} onClick={async () => {

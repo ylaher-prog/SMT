@@ -146,6 +146,7 @@ export function linkSetupRecords(name: 'programmes' | 'phases' | 'teachers', dat
         }
         if (splitValues(row.Programmes).length) return row;
         const codes = name === 'phases' ? yearProgrammes.filter(programme =>
+            (!splitValues(row.Curricula).length || splitValues(row.Curricula).includes(programme.Curriculum)) &&
             splitValues(row.Grades).includes(programme.Grade) &&
             data.phases.filter(phase => splitValues(phase.Grades).includes(programme.Grade)).length === 1,
         ).map(programme => programme.Code) : splitValues(row.Phases).flatMap(code => {

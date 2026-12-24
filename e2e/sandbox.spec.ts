@@ -384,7 +384,9 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   const subjectEditor = page.locator('form').filter({ has: page.getByRole('heading', { name: 'New entry' }) });
   await subjectEditor.getByRole('textbox', { name: 'Subject code', exact: true }).fill('MTH');
   await subjectEditor.getByRole('textbox', { name: 'Subject', exact: true }).fill('Math');
+  await subjectEditor.getByRole('button', { name: 'Curricula', exact: true }).click();
   await subjectEditor.getByRole('checkbox', { name: 'CAPS', exact: true }).check();
+  await subjectEditor.getByRole('button', { name: 'Grades', exact: true }).click();
   await subjectEditor.getByRole('checkbox', { name: '5', exact: true }).check();
   await subjectEditor.getByRole('spinbutton', { name: 'Weekly periods for Live', exact: true }).fill('4');
   await expect(subjectEditor.getByText('No scheduled periods', { exact: true })).toBeVisible();
@@ -450,8 +452,9 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await currentStep(/Teachers/);
   await importTable('AI Studio Teachers', 'Code,Name,Position,TeachingSubjects\nT1,Example Teacher,TEACH-01,MTH');
   await button('Edit T1').click();
-  const phasePicker = page.locator('form').getByRole('listbox', { name: /Phases/ });
-  await phasePicker.selectOption('PH1');
+  const teacherForm = page.locator('form');
+  await teacherForm.getByRole('button', { name: 'Phases', exact: true }).click();
+  await teacherForm.getByRole('checkbox', { name: 'PH1 · Example Phase' }).check();
   await button('Apply entry').click();
   await expect(page.getByRole('region', { name: 'Teachers table' }).getByRole('row', { name: /Example Teacher/ })).toContainText('PH1');
   await page.getByRole('combobox', { name: 'Example Phase', exact: true }).selectOption('T1');
@@ -518,6 +521,56 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await steps.getByRole('button', { name: /Allocations/ }).click();
   await expect(page.getByRole('region', { name: 'Allocations table' }).getByRole('row')).toHaveCount(2);
   await expect(page.getByRole('cell', { name: /No entries yet/ })).toBeVisible();
+});
+
+test('selects multiple curricula and filters programmes when creating a phase', async ({ page }) => {
+  await page.goto('/?settings=2027');
+  const steps = page.getByRole('navigation', { name: '2027 setup steps' });
+  await importSetupTables(page, {
+    'Academic years': 'Year\n2027 SH Jan-Dec',
+    Curricula: 'ID,CurriculumName\nBIC,British International\nCAPS,CAPS',
+    Grades: 'Grade\n5',
+    'Delivery modes': 'Mode\nLive',
+    Programmes: 'Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes\nBIC-5,British 5,2027 SH Jan-Dec,British International,5,MTH\nCAPS-5,CAPS 5,2027 SH Jan-Dec,CAPS,5,MTH',
+    Subjects: 'CourseCode,CourseSubjectName,Periods\nMTH,Math,Live:4',
+  });
+  await steps.getByRole('button', { name: /Groups/ }).click();
+  await page.getByLabel('Import Groups CSV').setInputFiles({ name: 'groups.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Programme,Mode,GroupName,Learners\nCAPS-5,Live,CAPS A,20') });
+  await steps.getByRole('button', { name: /Hierarchy/ }).click();
+  await page.getByLabel('Import Hierarchy CSV').setInputFiles({ name: 'positions.csv', mimeType: 'text/csv', buffer: Buffer.from('Code,Name\nT,Teacher') });
+  await steps.getByRole('button', { name: /Phases/ }).click();
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+  const form = page.locator('form');
+  await form.getByRole('textbox', { name: 'Phase code' }).fill('MID');
+  await form.getByRole('textbox', { name: 'Phase', exact: true }).fill('Middle School');
+  const curricula = form.getByRole('button', { name: 'Curricula', exact: true });
+  const programmes = form.getByRole('button', { name: 'Programmes', exact: true });
+  await expect(programmes).toBeDisabled();
+  await curricula.click();
+  await form.getByRole('checkbox', { name: 'CAPS', exact: true }).check();
+  await programmes.click();
+  await expect(form.getByRole('checkbox', { name: /British 5/ })).toHaveCount(0);
+  await form.getByRole('checkbox', { name: /CAPS 5/ }).check();
+  await curricula.click();
+  await form.getByRole('searchbox', { name: 'Search curricula' }).fill('British');
+  await form.getByRole('checkbox', { name: 'British International', exact: true }).check();
+  await programmes.click();
+  await form.getByRole('checkbox', { name: /British 5/ }).check();
+  await form.getByRole('button', { name: 'Remove British International' }).click();
+  await expect(form.getByRole('button', { name: /Remove British 5|Remove BIC-5/ })).toHaveCount(0);
+  await curricula.click();
+  await form.getByRole('checkbox', { name: 'British International', exact: true }).check();
+  await programmes.click();
+  await form.getByRole('checkbox', { name: /British 5/ }).check();
+  await form.getByRole('button', { name: 'Apply entry', exact: true }).click();
+  await expect(page.getByText('2027 setup saved as version 9.', { exact: true })).toBeVisible();
+  await page.reload();
+  await steps.getByRole('button', { name: /Phases/ }).click();
+  const phase = page.getByRole('region', { name: 'Phases table' }).getByRole('row', { name: /Middle School/ });
+  await expect(phase).toContainText('CAPS');
+  await expect(phase).toContainText('British International');
+  await expect(phase).toContainText('CAPS-5, BIC-5');
 });
 
 test('keeps task additions, edits and deletions after reload', async ({ page }) => {

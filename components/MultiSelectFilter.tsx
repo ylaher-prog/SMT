@@ -1,122 +1,104 @@
+import { useEffect, useId, useRef, useState } from 'react';
 import { AcademicColourLabel } from './AcademicColours';
 import type { AcademicColourKind } from '../utils/academicColours';
 
-import React, { useState, useRef, useEffect, useMemo } from 'react';
-
 interface MultiSelectFilterProps {
-  label: string;
-  colourKind?: AcademicColourKind;
-  options: { id: string; name: string }[];
-  selected: string[];
-  onChange: (selected: string[]) => void;
+    label: string;
+    colourKind?: AcademicColourKind;
+    options: { id: string; name: string; colourValue?: string }[];
+    selected: string[];
+    onChange: (selected: string[]) => void;
+    field?: boolean;
+    disabled?: boolean;
+    emptyLabel?: string;
 }
 
-const MultiSelectFilter: React.FC<MultiSelectFilterProps> = ({ label, colourKind, options, selected, onChange }) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
-  const dropdownRef = useRef<HTMLDivElement>(null);
+export default function MultiSelectFilter({ label, colourKind, options, selected, onChange, field = false, disabled = false, emptyLabel }: MultiSelectFilterProps) {
+    const id = useId();
+    const [open, setOpen] = useState(false);
+    const [search, setSearch] = useState('');
+    const container = useRef<HTMLDivElement>(null);
+    const trigger = useRef<HTMLButtonElement>(null);
+    const searchInput = useRef<HTMLInputElement>(null);
+    const expanded = open && !disabled;
+    const chosen = new Set(selected);
+    const byId = new Map(options.map(option => [option.id, option]));
+    const visible = options.filter(option => `${option.name} ${option.id}`.toLowerCase().includes(search.trim().toLowerCase()));
+    const visibleIds = new Set(visible.map(option => option.id));
+    const allVisible = visible.length > 0 && visible.every(option => chosen.has(option.id));
 
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
+    useEffect(() => {
+        if (!expanded) return;
+        searchInput.current?.focus();
+        function dismiss(event: PointerEvent) {
+            if (!container.current?.contains(event.target as Node)) {
+                setOpen(false);
+                setSearch('');
+            }
+        }
+        document.addEventListener('pointerdown', dismiss);
+        return () => document.removeEventListener('pointerdown', dismiss);
+    }, [expanded]);
+
+    const optionLabel = (optionId: string) => {
+        const option = byId.get(optionId);
+        const name = option?.name ?? optionId;
+        return colourKind ? <AcademicColourLabel kind={colourKind} value={option?.colourValue ?? optionId}>{name}</AcademicColourLabel> : name;
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    const remove = (optionId: string) => onChange(selected.filter(value => value !== optionId));
+    const summary = selected.length ? (selected.length === 1 ? optionLabel(selected[0]) : `${selected.length}${field ? '' : ` ${label.toLowerCase()}`} selected`) :
+        emptyLabel ?? (field ? `Select ${label.toLowerCase()}` : `All ${label}`);
 
-  const handleToggle = (optionId: string) => {
-    if (selected.includes(optionId)) {
-      onChange(selected.filter(id => id !== optionId));
-    } else {
-      onChange([...selected, optionId]);
-    }
-  };
-  
-  const filteredOptions = useMemo(() => 
-    options.filter(opt => opt.name.toLowerCase().includes(searchTerm.toLowerCase())),
-    [options, searchTerm]
-  );
-
-  const allFilteredSelected = useMemo(() => {
-    if (filteredOptions.length === 0) return false;
-    return filteredOptions.every(opt => selected.includes(opt.id));
-  }, [selected, filteredOptions]);
-
-  const handleSelectAllFiltered = () => {
-    const filteredIds = new Set(filteredOptions.map(o => o.id));
-    if (allFilteredSelected) {
-      // deselect all visible
-      onChange(selected.filter(id => !filteredIds.has(id)));
-    } else {
-      // select all visible
-      onChange([...new Set([...selected, ...Array.from(filteredIds)])]);
-    }
-  };
-
-  const selectedLabel = useMemo(() => {
-    if (selected.length === 0) return `All ${label}`;
-    const selectedNames = selected.map(id => options.find(opt => opt.id === id)?.name).filter(Boolean);
-    if (selected.length === 1) return selectedNames[0] || `${selected.length} ${label} selected`;
-    return `${selected.length} ${label} selected`;
-  }, [selected, options, label]);
-
-  return (
-    <div className="relative w-full" ref={dropdownRef}>
-      <button
-        type="button"
-        onClick={() => setIsOpen(!isOpen)}
-        className="bg-white dark:bg-slate-700/50 border border-gray-300 dark:border-slate-600 rounded-md text-sm text-left text-gray-800 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-brand-primary py-2.5 px-3 flex items-center justify-between w-full"
-      >
-        <span className="truncate">{colourKind && selected.length === 1 ? <AcademicColourLabel kind={colourKind} value={selected[0]}>{selectedLabel}</AcademicColourLabel> : selectedLabel}</span>
-        <svg className={`w-4 h-4 ml-2 transition-transform shrink-0 ${isOpen ? 'transform rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg>
-      </button>
-      {isOpen && (
-        <div className="absolute z-20 mt-1 w-full bg-white dark:bg-slate-800 rounded-md shadow-lg border dark:border-slate-700 max-h-80 flex flex-col">
-          <div className="p-2 border-b dark:border-slate-700">
-             <input 
-                type="text"
-                placeholder="Search..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full px-3 py-2 bg-gray-100 dark:bg-slate-900 border-transparent rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-brand-primary"
-             />
-          </div>
-          <div className="flex-grow overflow-y-auto">
-            <div className="p-2">
-              <label className={`flex items-center space-x-3 px-3 py-2 text-sm hover:bg-gray-100 dark:hover:bg-slate-700 rounded-md cursor-pointer transition-colors ${allFilteredSelected ? 'bg-rose-100 dark:bg-rose-900/40' : ''}`}>
-                <input
-                  type="checkbox"
-                  checked={allFilteredSelected}
-                  onChange={handleSelectAllFiltered}
-                  className="h-4 w-4 rounded border-gray-300 text-brand-primary focus:ring-brand-primary"
-                />
-                <span className="dark:text-gray-200 font-semibold">(Select All Visible)</span>
-              </label>
-            </div>
-            <div className="border-t dark:border-slate-700" />
-            <div className="p-2 space-y-1">
-              {filteredOptions.map(option => {
-                  const isSelected = selected.includes(option.id);
-                  return (
-                    <label key={option.id} className={`flex items-center space-x-3 px-3 py-2 text-sm hover:bg-gray-100 dark:hover:bg-slate-700 rounded-md cursor-pointer transition-colors ${isSelected ? 'bg-rose-100 dark:bg-rose-900/40' : ''}`}>
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => handleToggle(option.id)}
-                        className="h-4 w-4 rounded border-gray-300 text-brand-primary focus:ring-brand-primary"
-                      />
-                      <span className="dark:text-gray-200 truncate">{colourKind ? <AcademicColourLabel kind={colourKind} value={option.id}>{option.name}</AcademicColourLabel> : option.name}</span>
-                    </label>
-                  )
-              })}
-            </div>
-          </div>
+    return (
+        <div ref={container} className="relative min-w-0" onKeyDown={event => {
+            if (event.key !== 'Escape' || !expanded) return;
+            event.stopPropagation();
+            setOpen(false);
+            setSearch('');
+            trigger.current?.focus();
+        }}>
+            {field && <span id={`${id}-label`} className="mb-1 block text-sm font-medium">{label}</span>}
+            <button ref={trigger} type="button" disabled={disabled}
+                aria-labelledby={field ? `${id}-label` : undefined} aria-expanded={expanded} aria-controls={expanded ? id : undefined}
+                onClick={() => { setOpen(!expanded); setSearch(''); }}
+                className="flex min-h-10 w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-sm text-slate-800 shadow-sm hover:border-brand-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-primary disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                <span className="min-w-0 truncate">{summary}</span>
+                <svg aria-hidden="true" className={`h-4 w-4 shrink-0 transition-transform ${expanded ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path d="m6 9 6 6 6-6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+            </button>
+            {field && selected.length > 0 && <ul aria-label={`Selected ${label.toLowerCase()}`} className="mt-2 flex flex-wrap gap-1.5">
+                {selected.slice(0, 3).map(optionId => <li key={optionId} className="inline-flex max-w-full items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs dark:bg-slate-800">
+                    <span className="truncate">{optionLabel(optionId)}</span>
+                    <button type="button" disabled={disabled} onClick={() => remove(optionId)} aria-label={`Remove ${byId.get(optionId)?.name ?? optionId}`}
+                        className="rounded px-1 text-sm leading-none hover:bg-slate-200 focus-visible:outline dark:hover:bg-slate-700">×</button>
+                </li>)}
+                {selected.length > 3 && <li className="px-2 py-1 text-xs text-slate-600 dark:text-slate-300">+{selected.length - 3} more</li>}
+            </ul>}
+            {expanded && <div id={id} role="group" aria-label={`${label} options`}
+                className={`${field ? 'relative' : 'absolute z-30'} mt-1 w-full rounded-lg border border-slate-200 bg-white text-slate-800 shadow-lg dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100`}>
+                <div className="border-b border-slate-200 p-2 dark:border-slate-700">
+                    <input ref={searchInput} type="search" aria-label={`Search ${label.toLowerCase()}`} placeholder="Search options"
+                        value={search} onChange={event => setSearch(event.target.value)}
+                        className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800" />
+                    <div className="mt-2 flex flex-wrap justify-between gap-2 px-1 text-xs font-medium">
+                        <button type="button" disabled={!visible.length} className="rounded text-brand-primary hover:underline disabled:opacity-40 dark:text-rose-300"
+                            onClick={() => onChange(allVisible ? selected.filter(value => !visibleIds.has(value)) : [...new Set([...selected, ...visibleIds])])}>
+                            {allVisible ? 'Deselect visible' : 'Select visible'}
+                        </button>
+                        <button type="button" disabled={!selected.length} className="rounded text-slate-600 hover:underline disabled:opacity-40 dark:text-slate-300"
+                            onClick={() => onChange([])}>Clear selection</button>
+                    </div>
+                </div>
+                <div className="max-h-56 overflow-y-auto p-1.5">
+                    {visible.length ? visible.map(option => <label key={option.id}
+                        className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-2 text-sm hover:bg-slate-100 has-[:checked]:bg-rose-50 dark:hover:bg-slate-800 dark:has-[:checked]:bg-rose-950/40">
+                        <input type="checkbox" className="h-4 w-4 shrink-0 accent-brand-primary" checked={chosen.has(option.id)}
+                            onChange={() => chosen.has(option.id) ? remove(option.id) : onChange([...selected, option.id])} />
+                        <span className="min-w-0 break-words">{optionLabel(option.id)}</span>
+                    </label>) : <p className="p-3 text-sm text-slate-600 dark:text-slate-300">{options.length ? 'No matching options.' : 'No options available.'}</p>}
+                </div>
+            </div>}
         </div>
-      )}
-    </div>
-  );
-};
-
-export default MultiSelectFilter;
+    );
+}

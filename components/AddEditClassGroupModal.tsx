@@ -1,3 +1,4 @@
+import MultiSelectFilter from './MultiSelectFilter';
 
 
 import React, { useState, useEffect, useMemo } from 'react';
@@ -90,13 +91,9 @@ const AddEditClassGroupModal: React.FC<AddEditClassGroupModalProps> = ({ isOpen,
         }));
     }, [availableSubjects]);
 
-    const handleSubjectToggle = (subjectId: string) => {
-        setFormData(prev => {
-            const newSubjectIds = prev.subjectIds.includes(subjectId)
-                ? prev.subjectIds.filter(id => id !== subjectId)
-                : [...prev.subjectIds, subjectId];
-            return { ...prev, subjectIds: newSubjectIds };
-        });
+    const replaceSubjects = (items: Subject[], selected: string[]) => {
+        const scoped = new Set(items.map(item => item.id));
+        setFormData(prev => ({ ...prev, subjectIds: [...prev.subjectIds.filter(id => !scoped.has(id)), ...selected] }));
     };
 
      const handleElectiveRadioChange = (subjectId: string, groupName: string) => {
@@ -229,14 +226,9 @@ const AddEditClassGroupModal: React.FC<AddEditClassGroupModalProps> = ({ isOpen,
                 ) : (
                     <>
                         {subjectGroups.core.length > 0 && (
-                            <div>
-                                <h4 className="font-semibold text-sm text-gray-800 dark:text-gray-200 mb-2">Core Subjects</h4>
-                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2">
-                                    {subjectGroups.core.map(subject => (
-                                        <Checkbox key={subject.id} label={subject.name} checked={formData.subjectIds.includes(subject.id)} onChange={() => handleSubjectToggle(subject.id)} />
-                                    ))}
-                                </div>
-                            </div>
+                            <MultiSelectFilter field label="Core Subjects" options={subjectGroups.core}
+                                selected={formData.subjectIds.filter(id => subjectGroups.core.some(subject => subject.id === id))}
+                                onChange={selected => replaceSubjects(subjectGroups.core, selected)} />
                         )}
 
                         {Object.keys(subjectGroups.groupedElectives).length > 0 && (
@@ -244,25 +236,23 @@ const AddEditClassGroupModal: React.FC<AddEditClassGroupModalProps> = ({ isOpen,
                                 <h4 className="font-semibold text-sm text-gray-800 dark:text-gray-200 mt-4 mb-2">Elective Subjects</h4>
                                 <div className="space-y-3">
                                     {Object.entries(subjectGroups.groupedElectives).map(([groupName, subjectsInGroup]) => (
-                                        <div key={groupName} className="p-3 bg-white dark:bg-slate-800/50 rounded-md border dark:border-slate-700">
-                                            <h5 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-2">{groupName}</h5>
-                                             <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2">
-                                                {subjectsInGroup.length > 1 && groupName !== 'Ungrouped Electives' ? (
-                                                    // Radio buttons for mutually exclusive groups
-                                                    subjectsInGroup.map(subject => (
-                                                        <label key={subject.id} className="flex items-center space-x-3 text-sm cursor-pointer dark:text-gray-300">
-                                                            <input type="radio" name={`elective-${groupName.replace(/\s+/g, '-')}`} checked={formData.subjectIds.includes(subject.id)} onChange={() => handleElectiveRadioChange(subject.id, groupName)} className="h-4 w-4 border-gray-300 text-brand-primary focus:ring-brand-primary" />
-                                                            <span>{subject.name}</span>
+                                        subjectsInGroup.length > 1 && groupName !== 'Ungrouped Electives' ? (
+                                            <fieldset key={groupName} className="rounded-md border border-slate-200 p-3 dark:border-slate-700">
+                                                <legend className="px-1 text-sm font-medium">{groupName}</legend>
+                                                <div className="grid grid-cols-2 gap-2">
+                                                    {subjectsInGroup.map(subject => (
+                                                        <label key={subject.id} className="flex items-center gap-2 text-sm">
+                                                            <input type="radio" name={`elective-${groupName.replace(/\s+/g, '-')}`}
+                                                                checked={formData.subjectIds.includes(subject.id)} onChange={() => handleElectiveRadioChange(subject.id, groupName)}
+                                                                className="h-4 w-4 accent-brand-primary" />
+                                                            {subject.name}
                                                         </label>
-                                                    ))
-                                                ) : (
-                                                    // Checkboxes for ungrouped or single-item elective groups
-                                                    subjectsInGroup.map(subject => (
-                                                        <Checkbox key={subject.id} label={subject.name} checked={formData.subjectIds.includes(subject.id)} onChange={() => handleSubjectToggle(subject.id)} />
-                                                    ))
-                                                )}
-                                            </div>
-                                        </div>
+                                                    ))}
+                                                </div>
+                                            </fieldset>
+                                        ) : <MultiSelectFilter key={groupName} field label={groupName} options={subjectsInGroup}
+                                            selected={formData.subjectIds.filter(id => subjectsInGroup.some(subject => subject.id === id))}
+                                            onChange={selected => replaceSubjects(subjectsInGroup, selected)} />
                                     ))}
                                 </div>
                             </div>

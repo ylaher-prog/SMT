@@ -30,7 +30,7 @@ export const setupCollections = {
         Phases: 'Phases', TeachingSubjects: 'Teaching subjects', LeadSubjects: 'Subjects led', PreferredGrades: 'Preferred grades', MaxLearners: 'Learner capacity',
         MaxPeriods: 'Weekly period limits by mode (Live:24)', Status: 'Employment status',
     }, 'Code'),
-    phases: collection({ Code: 'Phase code', Name: 'Phase', Grades: 'Grades', Lead: 'Phase lead (staff code)', Programmes: 'Programmes' }, 'Code'),
+    phases: collection({ Code: 'Phase code', Name: 'Phase', Curricula: 'Curricula', Programmes: 'Programmes', Grades: 'Grades', Lead: 'Phase lead (staff code)' }, 'Code'),
     allocations: collection({ Class: 'Class code', Subject: 'Subject code', Teacher: 'Staff code' }, 'Class'),
 };
 
@@ -79,7 +79,7 @@ export const setupSteps: { title: string; collections: CollectionName[]; descrip
     { title: 'Subjects', collections: ['subjects'], description: 'Link subjects to programmes and set weekly periods for scheduled modes.', guide: 'Use one CSV row per subject. In Periods, list only the modes the subject is taught in, for example Live:4;Flipped Morning:2.' },
     { title: 'Groups', collections: ['groups'], description: 'Create groups from your programmes.', guide: 'Choose a programme and an allowed delivery mode. Review its subjects, then enter the group name and learner count. The CSV template uses programme codes, and subjects are inherited.' },
     { title: 'Hierarchy', collections: ['positions'], description: 'Set up staff positions and who they report to.', guide: 'Enter a position code and name. Once saved, the position can be selected in Reports to for other positions. Leave Reports to blank in the CSV for positions that report directly to SMT.' },
-    { title: 'Phases', collections: ['phases'], description: 'Group grades and programmes into phases.', guide: 'Set up the phases and match their grades and programmes. Assign phase leads after adding staff in Teachers.' },
+    { title: 'Phases', collections: ['phases'], description: 'Create phases from curricula and programmes.', guide: 'Select the curricula first, then choose the programmes in each phase. Assign phase leads after adding staff in Teachers.' },
     { title: 'Teachers', collections: ['teachers'], description: 'Add staff and assign their positions, phases and programmes.', guide: 'Add or import teachers, choose their positions and phases, and assign phase leads before continuing to Allocations.' },
     { title: 'Allocations', collections: ['allocations'], description: 'Assign teachers to scheduled subjects.', guide: 'Run Auto-Allocate and review capacity and missing links. Every scheduled subject needs a teacher before you continue.' },
     { title: 'Summary & Audit', collections: [], description: 'Check what is still outstanding and complete the setup.', guide: 'Review the save history and choose Complete Setup to save the verified 2027 configuration.' },
@@ -104,6 +104,7 @@ export function baseItemRemovalBlockers(data: SetupData, collection: BaseItemCol
             const names = new Set(data.curricula.map(row => row.CurriculumName));
             links.push(['programmes', data.programmes.filter(row => names.has(row.Curriculum)).length],
                 ['subjects', data.subjects.filter(row => splitValues(row.Curricula).some(name => names.has(name))).length],
+                ['phases', data.phases.filter(row => splitValues(row.Curricula).some(name => names.has(name))).length],
                 ['programme rules', (data.programmeRules ?? []).filter(rule => selected.has(rule.curriculumId)).length]);
             break;
         }
@@ -149,6 +150,8 @@ export function removeCurriculum(data: SetupData, id: string): SetupData {
         ...data,
         curricula: data.curricula.filter(row => row.ID !== id),
         programmeRules: data.programmeRules?.filter(rule => rule.curriculumId !== id),
+        phases: data.phases.map(phase => splitValues(phase.Curricula).includes(curriculum.CurriculumName)
+            ? { ...phase, Curricula: splitValues(phase.Curricula).filter(name => name !== curriculum.CurriculumName).join(';') } : phase),
         subjects: data.subjects.map(subject => {
             const names = splitValues(subject.Curricula);
             return names.includes(curriculum.CurriculumName)
@@ -284,6 +287,13 @@ export function synchronizeProgrammes(data: SetupData): SetupData {
 
 export const classSubjects = (group?: SetupRow, programme?: SetupRow) =>
     [...new Set(splitValues(group?.Subjects?.trim() || programme?.SubjectCodes))];
+
+export function phaseCurricula(phase: SetupRow, programmes: SetupRow[]) {
+    const selected = splitValues(phase.Curricula);
+    if (selected.length) return selected;
+    const codes = new Set(splitValues(phase.Programmes));
+    return [...new Set(programmes.filter(row => codes.has(row.Code)).map(row => row.Curriculum))];
+}
 
 export const usesScheduledPeriods = (mode = '') => !/^self[\s-]*paced$/i.test(mode.trim());
 
@@ -484,9 +494,17 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         }
     }
     for (const row of data.phases) {
-        if (requireRecords && !splitValues(row.Grades).length) issues.phases.push(`Assign grades to phase ${row.Code}.`);
-        if (splitValues(row.Grades).some(grade => !grades.has(grade)) || splitValues(row.Programmes).some(code => !programmes.has(code))) {
+        const selectedProgrammes = splitValues(row.Programmes);
+        const selectedCurricula = splitValues(row.Curricula);
+        if (requireRecords && !selectedProgrammes.length && (selectedCurricula.length || !splitValues(row.Grades).length)) {
+            issues.phases.push(`Assign programmes to phase ${row.Code}.`);
+        }
+        if (splitValues(row.Grades).some(grade => !grades.has(grade)) || selectedProgrammes.some(code => !programmes.has(code))) {
             issues.phases.push(`Check the grades and programmes for ${row.Code}.`);
+        }
+        if (selectedCurricula.some(name => !curricula.has(name)) || (selectedCurricula.length &&
+            selectedProgrammes.some(code => !selectedCurricula.includes(programmes.get(code)?.Curriculum ?? '')))) {
+            issues.phases.push(`Check the curricula for phase ${row.Code}.`);
         }
         if (row.Lead && !teachers.has(row.Lead)) issues.teachers.push(`Check the phase lead for ${row.Name || row.Code}.`);
         if (requireRecords && !row.Lead) issues.teachers.push(`Choose a phase lead for ${row.Name || row.Code}.`);

@@ -1,3 +1,4 @@
+import MultiSelectFilter from './MultiSelectFilter';
 import React, { useState, useEffect, useMemo } from 'react';
 import Modal from './Modal';
 import type { PhaseStructure, AcademicStructure, Teacher } from '../types';
@@ -50,16 +51,6 @@ const AddEditPhaseStructureModal: React.FC<AddEditPhaseStructureModalProps> = ({
         setFormData(prev => ({ ...prev, [name]: value }));
     };
 
-    const handleMultiSelectChange = (field: 'grades' | 'curriculumIds', value: string) => {
-        setFormData(prev => {
-            const currentValues = prev[field];
-            const newValues = currentValues.includes(value)
-                ? currentValues.filter(v => v !== value)
-                : [...currentValues, value];
-            return { ...prev, [field]: newValues.sort() };
-        });
-    };
-    
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         if (!formData.phase.trim()) {
@@ -75,27 +66,6 @@ const AddEditPhaseStructureModal: React.FC<AddEditPhaseStructureModalProps> = ({
         onSave(finalStructure);
     };
 
-    const CheckboxGroup: React.FC<{ title: string; items: {id: string, name: string}[]; selectedItems: string[]; onChange: (item: string) => void; }> = ({ title, items, selectedItems, onChange }) => (
-         <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">{title}</label>
-            <div className="mt-2 p-3 border border-gray-300 dark:border-slate-600 rounded-md max-h-40 overflow-y-auto">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {items.map(item => (
-                        <label key={item.id} className="flex items-center space-x-2 text-sm cursor-pointer dark:text-gray-300">
-                            <input
-                                type="checkbox"
-                                checked={selectedItems.includes(item.id)}
-                                onChange={() => onChange(item.id)}
-                                className="h-4 w-4 rounded border-gray-300 dark:border-slate-500 text-brand-primary focus:ring-brand-primary bg-transparent dark:bg-slate-700"
-                            />
-                            <span>{item.name}</span>
-                        </label>
-                    ))}
-                </div>
-                 {items.length === 0 && <p className="text-xs text-center text-gray-400">No items available. Please add them in Base Items first.</p>}
-            </div>
-        </div>
-    );
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={existingStructure ? `Edit ${existingStructure.phase} Phase` : "Add New Phase"}>
@@ -132,18 +102,16 @@ const AddEditPhaseStructureModal: React.FC<AddEditPhaseStructureModalProps> = ({
             </div>
         </div>
         
-        <CheckboxGroup 
-            title="Associated Grades"
-            items={academicStructure.grades.map(g => ({id: g, name: g}))}
-            selectedItems={formData.grades}
-            onChange={(grade) => handleMultiSelectChange('grades', grade)}
+        <MultiSelectFilter field label="Associated Grades"
+            options={academicStructure.grades.map(g => ({id: g, name: g}))}
+            selected={formData.grades}
+            onChange={values => setFormData(prev => ({ ...prev, grades: values }))}
         />
 
-        <CheckboxGroup 
-            title="Associated Curricula"
-            items={academicStructure.curricula.map(c => ({id: c.id, name: c.name}))}
-            selectedItems={formData.curriculumIds}
-            onChange={(curriculumId) => handleMultiSelectChange('curriculumIds', curriculumId)}
+        <MultiSelectFilter field label="Associated Curricula" colourKind="curriculum"
+            options={academicStructure.curricula.map(c => ({id: c.id, name: c.name}))}
+            selected={formData.curriculumIds}
+            onChange={values => setFormData(prev => ({ ...prev, curriculumIds: values }))}
         />
 
         <div className="flex justify-end gap-4 pt-4">

@@ -81,7 +81,7 @@ const AddEditBoardModal: React.FC<AddEditBoardModalProps> = ({ isOpen, onClose, 
                 </Fieldset>
                 <Fieldset legend="Team Members">
                     <p className="text-xs text-gray-500 dark:text-gray-400 -mt-3 mb-2">Select the staff who should have access to this board.</p>
-                    <MultiSelectFilter
+                    <MultiSelectFilter field
                         label="Members"
                         options={teacherOptions}
                         selected={memberIds}
