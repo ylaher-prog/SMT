@@ -1,4 +1,5 @@
 import { AcademicColourLabel } from './AcademicColours';
+import AcademicColourPicker from './AcademicColourPicker';
 
 import React, { useState, useMemo } from 'react';
 import type { PhaseStructure, AcademicStructure, Teacher } from '../types';
@@ -77,8 +78,9 @@ const PhaseStructureManager: React.FC<PhaseStructureManagerProps> = ({ phaseStru
                             <div key={ps.id} className="bg-gray-50 dark:bg-slate-800 border dark:border-slate-700 rounded-lg p-5 flex flex-col">
                                 <div className="flex-grow">
                                     <div className="flex justify-between items-start">
-                                        <h4 className="text-xl font-bold text-brand-primary dark:text-rose-400">{ps.phase}</h4>
+                                        <h4 className="text-xl font-bold text-brand-primary dark:text-rose-400"><AcademicColourLabel kind="phase" value={ps.id}>{ps.phase}</AcademicColourLabel></h4>
                                         <div className="flex items-center gap-3">
+                                            <AcademicColourPicker kind="phase" value={ps.id} label={ps.phase} />
                                             <button onClick={() => handleEdit(ps)} className="flex items-center gap-1.5 text-sm text-brand-accent hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 font-semibold">
                                                 <PencilIcon className="w-4 h-4" />
                                             </button>

@@ -1,5 +1,5 @@
 import { importAiStudioSetup } from './aiStudioSetup2027';
-import { classSubjects, nextSetupCode, periodLimits, programmeAllowsMode, programmeModes, programmeRuleStatus, setupCollections, setupYear, splitValues, teacherFields, type CollectionName, type ProgrammeRule, type SetupData, type SetupRow } from './academicSetup2027';
+import { classSubjects, nextSetupCode, periodLimits, phaseHeadTeachers, programmeAllowsMode, programmeModes, programmeRuleStatus, setupCollections, setupYear, splitValues, teacherFields, type CollectionName, type ProgrammeRule, type SetupData, type SetupRow } from './academicSetup2027';
 import { hierarchyHeaders, hierarchyRoot, importHierarchy, reportingPositionLabels } from './hierarchy2027';
 import { normalized, programmeCandidates } from './allocation2027';
 import { combinedSubjectPeriodRows, mergeSubjectPeriods, writeCsvRows } from './subjectPeriods2027';
@@ -28,6 +28,10 @@ export function writeSetupTableCsv(name: CollectionName, rows: SetupRow[], data?
     if (name === 'teachers') {
         return writeCsvRows([teacherFields.map(field => setupCollections.teachers.fields[field]),
             ...rows.map(row => teacherFields.map(field => row[field] ?? ''))]);
+    }
+    if (name === 'phases') {
+        const fields = Object.entries(setupCollections.phases.fields);
+        return writeCsvRows([fields.map(([, label]) => label), ...rows.map(row => fields.map(([field]) => row[field] ?? ''))]);
     }
     if (name === 'positions') {
         const labels = reportingPositionLabels(data?.positions ?? rows);
@@ -183,6 +187,7 @@ export function importSetupTableCsv(name: CollectionName, csv: string, data: Set
             .set('learner capacity', 'MaxLearners').set('max learners', 'MaxLearners');
     }
     if (name === 'subjects') allowed.set('team', 'TeamName');
+    if (name === 'phases') allowed.set('phase lead (staff code)', 'Lead');
     if (name === 'programmes') {
         allowed.set('delivery modes', 'AllowedModes').set('allowedmodes', 'AllowedModes');
         allowed.set('programme rules', 'RuleStatus').set('rulestatus', 'RuleStatus');
@@ -198,6 +203,7 @@ export function importSetupTableCsv(name: CollectionName, csv: string, data: Set
     }
     const keyOf = (row: SetupRow) => JSON.stringify(keyFields.map(field => row[field]?.trim().toLowerCase()));
     const current = new Map(data[name].map(row => [keyOf(row), row]));
+    const phaseHeadCodes = name === 'phases' ? new Set(phaseHeadTeachers(data).map(row => row.Code)) : undefined;
     const updated = new Set<string>();
     const subjectPeriods: string[][] = [];
     const programmeModesToImport: { row: SetupRow; modes: string[] }[] = [];
@@ -209,6 +215,9 @@ export function importSetupTableCsv(name: CollectionName, csv: string, data: Set
         const key = keyOf(row);
         if (updated.has(key)) throw new Error(`Row ${index + 2} repeats a code or assignment from this file.`);
         const prior = current.get(key);
+        if (phaseHeadCodes && row.Lead && row.Lead !== prior?.Lead && !phaseHeadCodes.has(row.Lead)) {
+            throw new Error(`Choose an available Phase Head staff code on row ${index + 2}.`);
+        }
         if (name === 'teachers' && row.Phases !== undefined && (row.Phases || prior?.Phases)) row.Programmes = '';
         if (name === 'subjects') {
             delete row.TeamName;

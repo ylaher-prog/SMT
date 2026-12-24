@@ -1,5 +1,5 @@
 import { AcademicColourLabel, useAcademicPalette } from './AcademicColours';
-import { displayColour, type AcademicColourKind } from '../utils/academicColours';
+import { displayColour } from '../utils/academicColours';
 import React, { useMemo } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import type { Curriculum, Teacher, TeacherWorkload, PhaseStructure, ClassGroup, TeacherAllocation, CpdCourse, TeacherCpdRecord } from '../types';
@@ -54,7 +54,7 @@ const Dashboard = ({
     const learners = visibleGroups.reduce((total, group) => total + group.learnerCount, 0);
     const { palette } = useAcademicPalette();
     const curriculumNames = new Map(curricula.map(item => [item.id, item.name]));
-    const learnerBreakdown = (kind: AcademicColourKind) => {
+    const learnerBreakdown = (kind: 'curriculum' | 'mode') => {
         const counts = new Map<string, number>();
         for (const group of visibleGroups) {
             const code = kind === 'curriculum' ? group.curriculumId : group.mode;

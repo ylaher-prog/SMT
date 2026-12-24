@@ -64,7 +64,7 @@ const WorkloadReportModal: React.FC<WorkloadReportModalProps> = (props) => {
     }, [teacher, allocations, classGroups, academicStructure.subjects]);
     
     const involvedPhases = useMemo(() => {
-        const phaseNames = new Set<string>();
+        const phases = new Map<string, PhaseStructure>();
         // FIX: Use curriculumId from ClassGroup
         const gradeCurricula = new Set(assignedClasses.map(ac => `${ac.group.grade}|${ac.group.curriculumId}`));
         
@@ -73,10 +73,10 @@ const WorkloadReportModal: React.FC<WorkloadReportModalProps> = (props) => {
             // FIX: use curriculumIds from PhaseStructure
             const phase = phaseStructures.find(p => p.grades.includes(grade) && p.curriculumIds.includes(curriculumId));
             if (phase) {
-                phaseNames.add(phase.phase);
+                phases.set(phase.id, phase);
             }
         });
-        return Array.from(phaseNames);
+        return [...phases.values()];
     }, [assignedClasses, phaseStructures]);
 
     const subjectMap = useMemo(() => new Map(academicStructure.subjects.map(s => [s.id, s])), [academicStructure.subjects]);
@@ -207,7 +207,8 @@ const WorkloadReportModal: React.FC<WorkloadReportModalProps> = (props) => {
                      {reportConfig.includePhases && (
                         <div>
                             <h4 className="font-bold text-md text-brand-navy border-b-2 border-gray-200 pb-1 mb-2">Phases</h4>
-                            <p className="text-sm">{involvedPhases.join(', ') || 'N/A'}</p>
+                            <p className="flex flex-wrap gap-1 text-sm">{involvedPhases.length ? involvedPhases.map(phase =>
+                                <span key={phase.id}><AcademicColourLabel kind="phase" value={phase.id}>{phase.phase}</AcademicColourLabel></span>) : 'N/A'}</p>
                         </div>
                     )}
                 </section>

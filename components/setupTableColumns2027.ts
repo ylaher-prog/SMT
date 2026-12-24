@@ -59,7 +59,7 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
         case 'phases':
             return [field('Code'), field('Name'), derived('Curricula', 'Curricula', row => phaseCurricula(row, data.programmes).join(';'), { filter: true, list: true }),
                 field('Programmes', true, true), field('Grades', false, true),
-                derived('Lead', 'Phase lead', row => teachers.get(row.Lead)?.Name ?? row.Lead ?? '', { filter: true })];
+                derived('Lead', 'Phase Head', row => teachers.get(row.Lead)?.Name ?? row.Lead ?? '', { filter: true })];
         case 'allocations':
             return [derived('Class', 'Class group', row => groups.get(row.Class)?.Name ?? row.Class, { filter: true }),
                 derived('Subject', 'Subject', row => subjects.get(row.Subject)?.CourseSubjectName ?? row.Subject, { filter: true }),

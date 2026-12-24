@@ -50,7 +50,7 @@ export default function SharedPlanView({ shared, plan, curricula, classGroups, s
             <section className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
                 <div className="flex flex-wrap items-start justify-between gap-4 bg-brand-navy p-5 text-white sm:p-6">
                     <div>
-                        <p className="text-sm font-medium text-slate-200">Senior Phase · {seniorPlanScope.academicYear}</p>
+                        <p className="text-sm font-medium text-slate-200"><AcademicColourLabel kind="phase" value={seniorPlanScope.phaseId}>Senior Phase</AcademicColourLabel> · {seniorPlanScope.academicYear}</p>
                         <h2 className="mt-1 text-2xl font-semibold">Shared plan</h2>
                         <p className="mt-2 text-sm text-slate-200" role="status">
                             {refreshing ? 'Updating the shared plan…' : plan && date ? `Version ${plan.version} · Saved ${date}` :

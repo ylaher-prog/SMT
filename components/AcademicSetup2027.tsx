@@ -8,7 +8,7 @@ import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, defaultTeacherLearnerLimit, employmentStatuses, gradeReferences, isTeacherAvailable, nextSetupCode, phaseCurricula, phaseTeachingSubjectCodes, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherFields, teacherLearnerRanges, teacherProgrammeCodes, usesScheduledPeriods, validReportingLine,
+    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, defaultTeacherLearnerLimit, employmentStatuses, gradeReferences, isTeacherAvailable, nextSetupCode, phaseCurricula, phaseHeadTeachers, phaseTeachingSubjectCodes, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherFields, teacherLearnerRanges, teacherProgrammeCodes, usesScheduledPeriods, validReportingLine,
     type BaseItemCollection, type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
 import { allocateProgrammes, linkSetupRecords, subjectMatchesProgramme, updateSetupLinks } from '../utils/allocation2027';
@@ -127,6 +127,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
     const managed = automated && editor && programmeModes(data, editor.row) !== undefined;
     const curriculumIds = useMemo(() => new Map(data.curricula.map(row => [row.CurriculumName, row.ID])), [data.curricula]);
     const positionLabels = useMemo(() => reportingPositionLabels(data.positions), [data.positions]);
+    const phaseHeads = useMemo(() => phaseHeadTeachers(data), [data.positions, data.teachers]);
     const positionParents = useMemo(() => new Map(data.positions.map(row => [row.Code, row.Manager])), [data.positions]);
     const references: Record<string, [CollectionName, string]> = {
         AcademicYear: ['years', 'Year'], Curriculum: ['curricula', 'CurriculumName'], Grade: ['grades', 'Grade'],
@@ -276,7 +277,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                     <h5 ref={editorHeading} tabIndex={-1} className="mb-3 text-sm font-semibold">{editor.index < 0 ? 'New entry' : 'Edit entry'}</h5>
                     {name === 'groups' ? <GroupFields2027 data={data} row={editor.row} onChange={row => setEditor({ ...editor, row })} /> : <div className="grid gap-3 md:grid-cols-2">
                         {columns.filter(([key]) => key !== 'SubjectNames' && key !== 'SourceCode' &&
-                            (name !== 'phases' || (key !== 'Grades' && (key !== 'Lead' || data.teachers.length > 0))) &&
+                            (name !== 'phases' || (key !== 'Grades' && (key !== 'Lead' || phaseHeads.length > 0))) &&
                             (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Periods'].includes(key)) &&
                             (name !== 'teachers' || teacherFields.some(field => field === key && field !== periodField))).map(([key, label]) => {
                             const listReference = listReferences[key];
@@ -298,7 +299,8 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                                 }
                                 setEditor({ ...editor, row });
                             };
-                            const options = reference ? data[reference[0]].filter(row => {
+                            const source = reference && (key === 'Lead' ? phaseHeads : data[reference[0]]);
+                            const options = source ? source.filter(row => {
                                 if (key === 'Manager') return validReportingLine(positionParents, data.positions[editor.index]?.Code ?? '', row.Code);
                                 if (key === 'Teacher') {
                                     const owner = data.groups.find(group => group.Code === editor.row.Class);
@@ -363,14 +365,14 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                                     programmeModes(data, programme)?.length !== 0 && curricula.has(programme.Curriculum)) : data[collection];
                                 return <div key={key}><MultiSelectFilter label={label} field disabled={scoped && !curricula.size}
                                     emptyLabel={scoped && !curricula.size ? 'Select curricula first' : undefined}
-                                    colourKind={key === 'Curricula' ? 'curriculum' : undefined}
+                                    colourKind={key === 'Curricula' ? 'curriculum' : key === 'Phases' ? 'phase' : undefined}
                                     options={candidates.map(row => ({ id: row[keyField], name: optionLabel(row, row[keyField]), colourValue: row.ID }))}
                                     selected={splitValues(value)} onChange={values => update(values.join(';'))} /></div>;
                             }
                             return <label key={key} className="text-sm font-medium">{key === 'Manager' ? 'Reports to' : label}
-                                {fixed ? <input className={fieldStyle} readOnly value={value} /> : reference ? <select className={fieldStyle} value={value} onChange={event => update(event.target.value)}>
+                                {fixed ? <input className={fieldStyle} readOnly value={value} /> : reference ? <select className={fieldStyle} value={key === 'Lead' && !options.some(row => row.Code === value) ? '' : value} onChange={event => update(event.target.value)}>
                                     <option value="">{key === 'Manager' ? hierarchyRoot : `Select ${label.toLowerCase()}`}</option>
-                                    {value && !options.some(row => row[reference[1]] === value) && <option value={value}>{value}</option>}
+                                    {key !== 'Lead' && value && !options.some(row => row[reference[1]] === value) && <option value={value}>{value}</option>}
                                     {options.map((row, index) => <option key={index} value={row[reference[1]]}>{optionLabel(row, row[reference[1]])}</option>)}
                                 </select> : <input className={fieldStyle} value={value} maxLength={2400}
                                     required={key === primaryField || (name === 'positions' && key === 'Name')} onChange={event => update(event.target.value)} />}
@@ -480,7 +482,12 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                                             {periods.map(([mode, count]) => <span key={mode} className="whitespace-nowrap">
                                                 <AcademicColourLabel kind="mode" value={mode}>{`${mode}: ${count}`}</AcademicColourLabel>
                                             </span>)}
-                                        </span> : contents && (column.key === 'Curriculum' || column.key === 'CurriculumName' ||
+                                        </span> : name === 'phases' && column.key === 'Name' && contents
+                                            ? <AcademicColourLabel kind="phase" value={row.Code}>{contents}</AcademicColourLabel>
+                                            : column.key === 'Phases' && contents
+                                            ? <span className="inline-flex flex-wrap gap-1">{splitValues(value).map(code =>
+                                                <span key={code}><AcademicColourLabel kind="phase" value={code}>{code}</AcademicColourLabel></span>)}</span>
+                                            : contents && (column.key === 'Curriculum' || column.key === 'CurriculumName' ||
                                             column.key === 'Curricula' || column.key === 'Mode' || (column.key === 'AllowedModes' && column.list))
                                             ? <span className="inline-flex flex-wrap gap-1">{(column.list ? splitValues(value) : [value]).map(label =>
                                                 <span key={label}><AcademicColourLabel kind={column.key === 'Mode' || column.key === 'AllowedModes' ? 'mode' : 'curriculum'}
@@ -491,6 +498,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                                 <td className="whitespace-nowrap px-3 py-2.5 text-right">
                                     {name === 'curricula' && <AcademicColourPicker kind="curriculum" value={row.ID} label={row.CurriculumName} />}
                                     {name === 'modes' && <AcademicColourPicker kind="mode" value={row.Mode} label={row.Mode} />}
+                                    {name === 'phases' && <AcademicColourPicker kind="phase" value={row.Code} label={row.Name} />}
                                     <button type="button" className="rounded px-2 py-0.5 font-medium text-brand-primary hover:bg-slate-100 dark:text-rose-300 dark:hover:bg-slate-800"
                                         aria-label={`Edit ${row[primaryField]} ${name === 'allocations' ? row.Subject : ''}`.trim()}
                                         onClick={() => openEditor(index, row)}>Edit</button>
@@ -762,7 +770,9 @@ export default function AcademicSetup2027() {
         setStepNotice(`${result.linked} updated · ${result.unresolved} need a link selected.`);
     }
 
-    function setPhaseLead(code: string, lead: string) {
+    const phaseHeads = useMemo(() => phaseHeadTeachers(data), [data.positions, data.teachers]);
+
+    function setPhaseHead(code: string, lead: string) {
         setError('');
         setSaveError('');
         setNotice('');
@@ -887,15 +897,21 @@ export default function AcademicSetup2027() {
                                                     disabled={!data[name].length || (name === 'programmes' ? !data.subjects.length : !data.programmes.length)}
                                                     onClick={() => autoLinkRecords(name)}>{name === 'programmes' ? 'Auto-Link Subjects' : 'Auto-Link Programmes'}</button>}
                                             </div>
-                                            {name === 'teachers' && data.teachers.length > 0 && <fieldset className="grid gap-2 sm:grid-cols-2">
-                                                <legend className="pb-1 text-sm font-semibold">Phase leads</legend>
-                                                {data.phases.map(phase => <label key={phase.Code} className="text-sm font-medium">{phase.Name}
-                                                    <select className={fieldStyle} value={phase.Lead ?? ''} onChange={event => setPhaseLead(phase.Code, event.target.value)}>
-                                                        <option value="">Select a phase lead</option>
-                                                        {data.teachers.map(teacher => <option key={teacher.Code} value={teacher.Code}>{teacher.Name} · {teacher.Code}</option>)}
-                                                    </select>
-                                                </label>)}
-                                            </fieldset>}
+                                            {name === 'teachers' && data.phases.length > 0 && (
+                                                phaseHeads.length ? <fieldset className="grid gap-2 sm:grid-cols-2">
+                                                    <legend className="pb-1 text-sm font-semibold">Phase Heads</legend>
+                                                    {data.phases.map(phase => <label key={phase.Code} className="text-sm font-medium">
+                                                        <AcademicColourLabel kind="phase" value={phase.Code}>{phase.Name}</AcademicColourLabel>
+                                                        <select className={fieldStyle} value={phaseHeads.some(teacher => teacher.Code === phase.Lead) ? phase.Lead : ''}
+                                                            onChange={event => setPhaseHead(phase.Code, event.target.value)}>
+                                                            <option value="">Select a Phase Head</option>
+                                                            {phaseHeads.map(teacher => <option key={teacher.Code} value={teacher.Code}>{teacher.Name} · {teacher.Code}</option>)}
+                                                        </select>
+                                                    </label>)}
+                                                </fieldset> : <p className="text-sm text-slate-600 dark:text-slate-300">
+                                                    Create a Phase Head position in Hierarchy, then assign it to a teacher to select Phase Heads.
+                                                </p>
+                                            )}
                                         </div>
                                     ) : name === 'allocations' ? (
                                         <div className="flex flex-wrap items-end gap-2">

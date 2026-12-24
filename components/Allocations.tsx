@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { AcademicColourLabel } from './AcademicColours';
+import { AcademicColourLabel, useAcademicColour } from './AcademicColours';
 import React, { useMemo, useState } from 'react';
 import type {
     Teacher, ClassGroup, TeacherAllocation, Subject, AcademicStructure, TeacherWorkload, AllocationSettings,
@@ -72,6 +72,7 @@ const Allocations = ({
     const { subjects, curricula, grades, modes } = academicStructure;
     const subjectMap = useMemo(() => new Map(subjects.map(subject => [subject.id, subject])), [subjects]);
     const phase = phaseStructures.find(item => item.id === phaseId);
+    const phaseColour = useAcademicColour('phase', phase?.id ?? '');
     const sharedPhase = sharedYear && phase?.id === seniorPlanScope.phaseId;
     const matchingPlan = sharedPlan.plan && sharedPlan.plan.settingsVersion === settingsVersion ? sharedPlan.plan : undefined;
     const sharedBusy = sharedYear && (settingsVersion === undefined || sharedPlan.status === 'loading' || sharedPlan.status === 'saving');
@@ -258,6 +259,7 @@ const Allocations = ({
                                     Phase
                                     <select
                                         className="ml-2 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-800"
+                                        style={phaseColour ? { borderInlineStart: `4px solid ${phaseColour}` } : undefined}
                                         value={phase?.id ?? 'all'}
                                         onChange={event => { setPhaseId(event.target.value); setFilters(emptyFilters); setFeedback(undefined); }}
                                     >

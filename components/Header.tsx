@@ -54,6 +54,7 @@ const Header: React.FC<HeaderProps> = (props) => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const phaseColour = useAcademicColour('phase', selectedPhaseId);
   const curriculumColour = useAcademicColour('curriculum', selectedCurriculum);
   const modeColour = useAcademicColour('mode', selectedMode);
   const fieldClass = 'min-w-0 rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-sm font-medium text-brand-text-dark focus-visible:outline-brand-primary dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100';
@@ -120,7 +121,7 @@ const Header: React.FC<HeaderProps> = (props) => {
             <>
               <label className="grid gap-1 text-xs font-medium text-brand-text-light dark:text-slate-300">
                 Phase
-                <select className={fieldClass} value={selectedPhaseId} onChange={event => setSelectedPhaseId(event.target.value)}>
+                <select className={fieldClass} style={phaseColour ? { borderInlineStart: `4px solid ${phaseColour}` } : undefined} value={selectedPhaseId} onChange={event => setSelectedPhaseId(event.target.value)}>
                   <option value="all">All Phases</option>
                   {phaseStructures.map(phase => <option key={phase.id} value={phase.id}>{phase.phase}</option>)}
                 </select>

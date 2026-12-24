@@ -129,7 +129,7 @@ const Monitoring: React.FC<MonitoringProps> = (props) => {
             
             <div className="bg-white dark:bg-slate-800/50 p-4 rounded-xl shadow-sm">
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                     <MultiSelectFilter label="Phases" options={phaseStructures.map(p => ({id: p.id, name: p.phase}))} selected={filters.phases} onChange={s => handleFilterChange('phases', s)} />
+                     <MultiSelectFilter label="Phases" colourKind="phase" options={phaseStructures.map(p => ({id: p.id, name: p.phase}))} selected={filters.phases} onChange={s => handleFilterChange('phases', s)} />
                      <MultiSelectFilter label="Teachers" options={teachers.map(t => ({id: t.id, name: t.fullName}))} selected={filters.teachers} onChange={s => handleFilterChange('teachers', s)} />
                      <MultiSelectFilter label="Class Groups" options={classGroups.map(cg => ({id: cg.id, name: cg.name}))} selected={filters.classGroups} onChange={s => handleFilterChange('classGroups', s)} />
                      <MultiSelectFilter label="Subjects" options={academicStructure.subjects.map(s => ({id: s.id, name: s.name}))} selected={filters.subjects} onChange={s => handleFilterChange('subjects', s)} />

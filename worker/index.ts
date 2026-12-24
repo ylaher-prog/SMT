@@ -177,7 +177,7 @@ export class SeniorPhasePlan {
         const key = 'academic-colours';
         if (request.method === 'GET') return respond(await this.state.storage.get<AcademicPalette>(key) ?? {});
         const input = academicColourChange.safeParse(await request.json().catch(() => undefined));
-        if (!input.success) return respond({ error: 'Choose a valid curriculum or mode and hex colour.' }, 400);
+        if (!input.success) return respond({ error: 'Choose a valid curriculum, delivery mode, or phase and hex colour.' }, 400);
         const entry = academicColourKey(input.data.kind, input.data.value);
         const colour = input.data.colour;
         return this.state.storage.transaction(async transaction => {

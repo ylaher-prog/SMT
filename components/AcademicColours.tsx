@@ -84,7 +84,7 @@ export function useAcademicColour(kind: AcademicColourKind, value: string) {
     return displayColour(useAcademicPalette().palette, kind, value);
 }
 
-/** Use for curriculum and delivery-mode labels so new views inherit the school palette. */
+/** Use for curriculum, delivery mode, and phase labels so new views inherit the school palette. */
 export function AcademicColourLabel({ kind, value, children }: { kind: AcademicColourKind; value: string; children: ReactNode }) {
     const colour = useAcademicColour(kind, value);
     if (!colour) return <>{children}</>;
