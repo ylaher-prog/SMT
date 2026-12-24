@@ -20,6 +20,21 @@ export function reportingPositionLabels(positions: SetupRow[]) {
     }));
 }
 
+export function updateHierarchyPosition(data: SetupData, row: SetupRow, previousCode?: string): SetupData {
+    if (!row.Code || !row.Name) throw new Error('Enter a position code and position name.');
+    if (data.positions.some(position => position.Code !== previousCode && normalized(position.Code) === normalized(row.Code))) {
+        throw new Error(`Position code ${row.Code} is already in use.`);
+    }
+    if (!previousCode) return { ...data, positions: [...data.positions, row] };
+    return {
+        ...data,
+        positions: data.positions.map(position => position.Code === previousCode ? row :
+            previousCode !== row.Code && position.Manager === previousCode ? { ...position, Manager: row.Code } : position),
+        teachers: previousCode === row.Code ? data.teachers : data.teachers.map(teacher =>
+            teacher.Position === previousCode ? { ...teacher, Position: row.Code } : teacher),
+    };
+}
+
 const positionColumns = {
     positioncode: 'Code', code: 'Code', id: 'Code',
     position: 'Name', positionname: 'Name', name: 'Name',

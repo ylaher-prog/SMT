@@ -12,7 +12,7 @@ import {
 } from '../utils/academicSetup2027';
 import { allocateProgrammes, linkSetupRecords, subjectMatchesProgramme, updateSetupLinks } from '../utils/allocation2027';
 import { importSetupTableCsv, nativeImportLabel, writeSetupTableCsv } from '../utils/setupTableCsv2027';
-import { hierarchyRoot, reportingPositionLabels } from '../utils/hierarchy2027';
+import { hierarchyRoot, reportingPositionLabels, updateHierarchyPosition } from '../utils/hierarchy2027';
 import { setupViewColumns } from './setupTableColumns2027';
 
 const button = 'rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
@@ -45,10 +45,11 @@ async function readSavedSetup(response: Response): Promise<Setup2027> {
     return result;
 }
 
-function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCurriculum, onRemoveAll, onOpenLatest, downloadCsv, actions }: {
+function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGrade, onRemoveCurriculum, onRemoveAll, onOpenLatest, downloadCsv, actions }: {
     name: CollectionName;
     data: SetupData;
     onChange: (rows: SetupRow[]) => void;
+    onSavePosition: (row: SetupRow, previousCode?: string) => Promise<SaveResult>;
     onImport: (file?: File) => Promise<string[] | undefined>;
     onRemoveGrade: (grade: string, replacement?: string) => Promise<EntryRemoval>;
     onRemoveCurriculum: (id: string) => Promise<EntryRemoval>;
@@ -139,12 +140,18 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
         Grades: ['grades', 'Grade', 'Grade'], PreferredGrades: ['grades', 'Grade', 'Grade'],
         Programmes: ['programmes', 'Code', 'ProgramName'], Phases: ['phases', 'Code', 'Name'],
     };
-    function saveRow(event: FormEvent) {
+    async function saveRow(event: FormEvent) {
         event.preventDefault();
         if (!editor) return;
         const row = Object.fromEntries(columns.map(([key]) => [key, (editor.row[key] ?? '').trim()]));
         if (name === 'groups' && editor.index < 0) row.Code = nextSetupCode(row.Name, data.groups, 'group');
-        if (name === 'positions' && editor.index < 0) row.Code = nextSetupCode(row.Name, data.positions, 'position');
+        if (name === 'positions') {
+            setEntryRemoval(undefined);
+            const result = await onSavePosition(row, data.positions[editor.index]?.Code);
+            if (result.ok) setEditor(undefined);
+            else setEntryRemoval(result);
+            return;
+        }
         if (name === 'subjects') row.Periods = subjectPeriods.map(entry => `${entry.mode}:${entry.periods}`).join(';');
         if (name === 'programmes') {
             const subjects = new Map(data.subjects.map(subject => [subject.CourseCode, subject.CourseSubjectName]));
@@ -260,7 +267,7 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
                 <form onSubmit={saveRow} className="border-y border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/60">
                     <h5 ref={editorHeading} tabIndex={-1} className="mb-3 text-sm font-semibold">{editor.index < 0 ? 'New entry' : 'Edit entry'}</h5>
                     {name === 'groups' ? <GroupFields2027 data={data} row={editor.row} onChange={row => setEditor({ ...editor, row })} /> : <div className="grid gap-3 md:grid-cols-2">
-                        {columns.filter(([key]) => key !== 'SubjectNames' && key !== 'SourceCode' && (name !== 'positions' || key !== 'Code') &&
+                        {columns.filter(([key]) => key !== 'SubjectNames' && key !== 'SourceCode' &&
                             (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Curricula', 'Grades', 'Periods'].includes(key))).map(([key, label]) => {
                             const listReference = listReferences[key];
                             const reference = (key !== primaryField || name === 'allocations') && references[key];
@@ -272,7 +279,7 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
                                 setEditor({ ...editor, row });
                             };
                             const options = reference ? data[reference[0]].filter(row => {
-                                if (key === 'Manager') return validReportingLine(positionParents, editor.row.Code ?? '', row.Code);
+                                if (key === 'Manager') return validReportingLine(positionParents, data.positions[editor.index]?.Code ?? '', row.Code);
                                 if (key === 'Teacher') {
                                     const owner = data.groups.find(group => group.Code === editor.row.Class);
                                     return splitValues(row.Programmes).includes(owner?.Programme ?? '');
@@ -637,6 +644,19 @@ export default function AcademicSetup2027() {
         }
     }
 
+    async function savePosition(row: SetupRow, previousCode?: string): Promise<SaveResult> {
+        setError('');
+        setSaveError('');
+        setStepNotice('');
+        try {
+            return await save(false, updateHierarchyPosition(data, row, previousCode), data, false);
+        } catch (cause) {
+            const message = cause instanceof Error ? cause.message : 'The position could not be saved.';
+            announceSave('Academic Setup', 'error', message);
+            return { ok: false, message };
+        }
+    }
+
     async function removeAllRows(collection: RemovableCollection, clearGradeLinks: boolean): Promise<SaveResult> {
         setError('');
         setSaveError('');
@@ -798,7 +818,7 @@ export default function AcademicSetup2027() {
                         {stepIndex === 0 && baseTable === 'programmeRules' && <ProgrammeRules2027 data={data}
                             onApply={(next, message) => { setSaveError(''); setData(next); setStepNotice(message); setError(''); setNotice(''); }} />}
                         {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">
-                                <SetupTable name={name} data={data} onRemoveGrade={deleteGrade} onRemoveCurriculum={deleteCurriculum} onRemoveAll={removeAllRows} onOpenLatest={() => openLatest()} onImport={upload => importStep(name, upload)} downloadCsv={downloadCsv}
+                                <SetupTable name={name} data={data} onSavePosition={savePosition} onRemoveGrade={deleteGrade} onRemoveCurriculum={deleteCurriculum} onRemoveAll={removeAllRows} onOpenLatest={() => openLatest()} onImport={upload => importStep(name, upload)} downloadCsv={downloadCsv}
                                     actions={name === 'programmes' || name === 'phases' || name === 'teachers' ? (
                                         <div className="flex flex-wrap items-center gap-2">
                                             {name === 'programmes' && <button type="button" className={compactButton} onClick={() => {
