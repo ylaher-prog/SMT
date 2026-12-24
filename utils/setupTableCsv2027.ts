@@ -178,7 +178,7 @@ export function importSetupTableCsv(name: CollectionName, csv: string, data: Set
     const { fields, primary } = setupCollections[name];
     const allowed = new Map(Object.entries(fields).map(([key, label]) => [label.toLowerCase(), key]));
     for (const key of Object.keys(fields)) allowed.set(key.toLowerCase(), key);
-    if (name === 'teachers') allowed.set('teacher', 'Name');
+    if (name === 'teachers') allowed.set('teacher', 'Name').set('teaching subjects', 'TeachingSubjects');
     if (name === 'subjects') allowed.set('team', 'TeamName');
     if (name === 'programmes') {
         allowed.set('delivery modes', 'AllowedModes').set('allowedmodes', 'AllowedModes');

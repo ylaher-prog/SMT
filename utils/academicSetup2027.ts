@@ -27,7 +27,7 @@ export const setupCollections = {
     positions: collection({ Code: 'Position code', Name: 'Position', Manager: 'Reports to (position code)' }, 'Code'),
     teachers: collection({
         Code: 'Staff code', Name: 'Teacher name', Position: 'Position code', Phases: 'Phases',
-        TeachingSubjects: 'Teaching subjects', MaxLearners: 'Learner capacity', Status: 'Employment status', JoinDate: 'Join date',
+        TeachingSubjects: 'Teaching subjects (optional)', MaxLearners: 'Learner capacity', Status: 'Employment status', JoinDate: 'Join date',
         MaxPeriods: 'Weekly period limits by mode (Live:24)',
         Programmes: 'Programmes', LeadSubjects: 'Subjects led', PreferredGrades: 'Preferred grades',
     }, 'Code'),

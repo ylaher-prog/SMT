@@ -59,13 +59,14 @@ export function importAiStudioSetup(step: ImportStep, csv: string, data: SetupDa
     if (step === 'teachers') {
         const updates = records.map(row => {
             const existing = data.teachers.find(teacher => normalized(teacher.Name) === normalized(row.fullname));
+            const teachingSubjects = row.teachingsubjectsoptional ?? row.teachingsubjects;
             return {
                 Code: row.employeecode || existing?.Code || normalized(row.fullname).replace(/[^a-z0-9]+/g, '-'),
                 Name: row.fullname,
                 Position: matchCode(row.position, data.positions, ['Name', 'Code'], 'Code', 'position'),
                 Programmes: splitValues(row.programmes).map(programme =>
                     matchCode(programme, data.programmes, ['Code', 'ProgramName', 'SourceCode'], 'Code', 'programme')).join(';'),
-                TeachingSubjects: row.teachingsubjects === undefined ? existing?.TeachingSubjects ?? '' : splitValues(row.teachingsubjects).map(subject =>
+                TeachingSubjects: teachingSubjects === undefined ? existing?.TeachingSubjects ?? '' : splitValues(teachingSubjects).map(subject =>
                     matchCode(subject, data.subjects, ['CourseCode', 'CourseSubjectName'], 'CourseCode', 'subject')).join(';'),
                 LeadSubjects: row.leadsubjects === undefined ? existing?.LeadSubjects ?? '' : splitValues(row.leadsubjects).map(subject =>
                     matchCode(subject, data.subjects, ['CourseCode', 'CourseSubjectName'], 'CourseCode', 'subject')).join(';'),
