@@ -407,7 +407,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await button('Add position').click();
   const positionForm = page.locator('form');
   const manager = positionForm.getByRole('combobox', { name: 'Reports to', exact: true });
-  await expect(manager.getByRole('option', { name: 'SMT' })).toBeVisible();
+  await expect(manager.locator('option:checked')).toHaveText('SMT');
   await expect(manager).toHaveValue('');
   await positionForm.getByRole('textbox', { name: 'Position', exact: true }).fill('Teacher');
   await button('Save position').click();
@@ -420,7 +420,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   const hierarchy = page.getByRole('region', { name: 'Hierarchy table' });
   await expect(hierarchy.getByRole('row', { name: /Assistant/ })).toContainText('Teacher');
   await button('Edit teacher').click();
-  await expect(manager.getByRole('option', { name: 'Assistant', exact: true })).toHaveCount(0);
+  await expect(manager.locator('option[value="assistant"]')).toHaveCount(0);
   await button('Cancel').click();
   const templateDownload = page.waitForEvent('download');
   await button('Template').click();
