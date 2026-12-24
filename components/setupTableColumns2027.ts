@@ -1,4 +1,5 @@
 import { classSubjects, programmeModes, programmeRuleStatus, setupCollections, splitValues, type CollectionName, type SetupData, type SetupRow } from '../utils/academicSetup2027';
+import { hierarchyRoot, reportingPositionLabels } from '../utils/hierarchy2027';
 
 interface ViewColumn {
     key: string;
@@ -48,8 +49,10 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
                 field('Mode', true), derived('Subjects', 'Subjects', row => classSubjects(row, programmes.get(row.Programme))
                     .map(code => subjects.get(code)?.CourseSubjectName ?? code).join(';'), { list: true }),
                 field('Learners', false, false, true)];
-        case 'positions':
-            return [field('Code'), field('Name'), derived('Manager', 'Reports to', row => positions.get(row.Manager)?.Name ?? row.Manager ?? '', { filter: true })];
+        case 'positions': {
+            const labels = reportingPositionLabels(data.positions);
+            return [field('Code'), field('Name'), derived('Manager', 'Reports to', row => row.Manager ? labels.get(row.Manager) ?? row.Manager : hierarchyRoot, { filter: true })];
+        }
         case 'teachers':
             return [field('Code'), field('Name'), derived('PositionName', 'Position', row => positions.get(row.Position)?.Name ?? row.Position ?? '', { filter: true }),
                 field('Programmes', true, true), field('Phases', true, true), field('Status', true), field('TeachingSubjects', true, true), field('LeadSubjects', true, true), field('MaxLearners', false, false, true), field('MaxPeriods')];

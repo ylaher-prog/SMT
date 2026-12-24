@@ -7,11 +7,12 @@ import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, gradeReferences, nextGroupCode, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, usesScheduledPeriods,
+    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, gradeReferences, nextSetupCode, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, usesScheduledPeriods, validReportingLine,
     type BaseItemCollection, type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
 import { allocateProgrammes, linkSetupRecords, subjectMatchesProgramme, updateSetupLinks } from '../utils/allocation2027';
 import { importSetupTableCsv, nativeImportLabel, writeSetupTableCsv } from '../utils/setupTableCsv2027';
+import { hierarchyRoot, reportingPositionLabels } from '../utils/hierarchy2027';
 import { setupViewColumns } from './setupTableColumns2027';
 
 const button = 'rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
@@ -121,6 +122,8 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
     const automated = name === 'programmes' && Boolean(data.programmeRules?.length);
     const managed = automated && editor && programmeModes(data, editor.row) !== undefined;
     const curriculumIds = useMemo(() => new Map(data.curricula.map(row => [row.CurriculumName, row.ID])), [data.curricula]);
+    const positionLabels = useMemo(() => reportingPositionLabels(data.positions), [data.positions]);
+    const positionParents = useMemo(() => new Map(data.positions.map(row => [row.Code, row.Manager])), [data.positions]);
     const references: Record<string, [CollectionName, string]> = {
         AcademicYear: ['years', 'Year'], Curriculum: ['curricula', 'CurriculumName'], Grade: ['grades', 'Grade'],
         Programme: ['programmes', 'Code'], Mode: ['modes', 'Mode'], Position: ['positions', 'Code'],
@@ -140,7 +143,8 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
         event.preventDefault();
         if (!editor) return;
         const row = Object.fromEntries(columns.map(([key]) => [key, (editor.row[key] ?? '').trim()]));
-        if (name === 'groups' && editor.index < 0) row.Code = nextGroupCode(row.Name, data.groups);
+        if (name === 'groups' && editor.index < 0) row.Code = nextSetupCode(row.Name, data.groups, 'group');
+        if (name === 'positions' && editor.index < 0) row.Code = nextSetupCode(row.Name, data.positions, 'position');
         if (name === 'subjects') row.Periods = subjectPeriods.map(entry => `${entry.mode}:${entry.periods}`).join(';');
         if (name === 'programmes') {
             const subjects = new Map(data.subjects.map(subject => [subject.CourseCode, subject.CourseSubjectName]));
@@ -189,7 +193,7 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
                     {!automated && <button type="button" className={primary} onClick={() => {
                         setRemovalResult(undefined);
                         openEditor(-1, {});
-                    }}>Add entry</button>}
+                    }}>{name === 'positions' ? 'Add position' : 'Add entry'}</button>}
                     {canRemoveAll && <button type="button" className={`${compactButton} text-red-700 dark:text-red-300`}
                         disabled={!data[name].length || editing} onClick={() => {
                             setRemovalResult(undefined);
@@ -256,7 +260,8 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
                 <form onSubmit={saveRow} className="border-y border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/60">
                     <h5 ref={editorHeading} tabIndex={-1} className="mb-3 text-sm font-semibold">{editor.index < 0 ? 'New entry' : 'Edit entry'}</h5>
                     {name === 'groups' ? <GroupFields2027 data={data} row={editor.row} onChange={row => setEditor({ ...editor, row })} /> : <div className="grid gap-3 md:grid-cols-2">
-                        {columns.filter(([key]) => key !== 'SubjectNames' && key !== 'SourceCode' && (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Curricula', 'Grades', 'Periods'].includes(key))).map(([key, label]) => {
+                        {columns.filter(([key]) => key !== 'SubjectNames' && key !== 'SourceCode' && (name !== 'positions' || key !== 'Code') &&
+                            (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Curricula', 'Grades', 'Periods'].includes(key))).map(([key, label]) => {
                             const listReference = listReferences[key];
                             const reference = (key !== primaryField || name === 'allocations') && references[key];
                             const value = editor.row[key] ?? '';
@@ -267,6 +272,7 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
                                 setEditor({ ...editor, row });
                             };
                             const options = reference ? data[reference[0]].filter(row => {
+                                if (key === 'Manager') return validReportingLine(positionParents, editor.row.Code ?? '', row.Code);
                                 if (key === 'Teacher') {
                                     const owner = data.groups.find(group => group.Code === editor.row.Class);
                                     return splitValues(row.Programmes).includes(owner?.Programme ?? '');
@@ -278,21 +284,22 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
                                     (periodLimits(row.Periods).get(group.Mode) ?? 0) > 0);
                             }) : [];
                             const optionLabel = (row: SetupRow, code: string) => {
+                                if (key === 'Manager') return positionLabels.get(code) ?? code;
                                 const display = row.Name ?? row.ProgramName ?? row.CourseSubjectName;
                                 return display && display !== code ? `${code} · ${display}` : code;
                             };
-                            return <label key={key} className="text-sm font-medium">{label}
+                            return <label key={key} className="text-sm font-medium">{key === 'Manager' ? 'Reports to' : label}
                                 {fixed ? <input className={fieldStyle} readOnly value={value} /> : listReference ? <select multiple size={5} className={fieldStyle} value={splitValues(value)}
                                     onChange={event => update(Array.from(event.currentTarget.selectedOptions as HTMLCollectionOf<HTMLOptionElement>, option => option.value).join(';'))}>
                                     {data[listReference[0]].map(row => <option key={row[listReference[1]]} value={row[listReference[1]]}>
                                         {optionLabel(row, row[listReference[1]])}
                                     </option>)}
                                 </select> : reference ? <select className={fieldStyle} value={value} onChange={event => update(event.target.value)}>
-                                    <option value="">Select {label.toLowerCase()}</option>
+                                    <option value="">{key === 'Manager' ? hierarchyRoot : `Select ${label.toLowerCase()}`}</option>
                                     {value && !options.some(row => row[reference[1]] === value) && <option value={value}>{value}</option>}
                                     {options.map((row, index) => <option key={index} value={row[reference[1]]}>{optionLabel(row, row[reference[1]])}</option>)}
                                 </select> : <input className={fieldStyle} value={value} maxLength={2400}
-                                    required={key === primaryField} onChange={event => update(event.target.value)} />}
+                                    required={key === primaryField || (name === 'positions' && key === 'Name')} onChange={event => update(event.target.value)} />}
                                 {listReference && <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">Select one or more entries.</span>}
                             </label>;
                         })}
@@ -352,7 +359,7 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
                         }}>Open latest saved setup</button>}
                     </div>}
                     <div className="mt-4 flex flex-wrap gap-2">
-                        <button className={primary} type="submit" disabled={gradeLinks.length > 0}>Apply entry</button>
+                        <button className={primary} type="submit" disabled={gradeLinks.length > 0}>{name === 'positions' ? 'Save position' : 'Apply entry'}</button>
                         <button className={button} type="button" onClick={() => { setEditor(undefined); setEntryRemoval(undefined); }}>Cancel</button>
                         {editor.index >= 0 && !managed && <button className={button} type="button"
                             disabled={removingGrade || (gradeLinks.length > 0 && !replacementGrade)} onClick={async () => {

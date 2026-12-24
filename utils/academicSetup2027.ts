@@ -78,7 +78,7 @@ export const setupSteps: { title: string; collections: CollectionName[]; descrip
     { title: 'Programmes', collections: ['programmes'], description: 'Link each programme to an academic year, curriculum, grade, and subjects.', guide: 'Review the programmes generated from your rules. You can add subject links in the next step.' },
     { title: 'Subjects', collections: ['subjects'], description: 'Link subjects to programmes and set weekly periods for scheduled modes.', guide: 'Use one CSV row per subject. In Periods, list only the modes the subject is taught in, for example Live:4;Flipped Morning:2.' },
     { title: 'Groups', collections: ['groups'], description: 'Create groups from your programmes.', guide: 'Choose a programme and an allowed delivery mode. Review its subjects, then enter the group name and learner count. The CSV template uses programme codes, and subjects are inherited.' },
-    { title: 'Hierarchy', collections: ['positions'], description: 'Define staff positions and reporting lines.', guide: 'Import or add staff positions and check their reporting lines before adding teachers.' },
+    { title: 'Hierarchy', collections: ['positions'], description: 'Set up staff positions and who they report to.', guide: 'Add positions and choose who each one reports to. Positions that report directly to SMT can leave Reports to blank in the CSV.' },
     { title: 'Teachers', collections: ['teachers'], description: 'Add staff who will teach or lead a phase.', guide: 'Import the teacher roster, assign positions, and link available teachers to each programme that has classes.' },
     { title: 'Phases', collections: ['phases'], description: 'Group grades into phases and assign phase leads.', guide: 'Add phases, select their grades or programmes, and choose an existing teacher as phase lead.' },
     { title: 'Allocations', collections: ['allocations'], description: 'Assign teachers to scheduled subjects.', guide: 'Run Auto-Allocate and review capacity and missing links. Every scheduled subject needs a teacher before you continue.' },
@@ -295,12 +295,22 @@ export function scheduledGroupSubjects(group: SetupRow, programme: SetupRow | un
     });
 }
 
-export function nextGroupCode(name: string, groups: Iterable<SetupRow>) {
-    const used = new Set(Array.from(groups, row => row.Code.toLowerCase()));
-    const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 120) || 'group';
+export function nextSetupCode(name: string, rows: Iterable<SetupRow>, fallback: string) {
+    const used = new Set(Array.from(rows, row => row.Code.toLowerCase()));
+    const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 120) || fallback;
     let code = base;
     for (let suffix = 2; used.has(code); suffix++) code = `${base}-${suffix}`;
     return code;
+}
+
+export function validReportingLine(parents: ReadonlyMap<string, string>, positionCode: string, manager = '') {
+    const visited = new Set([positionCode]);
+    let parent = manager;
+    while (parent && !visited.has(parent) && parents.has(parent)) {
+        visited.add(parent);
+        parent = parents.get(parent) ?? '';
+    }
+    return !parent;
 }
 
 export function subjectTeams(data: SetupData) {
@@ -448,13 +458,7 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         }
     }
     for (const row of data.positions) {
-        const visited = new Set([row.Code]);
-        let parent = row.Manager;
-        while (parent && !visited.has(parent) && positionParents.has(parent)) {
-            visited.add(parent);
-            parent = positionParents.get(parent) ?? '';
-        }
-        if (parent) issues.positions.push(`Check the reporting line for ${row.Code}.`);
+        if (!validReportingLine(positionParents, row.Code, row.Manager)) issues.positions.push(`Check the reporting line for ${row.Code}.`);
     }
     for (const row of data.teachers) {
         if (!positions.has(row.Position)) issues.teachers.push(`Choose a position for ${row.Code}.`);

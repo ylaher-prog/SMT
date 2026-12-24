@@ -1,11 +1,12 @@
 import { importAiStudioSetup } from './aiStudioSetup2027';
-import { classSubjects, nextGroupCode, periodLimits, programmeAllowsMode, programmeModes, programmeRuleStatus, setupCollections, setupYear, splitValues, type CollectionName, type ProgrammeRule, type SetupData, type SetupRow } from './academicSetup2027';
+import { classSubjects, nextSetupCode, periodLimits, programmeAllowsMode, programmeModes, programmeRuleStatus, setupCollections, setupYear, splitValues, type CollectionName, type ProgrammeRule, type SetupData, type SetupRow } from './academicSetup2027';
+import { hierarchyHeaders, hierarchyRoot, importHierarchy, reportingPositionLabels } from './hierarchy2027';
 import { normalized, programmeCandidates } from './allocation2027';
 import { combinedSubjectPeriodRows, mergeSubjectPeriods, writeCsvRows } from './subjectPeriods2027';
 import { readCsv } from './readCsv';
 
 const nativeImports = {
-    groups: 'Class Groups', positions: 'Hierarchy', teachers: 'Teachers', allocations: 'Allocations',
+    groups: 'Class Groups', teachers: 'Teachers', allocations: 'Allocations',
 } as const;
 
 export function isNativeImport(name: CollectionName): name is keyof typeof nativeImports {
@@ -24,6 +25,11 @@ const programmeHeaders = ['Programme', 'Grade', 'Delivery modes', 'Curriculum', 
     'Programme rules', 'Subjects', 'Subject codes', 'Subject names', 'Description', 'Imported programme code'];
 
 export function writeSetupTableCsv(name: CollectionName, rows: SetupRow[], data?: SetupData) {
+    if (name === 'positions') {
+        const labels = reportingPositionLabels(data?.positions ?? rows);
+        return writeCsvRows([hierarchyHeaders, ...rows.map(row => [row.Code, row.Name,
+            row.Manager ? labels.get(row.Manager) ?? row.Manager : hierarchyRoot])]);
+    }
     if (name === 'programmes') {
         return writeCsvRows([programmeHeaders, ...rows.map(row => [
             row.ProgramName, row.Grade ?? '', data ? programmeModes(data, row)?.join(';') ?? '' : '', row.Curriculum,
@@ -115,7 +121,7 @@ function importGroups(header: string[], rows: string[][], data: SetupData) {
             group.Mode === mode && normalized(group.Name) === normalized(row.GroupName));
         if (matching.length > 1) throw new Error(`Row ${line} matches multiple groups. Export Groups and use the GroupCode column.`);
         const prior = row.GroupCode ? groups.get(normalized(row.GroupCode)) : matching[0];
-        const code = prior?.Code ?? (row.GroupCode || nextGroupCode(row.GroupName, groups.values()));
+        const code = prior?.Code ?? (row.GroupCode || nextSetupCode(row.GroupName, groups.values(), 'group'));
         const key = normalized(code);
         if (updated.has(key)) throw new Error(`Row ${line} repeats group ${code}.`);
         groups.set(key, { Code: code, Name: row.GroupName, Programme: programme.Code, Mode: mode,
@@ -128,6 +134,7 @@ function importGroups(header: string[], rows: string[][], data: SetupData) {
 export function importSetupTableCsv(name: CollectionName, csv: string, data: SetupData) {
     const [rawHeader, ...rows] = readCsv(csv);
     if (!rawHeader?.length) throw new Error('Choose a CSV with column headings.');
+    if (name === 'positions') return importHierarchy(rawHeader, rows, data);
     if (name === 'groups' && rawHeader.some(field => normalized(field) === 'groupname' || normalized(field) === 'groupcode')) {
         return importGroups(rawHeader, rows, data);
     }

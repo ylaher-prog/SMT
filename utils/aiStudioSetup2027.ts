@@ -2,7 +2,7 @@ import { normalized, programmeCandidates } from './allocation2027';
 import { setupYear, splitValues, type SetupData, type SetupRow } from './academicSetup2027';
 import { readCsv } from './readCsv';
 
-type ImportStep = 'groups' | 'positions' | 'teachers' | 'allocations';
+type ImportStep = 'groups' | 'teachers' | 'allocations';
 
 const fieldKey = (label: string) => normalized(label).replace(/[^a-z0-9]/g, '');
 
@@ -31,7 +31,6 @@ export function importAiStudioSetup(step: ImportStep, csv: string, data: SetupDa
     const columns = header.map(fieldKey);
     const required = {
         groups: ['name', 'program', 'mode', 'learnercapacity'],
-        positions: ['id', 'positionname', 'reportsto'],
         teachers: ['fullname', 'position', 'programmes'],
         allocations: ['subjectcode', 'classgroup', 'assignededucators'],
     };
@@ -56,16 +55,6 @@ export function importAiStudioSetup(step: ImportStep, csv: string, data: SetupDa
                 };
             });
         return { count: updates.length, skipped: records.length - updates.length, data: { ...data, groups: mergeRows(data.groups, updates, row => row.Code) } };
-    }
-    if (step === 'positions') {
-        const positions = records.map(row => ({ Code: row.id, Name: row.positionname }));
-        const available = mergeRows(data.positions, positions, row => row.Code);
-        const updates = records.map((row, index) => ({
-            ...positions[index],
-            Manager: row.reportsto && normalized(row.reportsto) !== 'none'
-                ? matchCode(row.reportsto, available, ['Code', 'Name'], 'Code', 'reporting position') : '',
-        }));
-        return { count: updates.length, skipped: 0, data: { ...data, positions: mergeRows(data.positions, updates, row => row.Code) } };
     }
     if (step === 'teachers') {
         const updates = records.map(row => {

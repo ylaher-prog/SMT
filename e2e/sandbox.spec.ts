@@ -137,7 +137,7 @@ test('imports individual CSVs into the nine-step academic setup', async ({ page 
   await expect(page.getByText('3 of 8 steps complete')).toBeVisible();
   const upload = async (section: string, content: string) => {
     await steps.getByRole('button', { name: new RegExp(section) }).click();
-    await page.getByLabel(section === 'Groups' ? 'Import Groups CSV' : `Import AI Studio ${section} CSV`, { exact: true }).setInputFiles({
+    await page.getByLabel(['Groups', 'Hierarchy'].includes(section) ? `Import ${section} CSV` : `Import AI Studio ${section} CSV`, { exact: true }).setInputFiles({
       name: 'fixture.csv', mimeType: 'text/csv', buffer: Buffer.from(content),
     });
   };
@@ -318,7 +318,7 @@ test('generates programmes from curriculum grades and protects existing class li
   await expect(page.getByRole('alert')).toContainText('Group A');
   await expect(page.getByText(/2027 setup saved as version [0-9]+/)).toBeVisible();
   await steps.getByRole('button', { name: /Hierarchy/ }).click();
-  await page.getByLabel('Import AI Studio Hierarchy CSV').setInputFiles({
+  await page.getByLabel('Import Hierarchy CSV').setInputFiles({
     name: 'positions.csv', mimeType: 'text/csv', buffer: Buffer.from('ID,PositionName,ReportsTo,Permissions\nlead,Subject Lead,None,'),
   });
   await steps.getByRole('button', { name: /Teachers/ }).click();
@@ -404,9 +404,36 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(page.getByText('1 imported.', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Groups table' }).getByRole('cell', { name: 'CAPS Self-Paced', exact: true })).toBeVisible();
   await steps.getByRole('button', { name: /Hierarchy/ }).click();
-  await importTable('AI Studio Hierarchy', 'Code,Name\nTEACH,Teacher');
+  await button('Add position').click();
+  const positionForm = page.locator('form');
+  const manager = positionForm.getByRole('combobox', { name: 'Reports to', exact: true });
+  await expect(manager.getByRole('option', { name: 'SMT' })).toBeVisible();
+  await expect(manager).toHaveValue('');
+  await positionForm.getByRole('textbox', { name: 'Position', exact: true }).fill('Teacher');
+  await button('Save position').click();
   await currentStep(/Teachers/);
-  await importTable('AI Studio Teachers', 'Code,Name,Position,TeachingSubjects\nT1,Example Teacher,TEACH,MTH');
+  await steps.getByRole('button', { name: /Hierarchy/ }).click();
+  await button('Add position').click();
+  await positionForm.getByRole('textbox', { name: 'Position', exact: true }).fill('Assistant');
+  await manager.selectOption('teacher');
+  await button('Save position').click();
+  const hierarchy = page.getByRole('region', { name: 'Hierarchy table' });
+  await expect(hierarchy.getByRole('row', { name: /Assistant/ })).toContainText('Teacher');
+  await button('Edit teacher').click();
+  await expect(manager.getByRole('option', { name: 'Assistant', exact: true })).toHaveCount(0);
+  await button('Cancel').click();
+  const templateDownload = page.waitForEvent('download');
+  await button('Template').click();
+  const headers = '"Position code","Position","Reports to"';
+  expect(await readFile((await (await templateDownload).path())!, 'utf8')).toBe(headers);
+  const hierarchyDownload = page.waitForEvent('download');
+  await button('Export CSV').click();
+  const hierarchyCsv = await readFile((await (await hierarchyDownload).path())!, 'utf8');
+  expect(hierarchyCsv.split('\r\n')).toEqual([headers, '"teacher","Teacher","SMT"', '"assistant","Assistant","Teacher"']);
+  await importTable('Hierarchy', hierarchyCsv);
+  await expect(page.getByText('2 imported.', { exact: true })).toBeVisible();
+  await steps.getByRole('button', { name: /Teachers/ }).click();
+  await importTable('AI Studio Teachers', 'Code,Name,Position,TeachingSubjects\nT1,Example Teacher,teacher,MTH');
   await currentStep(/Phases/);
   await importTable('Phases', 'Code,Name,Grades,Lead\nPH1,Example Phase,5,T1');
   await currentStep(/Allocations/);
