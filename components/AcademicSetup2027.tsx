@@ -35,7 +35,7 @@ class SetupRequestError extends Error {
 
 type SaveResult = { ok: true } | { ok: false; message: string; status?: number };
 type EntryRemoval = SaveResult & { confirmation?: string };
-type RemovableCollection = BaseItemCollection | 'subjects' | 'groups';
+type RemovableCollection = BaseItemCollection | 'subjects' | 'groups' | 'teachers';
 
 async function readSavedSetup(response: Response): Promise<Setup2027> {
     if (response.redirected || response.status === 401) throw new Error('Sign in again to open the 2027 setup.');
@@ -75,7 +75,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
     const viewColumns = useMemo(() => setupViewColumns(name, data), [name, data]);
     const gradeBlockers = confirmRemoveAll && name === 'grades' ? baseItemRemovalBlockers(data, 'grades') : [];
     const clearGradeLinks = gradeBlockers.length > 0;
-    const deletesRecords = name === 'subjects' || name === 'groups';
+    const deletesRecords = name === 'subjects' || name === 'groups' || name === 'teachers';
     const canRemoveAll = isBaseItem(name) || deletesRecords;
     const removeAllLabel = deletesRecords ? `Delete all ${name}` : 'Remove all';
     const title = isBaseItem(name) ? collectionLabels[name] : setupSteps.find(step => step.collections.includes(name))?.title ?? name;
@@ -241,6 +241,8 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                     ? `Delete every subject (${data.subjects.length}), including any hidden by filters? This clears subject links from programmes, class groups and teachers, and deletes all subject allocations (${data.allocations.length}). The programme, class group and teacher records are kept.`
                     : name === 'groups'
                     ? `Delete every group (${data.groups.length}), including any hidden by filters? This also deletes their allocations (${data.allocations.length}). You can then import new groups using the Groups template.`
+                    : name === 'teachers'
+                    ? `Delete every teacher (${data.teachers.length}), including any hidden by filters? This deletes their allocations (${data.allocations.length}) and clears Phase Head assignments (${data.phases.filter(phase => phase.Lead).length}). The phases and groups are kept.`
                     : `Remove all ${data[name].length} ${data[name].length === 1 ? 'entry' : 'entries'} in this table, including rows hidden by filters?`}
                 confirmButtonText={clearGradeLinks ? 'Clear grade links and remove all' : deletesRecords ? removeAllLabel : 'Remove all entries'} onConfirm={async () => {
                     setConfirmRemoveAll(false);
@@ -720,6 +722,12 @@ export default function AcademicSetup2027() {
         setStepNotice('');
         if (collection === 'subjects') return save(false, clearSubjectsAndLinks(data), data, false);
         if (collection === 'groups') return save(false, { ...data, groups: [], allocations: [] }, data, false);
+        if (collection === 'teachers') return save(false, {
+            ...data,
+            teachers: [],
+            allocations: [],
+            phases: data.phases.map(phase => phase.Lead ? { ...phase, Lead: '' } : phase),
+        }, data, false);
         if (collection === 'grades' && clearGradeLinks) return save(false, clearGradesAndLinks(data), data, false);
         const blockers = baseItemRemovalBlockers(data, collection);
         if (blockers.length) {

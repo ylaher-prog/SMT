@@ -613,6 +613,31 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await steps.getByRole('button', { name: /Allocations/ }).click();
   await expect(page.getByRole('region', { name: 'Allocations table' }).getByRole('row')).toHaveCount(2);
   await expect(page.getByRole('cell', { name: /No entries yet/ })).toBeVisible();
+  await button('Auto-Allocate').click();
+  await expect(page.getByText('1 open slots filled · 0 need linked teachers · 0 exceed capacity.')).toBeVisible();
+  await steps.getByRole('button', { name: /Teachers/ }).click();
+  const deleteTeachers = button('Delete all teachers');
+  await page.getByRole('searchbox', { name: 'Search' }).fill('never matches');
+  await deleteTeachers.click();
+  await expect(confirmation).toContainText('every teacher (2), including any hidden by filters');
+  await expect(confirmation).toContainText('allocations (1)');
+  await expect(confirmation).toContainText('Phase Head assignments (1)');
+  await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await button('Clear filters').click();
+  await expect(teacherRow).toBeVisible();
+  await deleteTeachers.click();
+  await confirmation.getByRole('button', { name: 'Delete all teachers', exact: true }).click();
+  await expect(page.getByText('Teachers cleared.', { exact: true })).toBeVisible();
+  await page.reload();
+  await steps.getByRole('button', { name: /Teachers/ }).click();
+  await expect(deleteTeachers).toBeDisabled();
+  await importTable('AI Studio Teachers', 'Code,Name,Position,Phase code\nT1,Example Teacher,TEACH-02,PH1');
+  await expect(phaseHead).toHaveValue('');
+  await phaseHead.selectOption('T1');
+  await steps.getByRole('button', { name: /Allocations/ }).click();
+  await expect(page.getByRole('region', { name: 'Allocations table' }).getByText(/No entries yet/)).toBeVisible();
+  await steps.getByRole('button', { name: /Groups/ }).click();
+  await expect(page.getByRole('cell', { name: 'CAPS Class B', exact: true })).toBeVisible();
 });
 
 test('selects multiple curricula and filters programmes when creating a phase', async ({ page }) => {
