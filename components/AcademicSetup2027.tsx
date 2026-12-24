@@ -1,4 +1,5 @@
 import SubjectPeriodsFields, { type SubjectPeriodInput } from './SubjectPeriodsFields';
+import GroupFields2027 from './GroupFields2027';
 import ConfirmationModal from './ConfirmationModal';
 import { useSaveFeedback } from './SaveFeedback';
 import ProgrammeRules2027 from './ProgrammeRules2027';
@@ -6,10 +7,10 @@ import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, gradeReferences, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, programmeAllowsMode, synchronizeProgrammes,
+    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, gradeReferences, nextGroupCode, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes,
     type BaseItemCollection, type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
-import { allocateProgrammes, linkClassGroups, linkSetupRecords, subjectMatchesProgramme, updateSetupLinks } from '../utils/allocation2027';
+import { allocateProgrammes, linkSetupRecords, subjectMatchesProgramme, updateSetupLinks } from '../utils/allocation2027';
 import { importSetupTableCsv, nativeImportLabel, writeSetupTableCsv } from '../utils/setupTableCsv2027';
 import { setupViewColumns } from './setupTableColumns2027';
 
@@ -137,6 +138,7 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
         event.preventDefault();
         if (!editor) return;
         const row = Object.fromEntries(columns.map(([key]) => [key, (editor.row[key] ?? '').trim()]));
+        if (name === 'groups' && editor.index < 0) row.Code = nextGroupCode(row.Name, data.groups);
         if (name === 'subjects') row.Periods = subjectPeriods.map(entry => `${entry.mode}:${entry.periods}`).join(';');
         if (name === 'programmes') {
             const subjects = new Map(data.subjects.map(subject => [subject.CourseCode, subject.CourseSubjectName]));
@@ -178,7 +180,7 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
                             });
                         }} />
                     <button type="button" className={compactButton} onClick={() => importControl.current?.click()}>Import CSV</button>
-                    <button type="button" className={compactButton} disabled={!rows.length} onClick={() => downloadCsv(`${name}-2027.csv`, writeSetupTableCsv(name, rows.map(item => item.row)))}>
+                    <button type="button" className={compactButton} disabled={!rows.length} onClick={() => downloadCsv(`${name}-2027.csv`, writeSetupTableCsv(name, rows.map(item => item.row), data))}>
                         {filtering ? 'Export filtered CSV' : 'Export CSV'}
                     </button>
                     <button type="button" className={compactButton} onClick={() => downloadCsv(`${name}-template.csv`, writeSetupTableCsv(name, []))}>Template</button>
@@ -249,7 +251,7 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
             {editor && (
                 <form onSubmit={saveRow} className="border-y border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/60">
                     <h5 ref={editorHeading} tabIndex={-1} className="mb-3 text-sm font-semibold">{editor.index < 0 ? 'New entry' : 'Edit entry'}</h5>
-                    <div className="grid gap-3 md:grid-cols-2">
+                    {name === 'groups' ? <GroupFields2027 data={data} row={editor.row} onChange={row => setEditor({ ...editor, row })} /> : <div className="grid gap-3 md:grid-cols-2">
                         {columns.filter(([key]) => key !== 'SubjectNames' && key !== 'SourceCode' && (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Curricula', 'Grades', 'Periods'].includes(key))).map(([key, label]) => {
                             const listReference = listReferences[key];
                             const reference = (key !== primaryField || name === 'allocations') && references[key];
@@ -258,16 +260,9 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
                                 (key === 'Grade' && gradeLinks.length > 0);
                             const update = (next: string) => {
                                 const row = { ...editor.row, [key]: next };
-                                if (name === 'groups' && key === 'Programme' &&
-                                    !programmeAllowsMode(data, data.programmes.find(item => item.Code === next), row.Mode)) row.Mode = '';
                                 setEditor({ ...editor, row });
                             };
                             const options = reference ? data[reference[0]].filter(row => {
-                                if (key === 'Programme' && name === 'groups') return row.AcademicYear === setupYear && programmeModes(data, row)?.length !== 0;
-                                if (key === 'Mode' && name === 'groups') {
-                                    const programme = data.programmes.find(programme => programme.Code === editor.row.Programme);
-                                    return programmeAllowsMode(data, programme, row.Mode);
-                                }
                                 if (key === 'Teacher') {
                                     const owner = data.groups.find(group => group.Code === editor.row.Class);
                                     return splitValues(row.Programmes).includes(owner?.Programme ?? '');
@@ -315,7 +310,7 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
                                 </div>
                             </fieldset>;
                         })}
-                    </div>
+                    </div>}
                     {name === 'subjects' && <div className="mt-4 space-y-4">
                         <SubjectPeriodsFields modes={data.modes.map(row => row.Mode)} entries={subjectPeriods} onChange={setSubjectPeriods} />
                         <section aria-label="Programme links" className="space-y-2 rounded-md border border-slate-200 p-3 text-sm dark:border-slate-700">
@@ -658,7 +653,7 @@ export default function AcademicSetup2027() {
         try {
             const result = importSetupTableCsv(name, await upload.text(), data);
             if (!result.count) throw new Error(name === 'groups'
-                ? 'This file has no 2027 class groups. Export Class Groups with 2027 selected in AI Studio.'
+                ? 'This file has no 2027 groups. Check the Groups template.'
                 : 'The CSV has no entries that match the current 2027 setup.');
             if (name === 'grades') {
                 const existing = new Set(data.grades.map(row => row.Grade));
@@ -675,14 +670,6 @@ export default function AcademicSetup2027() {
             setError(message);
             announceSave('Academic Setup', 'error', message);
         }
-    }
-
-    function autoLink() {
-        const result = linkClassGroups(data);
-        setError('');
-        setNotice('');
-        if (result.linked) setData({ ...data, groups: result.groups });
-        setStepNotice(`${result.linked} class groups updated · ${result.unresolved} need a programme selected.`);
     }
 
     function autoLinkRecords(name: 'programmes' | 'phases' | 'teachers') {
@@ -799,10 +786,7 @@ export default function AcademicSetup2027() {
                             onApply={(next, message) => { setSaveError(''); setData(next); setStepNotice(message); setError(''); setNotice(''); }} />}
                         {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">
                                 <SetupTable name={name} data={data} onRemoveGrade={deleteGrade} onRemoveCurriculum={deleteCurriculum} onRemoveAll={removeAllRows} onOpenLatest={() => openLatest()} onImport={upload => importStep(name, upload)} downloadCsv={downloadCsv}
-                                    actions={name === 'groups' ? (
-                                        <button type="button" className={compactButton} disabled={!data.groups.length || !data.programmes.length}
-                                            onClick={autoLink}>Auto-Link Programmes</button>
-                                    ) : name === 'programmes' || name === 'phases' || name === 'teachers' ? (
+                                    actions={name === 'programmes' || name === 'phases' || name === 'teachers' ? (
                                         <div className="flex flex-wrap items-center gap-2">
                                             {name === 'programmes' && <button type="button" className={compactButton} onClick={() => {
                                                 setBaseTable('programmeRules');
@@ -821,7 +805,7 @@ export default function AcademicSetup2027() {
                                                 </select>
                                             </label>
                                             <button type="button" className={primary} disabled={!data.groups.length || !data.teachers.length} onClick={autoAllocate}>Auto-Allocate</button>
-                                            {(!data.groups.length || !data.teachers.length) && <p className="w-full text-sm text-slate-600 dark:text-slate-300">Add class groups in step 4 and link teachers to programmes in step 6.</p>}
+                                            {(!data.groups.length || !data.teachers.length) && <p className="w-full text-sm text-slate-600 dark:text-slate-300">Add groups in step 4 and link teachers to programmes in step 6.</p>}
                                         </div>
                                     ) : undefined}
                                     onChange={rows => { setSaveError(''); setData(previous => ({ ...previous, [name]: rows })); setNotice(''); setError(''); }} />

@@ -133,28 +133,26 @@ test('imports individual CSVs into the nine-step academic setup', async ({ page 
     "Subjects": "CourseCode,CourseSubjectName,Type,TeamName,TeamLeader,Curricula,Grades,Periods\nS1,Mathematics,Core,,,Demo Curriculum,5,Live:4\nS2,Science,Core,,,Demo Curriculum,5,Live:4",
   });
   await expect(steps.getByRole('button', { name: /Summary & Audit/ })).toBeDisabled();
-  await expect(steps.getByRole('button', { name: /Class Groups/ })).toBeEnabled();
+  await expect(steps.getByRole('button', { name: /Groups/ })).toBeEnabled();
   await expect(page.getByText('3 of 8 steps complete')).toBeVisible();
   const upload = async (section: string, content: string) => {
     await steps.getByRole('button', { name: new RegExp(section) }).click();
-    await page.getByLabel(`Import AI Studio ${section} CSV`, { exact: true }).setInputFiles({
+    await page.getByLabel(section === 'Groups' ? 'Import Groups CSV' : `Import AI Studio ${section} CSV`, { exact: true }).setInputFiles({
       name: 'fixture.csv', mimeType: 'text/csv', buffer: Buffer.from(content),
     });
   };
-  await upload('Class Groups', [
+  await upload('Groups', [
     'name,program,mode,learnerCapacity,subjects,academicYear,addToTimetable',
-    'Class A,P1,Live,18,S1,2027 SH Jan-Dec,true',
+    'Class A,P1,Live,18,S1;S2,2027 SH Jan-Dec,true',
     'Class B,P1,Live,18,,2027 SH Jan-Dec,true',
     'Old class,P1,Live,20,,2026,true',
   ].join('\n'));
   await expect(page.getByText('2 imported · 1 rows skipped.')).toBeVisible();
-  const groupTable = page.getByRole('region', { name: 'Class Groups table' });
+  const groupTable = page.getByRole('region', { name: 'Groups table' });
   await expect(groupTable.getByRole('columnheader', { name: 'Learners' })).toBeVisible();
-  await page.getByRole('button', { name: 'Auto-Link Programmes', exact: true }).click();
-  await expect(page.getByText('1 class groups updated · 0 need a programme selected.')).toBeVisible();
-  await expect(groupTable.getByRole('row', { name: /Class A/ }).getByRole('cell', { name: '2', exact: true })).toBeVisible();
+  await expect(groupTable.getByRole('row', { name: /Class A/ })).toContainText('Mathematics, Science');
   await expect(groupTable.getByRole('cell', { name: '18', exact: true })).toHaveCount(2);
-  await page.getByRole('region', { name: 'Class Groups', exact: true }).getByRole('combobox', { name: 'Delivery mode', exact: true }).selectOption('Live');
+  await page.getByRole('region', { name: 'Groups', exact: true }).getByRole('combobox', { name: 'Delivery mode', exact: true }).selectOption('Live');
   await expect(page.getByRole('button', { name: 'Clear filters', exact: true })).toBeVisible();
   await expect(groupTable.getByRole('cell', { name: 'Class A', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
@@ -165,14 +163,20 @@ test('imports individual CSVs into the nine-step academic setup', async ({ page 
   await page.getByRole('button', { name: 'Export filtered CSV', exact: true }).click();
   const exported = await download;
   expect(exported.suggestedFilename()).toBe('groups-2027.csv');
+  expect((await readFile((await exported.path())!, 'utf8')).split('\r\n')).toEqual([
+    '"Programme","Mode","GroupName","Learners","GroupCode","Subjects"',
+    '"P1","Live","Class B","18","class-b","S1;S2"',
+  ]);
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
   await expect(groupTable.getByRole('cell', { name: 'Class A', exact: true })).toBeVisible();
   const template = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Template', exact: true }).click();
-  expect((await template).suggestedFilename()).toBe('groups-template.csv');
-  await page.getByLabel('Import AI Studio Class Groups CSV', { exact: true }).setInputFiles({
+  const groupTemplate = await template;
+  expect(groupTemplate.suggestedFilename()).toBe('groups-template.csv');
+  expect(await readFile((await groupTemplate.path())!, 'utf8')).toBe('"Programme","Mode","GroupName","Learners"');
+  await page.getByLabel('Import Groups CSV', { exact: true }).setInputFiles({
     name: 'groups-2027.csv', mimeType: 'text/csv',
-    buffer: Buffer.from('Code,Name,Programme,Mode,Learners,Subjects\nclass-b,Class B,P1,Live,19,'),
+    buffer: Buffer.from('Programme,Mode,GroupName,Learners\nP1,Live,Class B,19'),
   });
   await expect(groupTable.getByRole('cell', { name: '19', exact: true })).toBeVisible();
   await upload('Hierarchy', 'ID,PositionName,ReportsTo,Permissions\ninst,Teacher,None,');
@@ -295,18 +299,18 @@ test('generates programmes from curriculum grades and protects existing class li
     name: 'subjects.csv', mimeType: 'text/csv', buffer: Buffer.from('CourseCode,Periods\nS1,Live:6;Flipped Morning:4'),
   });
   await expect(subjects.getByText('Live: 6', { exact: true })).toBeVisible();
-  await steps.getByRole('button', { name: /Class Groups/ }).click();
-  const groupImport = page.getByLabel('Import AI Studio Class Groups CSV');
+  await steps.getByRole('button', { name: /Groups/ }).click();
+  const groupImport = page.getByLabel('Import Groups CSV');
   const uploadClass = async (mode: string) => groupImport.setInputFiles({
     name: 'classes.csv', mimeType: 'text/csv',
-    buffer: Buffer.from(`name,program,mode,learnerCapacity,subjects,academicYear,addToTimetable\nGroup A,KEEP-P5,${mode},20,,2027 SH Jan-Dec,true`),
+    buffer: Buffer.from(`Programme,Mode,GroupName,Learners\nKEEP-P5,${mode},Group A,20`),
   });
   await uploadClass('Flipped Morning');
   await expect(page.getByRole('alert')).toContainText('outside the rules');
   await uploadClass('Live');
   await expect(steps.getByRole('button', { name: /Hierarchy/ })).toHaveAttribute('aria-current', 'step');
-  await steps.getByRole('button', { name: /Class Groups/ }).click();
-  await expect(page.getByRole('region', { name: 'Class Groups table' }).getByRole('cell', { name: 'Group A' })).toBeVisible();
+  await steps.getByRole('button', { name: /Groups/ }).click();
+  await expect(page.getByRole('region', { name: 'Groups table' }).getByRole('cell', { name: 'Group A' })).toBeVisible();
   await steps.getByRole('button', { name: /Base Items/ }).click();
   await rules.getByRole('checkbox', { name: 'Grade 5: Live' }).uncheck();
   await rules.getByRole('checkbox', { name: 'Grade 5: Flipped Morning' }).check();
@@ -350,7 +354,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
     'Academic years': 'Year\n2027 SH Jan-Dec',
     Curricula: 'ID,CurriculumName\nBIC,British International\nCAPS,CAPS',
     Grades: 'Grade\n5',
-    'Delivery modes': 'Mode\nLive\nSelf-Paced',
+    'Delivery modes': 'Mode\nLive\nSelf-Paced\nFlipped Morning',
   });
   await button('Programme Rules').click();
   await expect(button('Prefill from programmes')).toHaveCount(0);
@@ -367,7 +371,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(generated).toContainText('Self-Paced');
   await button('Next · Subjects').click();
   await currentStep(/Subjects/);
-  await expect(steps.getByRole('button', { name: /Class Groups/ })).toBeDisabled();
+  await expect(steps.getByRole('button', { name: /Groups/ })).toBeDisabled();
   await button('Add entry').click();
   const subjectEditor = page.locator('form').filter({ has: page.getByRole('heading', { name: 'New entry' }) });
   await subjectEditor.getByRole('textbox', { name: 'Subject code', exact: true }).fill('MTH');
@@ -378,8 +382,17 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await subjectEditor.getByRole('spinbutton', { name: 'Weekly periods for Self-Paced', exact: true }).fill('2');
   await expect(subjectEditor.getByRole('region', { name: 'Programme links' })).toContainText('CAPS · 5');
   await button('Apply entry').click();
-  await currentStep(/Class Groups/);
-  await importTable('AI Studio Class Groups', 'Code,Name,Programme,Mode,Learners\nG1,CAPS-5-Y27 Class A,,Live,20');
+  await currentStep(/Groups/);
+  await button('Add entry').click();
+  await expect(page.locator('form').getByRole('combobox', { name: 'Delivery mode', exact: true })).toBeDisabled();
+  await page.locator('form').getByRole('combobox', { name: 'Programme', exact: true }).selectOption('CAPS-5-Y27');
+  const modes = page.locator('form').getByRole('combobox', { name: 'Delivery mode', exact: true });
+  await expect(modes.getByRole('option')).toHaveText(['Select a delivery mode', 'Live', 'Self-Paced']);
+  await modes.selectOption('Live');
+  await expect(page.getByRole('region', { name: 'Group subjects' })).toContainText('Math');
+  await page.getByRole('textbox', { name: 'Group name', exact: true }).fill('CAPS Class A');
+  await page.getByRole('spinbutton', { name: 'Learners', exact: true }).fill('20');
+  await button('Apply entry').click();
   await currentStep(/Hierarchy/);
   await importTable('AI Studio Hierarchy', 'Code,Name\nTEACH,Teacher');
   await currentStep(/Teachers/);
@@ -406,7 +419,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await steps.getByRole('button', { name: /Phases/ }).click();
   await expect(page.getByRole('region', { name: 'Phases table' }).getByRole('row', { name: /Example Phase/ })).toContainText('CAPS-5-Y27');
   await steps.getByRole('button', { name: /Allocations/ }).click();
-  await expect(page.getByRole('region', { name: 'Allocations table' }).getByRole('row', { name: /G1/ })).toContainText('Example Teacher');
+  await expect(page.getByRole('region', { name: 'Allocations table' }).getByRole('row', { name: /CAPS Class A/ })).toContainText('Example Teacher');
 });
 
 test('keeps task additions, edits and deletions after reload', async ({ page }) => {
@@ -450,7 +463,7 @@ test('removes all rows from each Base Items table after confirmation', async ({ 
     'Academic years': 'Year\n2027 SH Jan-Dec\n2028',
     Curricula: 'ID,CurriculumName\nC,Example Curriculum',
     Grades: 'Grade\nGrade 2\nGrade 10',
-    'Delivery modes': 'Mode\nLive\nSelf-Paced',
+    'Delivery modes': 'Mode\nLive\nSelf-Paced\nFlipped Morning',
   });
   await tabs.getByRole('button', { name: 'Grades', exact: true }).click();
   await page.getByPlaceholder('Search grades').fill('Grade 2');

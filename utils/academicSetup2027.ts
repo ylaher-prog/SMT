@@ -77,7 +77,7 @@ export const setupSteps: { title: string; collections: CollectionName[]; descrip
     { title: 'Base Items', collections: ['years', 'curricula', 'grades', 'modes'], description: 'Set the academic years, curricula, grades, and delivery modes.', guide: 'Import a CSV in each Base Items table or add the records individually. Use Programme Rules to choose each curriculum’s grades and delivery modes.' },
     { title: 'Programmes', collections: ['programmes'], description: 'Link each programme to an academic year, curriculum, grade, and subjects.', guide: 'Review the programmes generated from your rules. You can add subject links in the next step.' },
     { title: 'Subjects', collections: ['subjects'], description: 'Link subjects to programmes and set weekly periods by delivery mode.', guide: 'Use one CSV row per subject. In the Periods column, enter mode and count pairs such as Live:4;Self-Paced:2.' },
-    { title: 'Class Groups', collections: ['groups'], description: 'Set up class groups for the 2027 programmes.', guide: 'Import the AI Studio Class Groups CSV. Match each class to a programme, choose its delivery mode, and check inherited subjects.' },
+    { title: 'Groups', collections: ['groups'], description: 'Create groups from your programmes.', guide: 'Choose a programme and an allowed delivery mode. Review its subjects, then enter the group name and learner count. The CSV template uses programme codes, and subjects are inherited.' },
     { title: 'Hierarchy', collections: ['positions'], description: 'Define staff positions and reporting lines.', guide: 'Import or add staff positions and check their reporting lines before adding teachers.' },
     { title: 'Teachers', collections: ['teachers'], description: 'Add staff who will teach or lead a phase.', guide: 'Import the teacher roster, assign positions, and link available teachers to each programme that has classes.' },
     { title: 'Phases', collections: ['phases'], description: 'Group grades into phases and assign phase leads.', guide: 'Add phases, select their grades or programmes, and choose an existing teacher as phase lead.' },
@@ -277,6 +277,14 @@ export function synchronizeProgrammes(data: SetupData): SetupData {
 
 export const classSubjects = (group?: SetupRow, programme?: SetupRow) =>
     [...new Set(splitValues(group?.Subjects?.trim() || programme?.SubjectCodes))];
+
+export function nextGroupCode(name: string, groups: Iterable<SetupRow>) {
+    const used = new Set(Array.from(groups, row => row.Code.toLowerCase()));
+    const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 120) || 'group';
+    let code = base;
+    for (let suffix = 2; used.has(code); suffix++) code = `${base}-${suffix}`;
+    return code;
+}
 
 export function subjectTeams(data: SetupData) {
     const teams = new Map<string, { members: string[]; leads: string[] }>();

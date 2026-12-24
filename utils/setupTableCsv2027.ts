@@ -1,5 +1,6 @@
 import { importAiStudioSetup } from './aiStudioSetup2027';
-import { periodLimits, setupCollections, type CollectionName, type SetupData, type SetupRow } from './academicSetup2027';
+import { classSubjects, nextGroupCode, periodLimits, programmeAllowsMode, setupCollections, setupYear, type CollectionName, type SetupData, type SetupRow } from './academicSetup2027';
+import { normalized, programmeCandidates } from './allocation2027';
 import { combinedSubjectPeriodRows, mergeSubjectPeriods, writeCsvRows } from './subjectPeriods2027';
 import { readCsv } from './readCsv';
 
@@ -12,13 +13,21 @@ export function isNativeImport(name: CollectionName): name is keyof typeof nativ
 }
 
 export const nativeImportLabel = (name: CollectionName) => isNativeImport(name)
-    ? `Import AI Studio ${nativeImports[name]} CSV` : undefined;
+    ? name === 'groups' ? 'Import Groups CSV' : `Import AI Studio ${nativeImports[name]} CSV` : undefined;
 
 const subjectCsvFields = ['CourseCode', 'CourseSubjectName', 'Type', 'Curricula', 'Grades'];
 const subjectHeaders = [...subjectCsvFields, 'Periods'];
 const legacySubjectHeaders = [...subjectCsvFields, 'Mode', 'WeeklyPeriods', 'Team', 'TeamName', 'TeamLeader'];
+const groupHeaders = ['Programme', 'Mode', 'GroupName', 'Learners'];
+const groupExportHeaders = [...groupHeaders, 'GroupCode', 'Subjects'];
 
-export function writeSetupTableCsv(name: CollectionName, rows: SetupRow[]) {
+export function writeSetupTableCsv(name: CollectionName, rows: SetupRow[], data?: SetupData) {
+    if (name === 'groups') {
+        if (!data) return writeCsvRows([groupHeaders]);
+        const programmes = new Map(data.programmes.map(programme => [programme.Code, programme]));
+        return writeCsvRows([groupExportHeaders, ...rows.map(group => [group.Programme ?? '', group.Mode, group.Name,
+            group.Learners, group.Code, classSubjects(group, programmes.get(group.Programme)).join(';')])]);
+    }
     if (name === 'subjects') {
         return writeCsvRows([subjectHeaders, ...rows.map(row => [
             ...subjectCsvFields.map(field => row[field] ?? ''),
@@ -32,9 +41,46 @@ export function writeSetupTableCsv(name: CollectionName, rows: SetupRow[]) {
     )].join('\r\n');
 }
 
+function importGroups(header: string[], rows: string[][], data: SetupData) {
+    const columns = header.map(field => groupExportHeaders.find(key => normalized(key) === normalized(field)));
+    if (columns.includes(undefined) || new Set(columns).size !== columns.length || groupHeaders.some(field => !columns.includes(field))) {
+        throw new Error('Use the Groups template with Programme, Mode, GroupName and Learners.');
+    }
+    const groups = new Map(data.groups.map(row => [normalized(row.Code), row]));
+    const programmes = new Map(data.programmes.filter(row => row.AcademicYear === setupYear).map(row => [normalized(row.Code), row]));
+    const modes = new Map(data.modes.map(row => [normalized(row.Mode), row.Mode]));
+    const updated = new Set<string>();
+
+    for (const [index, values] of rows.entries()) {
+        const line = index + 2;
+        if (values.length !== columns.length) throw new Error(`Row ${line} has the wrong number of columns.`);
+        const row = Object.fromEntries(columns.map((key, i) => [key!, values[i]]));
+        const candidates = row.Programme ? programmeCandidates(row.Programme, data.programmes) : [];
+        const programme = programmes.get(normalized(row.Programme)) ?? (candidates.length === 1 ? candidates[0] : undefined);
+        if (!programme) throw new Error(`Row ${line} needs a valid 2027 programme code.`);
+        const mode = modes.get(normalized(row.Mode));
+        if (!mode || !programmeAllowsMode(data, programme, mode)) throw new Error(`Row ${line}: ${row.Mode || 'Blank mode'} is outside the rules for ${programme.Code}.`);
+        if (!row.GroupName || !/^\d{1,5}$/.test(row.Learners)) throw new Error(`Enter a group name and learner count on row ${line}.`);
+        const matching = row.GroupCode ? [] : [...groups.values()].filter(group => group.Programme === programme.Code &&
+            group.Mode === mode && normalized(group.Name) === normalized(row.GroupName));
+        if (matching.length > 1) throw new Error(`Row ${line} matches multiple groups. Export Groups and use the GroupCode column.`);
+        const prior = row.GroupCode ? groups.get(normalized(row.GroupCode)) : matching[0];
+        const code = prior?.Code ?? (row.GroupCode || nextGroupCode(row.GroupName, groups.values()));
+        const key = normalized(code);
+        if (updated.has(key)) throw new Error(`Row ${line} repeats group ${code}.`);
+        groups.set(key, { Code: code, Name: row.GroupName, Programme: programme.Code, Mode: mode,
+            Learners: row.Learners, Subjects: prior?.Programme === programme.Code ? prior.Subjects ?? '' : '' });
+        updated.add(key);
+    }
+    return { data: { ...data, groups: [...groups.values()] }, count: rows.length, skipped: 0 };
+}
+
 export function importSetupTableCsv(name: CollectionName, csv: string, data: SetupData) {
     const [rawHeader, ...rows] = readCsv(csv);
     if (!rawHeader?.length) throw new Error('Choose a CSV with column headings.');
+    if (name === 'groups' && rawHeader.some(field => normalized(field) === 'groupname' || normalized(field) === 'groupcode')) {
+        return importGroups(rawHeader, rows, data);
+    }
     const header = name === 'subjects' ? rawHeader.map(field =>
         legacySubjectHeaders.find(column => column.toLowerCase() === field.toLowerCase()) ?? field) : rawHeader;
     if (name === 'subjects' && (header.includes('Mode') || header.includes('WeeklyPeriods'))) {

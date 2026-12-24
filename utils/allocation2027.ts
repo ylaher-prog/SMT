@@ -18,24 +18,19 @@ export function programmeCandidates(input: string, programmes: SetupRow[], class
     });
 }
 
-export function linkClassGroups(data: SetupData, keepClassSubjects = false) {
-    let linked = 0;
-    let unresolved = 0;
+function linkClassGroups(data: SetupData) {
+    let changed = false;
     const groups = data.groups.map(group => {
         const candidates = programmeCandidates(group.Programme, data.programmes, group.Name);
         if (candidates.length !== 1 || !programmeAllowsMode(data, candidates[0], group.Mode)) {
-            unresolved++;
             return group;
         }
         const programme = candidates[0];
-        const currentSubjects = group.Subjects ?? '';
-        const subjects = !keepClassSubjects && currentSubjects
-            ? [...new Set([...classSubjects(group), ...classSubjects(undefined, programme)])].join(';') : currentSubjects;
-        if (programme.Code === group.Programme && subjects === currentSubjects) return group;
-        linked++;
-        return { ...group, Programme: programme.Code, Subjects: subjects };
+        if (programme.Code === group.Programme) return group;
+        changed = true;
+        return { ...group, Programme: programme.Code };
     });
-    return { groups, linked, unresolved };
+    return changed ? groups : data.groups;
 }
 
 export function allocateProgrammes(data: SetupData, programmeCode = '') {
@@ -185,8 +180,8 @@ export function updateSetupLinks(data: SetupData, previous: SetupData): SetupDat
         if (programmes.linked) data = { ...data, programmes: programmes.rows };
     }
     if (programmesChanged || data.groups !== previous.groups) {
-        const result = linkClassGroups(data, true);
-        if (result.linked) data = { ...data, groups: result.groups };
+        const groups = linkClassGroups(data);
+        if (groups !== data.groups) data = { ...data, groups };
     }
     if (programmesChanged || data.phases !== previous.phases) {
         const phases = linkSetupRecords('phases', data);

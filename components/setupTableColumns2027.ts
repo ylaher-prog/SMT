@@ -47,11 +47,11 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
                 field('Grades', true, true), derived('ProgrammeLinks', 'Programmes', row => (subjectProgrammes.get(row.CourseCode) ?? []).join(';'), { filter: true, list: true }),
                 derived('Periods', 'Weekly periods', row => row.Periods ?? '')];
         case 'groups':
-            return [field('Code'), field('Name'), field('Programme', true),
-                derived('Curriculum', 'Curriculum', row => programmes.get(row.Programme)?.Curriculum ?? '', { filter: true }),
-                derived('Grade', 'Grade', row => programmes.get(row.Programme)?.Grade ?? '', { filter: true }),
-                field('Mode', true), field('Learners', false, false, true),
-                derived('SubjectCount', 'Subjects', row => String(classSubjects(row, programmes.get(row.Programme)).length), { numeric: true })];
+            return [derived('Name', 'Group name', row => row.Name),
+                derived('Programme', 'Programme', row => programmes.get(row.Programme)?.ProgramName ?? row.Programme ?? '', { filter: true }),
+                field('Mode', true), derived('Subjects', 'Subjects', row => classSubjects(row, programmes.get(row.Programme))
+                    .map(code => subjects.get(code)?.CourseSubjectName ?? code).join(';'), { list: true }),
+                field('Learners', false, false, true)];
         case 'positions':
             return [field('Code'), field('Name'), derived('Manager', 'Reports to', row => positions.get(row.Manager)?.Name ?? row.Manager ?? '', { filter: true })];
         case 'teachers':
