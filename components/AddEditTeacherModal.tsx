@@ -292,7 +292,7 @@ const AddEditTeacherModal: React.FC<AddEditTeacherModalProps> = ({ isOpen, onClo
 
             <Fieldset legend="Specialties & Preferences">
                 <MultiSelectFilter field label="Specialties"
-                    options={[...new Set(subjects.map(subject => subject.name))].map(name => ({ id: name, name }))}
+                    options={[...new Set<string>(subjects.map(subject => subject.name))].map(name => ({ id: name, name }))}
                     selected={formData.specialties}
                     onChange={specialties => setFormData(prev => ({ ...prev, specialties }))} />
                 <div className="mt-4">

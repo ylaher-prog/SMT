@@ -315,11 +315,11 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                                 const scoped = name === 'phases' && key === 'Programmes';
                                 const candidates = scoped ? data.programmes.filter(programme => programme.AcademicYear === setupYear &&
                                     programmeModes(data, programme)?.length !== 0 && curricula.has(programme.Curriculum)) : data[collection];
-                                return <MultiSelectFilter key={key} label={label} field disabled={scoped && !curricula.size}
+                                return <div key={key}><MultiSelectFilter label={label} field disabled={scoped && !curricula.size}
                                     emptyLabel={scoped && !curricula.size ? 'Select curricula first' : undefined}
                                     colourKind={key === 'Curricula' ? 'curriculum' : undefined}
                                     options={candidates.map(row => ({ id: row[keyField], name: optionLabel(row, row[keyField]), colourValue: row.ID }))}
-                                    selected={splitValues(value)} onChange={values => update(values.join(';'))} />;
+                                    selected={splitValues(value)} onChange={values => update(values.join(';'))} /></div>;
                             }
                             return <label key={key} className="text-sm font-medium">{key === 'Manager' ? 'Reports to' : label}
                                 {fixed ? <input className={fieldStyle} readOnly value={value} /> : reference ? <select className={fieldStyle} value={value} onChange={event => update(event.target.value)}>

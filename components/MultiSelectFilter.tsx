@@ -30,14 +30,14 @@ export default function MultiSelectFilter({ label, colourKind, options, selected
     useEffect(() => {
         if (!expanded) return;
         searchInput.current?.focus();
-        function dismiss(event: PointerEvent) {
+        function dismiss(event: MouseEvent) {
             if (!container.current?.contains(event.target as Node)) {
                 setOpen(false);
                 setSearch('');
             }
         }
-        document.addEventListener('pointerdown', dismiss);
-        return () => document.removeEventListener('pointerdown', dismiss);
+        document.addEventListener('click', dismiss);
+        return () => document.removeEventListener('click', dismiss);
     }, [expanded]);
 
     const optionLabel = (optionId: string) => {

@@ -66,7 +66,7 @@ const AddEditClassGroupModal: React.FC<AddEditClassGroupModalProps> = ({ isOpen,
         );
     }, [formData.grade, formData.curriculumId, academicStructure.subjects]);
 
-    const subjectGroups = useMemo(() => {
+    const subjectGroups: { core: Subject[]; groupedElectives: Record<string, Subject[]> } = useMemo(() => {
         const core = availableSubjects.filter(s => s.category === SubjectCategory.Core);
         const electives = availableSubjects.filter(s => s.category === SubjectCategory.Elective);
         
@@ -250,9 +250,9 @@ const AddEditClassGroupModal: React.FC<AddEditClassGroupModalProps> = ({ isOpen,
                                                     ))}
                                                 </div>
                                             </fieldset>
-                                        ) : <MultiSelectFilter key={groupName} field label={groupName} options={subjectsInGroup}
+                                        ) : <div key={groupName}><MultiSelectFilter field label={groupName} options={subjectsInGroup}
                                             selected={formData.subjectIds.filter(id => subjectsInGroup.some(subject => subject.id === id))}
-                                            onChange={selected => replaceSubjects(subjectsInGroup, selected)} />
+                                            onChange={selected => replaceSubjects(subjectsInGroup, selected)} /></div>
                                     ))}
                                 </div>
                             </div>
