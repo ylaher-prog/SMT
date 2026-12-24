@@ -497,8 +497,19 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(phaseHead).toHaveCount(0);
   await importTable('AI Studio Teachers', 'Code,Name,Position,TeachingSubjects\nT1,Example Teacher,TEACH-01,MTH');
   await expect(phaseHead.getByRole('option')).toHaveText(['Select a Phase Head', 'Example Teacher · T1']);
-  await button('Edit T1').click();
   const teacherForm = page.locator('form');
+  await button('Edit T2').click();
+  await expect(teacherForm.locator('fieldset > legend')).toHaveText([
+    'Teacher details', 'Employment', 'Teaching assignments', 'Workload', 'Weekly period limits by delivery mode',
+  ]);
+  const birthDate = teacherForm.getByLabel('Date of birth', { exact: true });
+  const joinedDate = teacherForm.getByLabel('Joined date', { exact: true });
+  await expect(birthDate).toHaveValue('');
+  await expect(joinedDate).toHaveValue('');
+  await teacherForm.getByRole('textbox', { name: 'Teacher name', exact: true }).fill('Classroom Teacher');
+  await button('Apply entry').click();
+  await expect(page.getByRole('cell', { name: 'Classroom Teacher', exact: true })).toBeVisible();
+  await button('Edit T1').click();
   const phasePicker = teacherForm.getByRole('button', { name: 'Phase code', exact: true });
   const subjectPicker = teacherForm.getByRole('button', { name: 'Teaching subjects (optional)', exact: true });
   const phaseChoice = teacherForm.getByRole('checkbox', { name: 'PH1 · Example Phase' });
@@ -577,6 +588,10 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(teacherRow).toContainText('Live: 10');
   await expect(teacherRow.getByRole('cell', { name: 'MTH', exact: true })).toHaveCount(0);
   await expect(teacherRow.getByRole('cell', { name: '0-100', exact: true })).toBeVisible();
+  await button('Edit T2').click();
+  await expect(birthDate).toHaveValue('');
+  await expect(joinedDate).toHaveValue('');
+  await button('Cancel').click();
   await steps.getByRole('button', { name: /Allocations/ }).click();
   await button('Auto-Allocate').click();
   await expect(page.getByText('0 open slots filled · 0 need linked teachers · 1 exceed capacity.')).toBeVisible();

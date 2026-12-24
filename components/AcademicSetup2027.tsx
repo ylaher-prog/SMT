@@ -10,7 +10,7 @@ import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, defaultTeacherLearnerLimit, employmentStatuses, gradeReferences, isTeacherAvailable, nextSetupCode, phaseCurricula, phaseHeadTeachers, phaseTeachingSubjectCodes, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherFields, teacherLearnerRanges, teacherProgrammeCodes, usesScheduledPeriods, validReportingLine,
+    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, defaultTeacherLearnerLimit, employmentStatuses, gradeReferences, isTeacherAvailable, nextSetupCode, phaseCurricula, phaseHeadTeachers, phaseTeachingSubjectCodes, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherLearnerRanges, teacherProgrammeCodes, usesScheduledPeriods, validReportingLine,
     type BaseItemCollection, type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
 import { allocateProgrammes, linkSetupRecords, subjectMatchesProgramme, updateSetupLinks } from '../utils/allocation2027';
@@ -26,6 +26,13 @@ const collectionLabels: Record<BaseItemCollection, string> = {
     years: 'Academic years', curricula: 'Curricula', grades: 'Grades', modes: 'Delivery modes',
 };
 const isBaseItem = (name: CollectionName): name is BaseItemCollection => Object.hasOwn(collectionLabels, name);
+const teacherFormSections = [
+    { title: 'Teacher details', fields: ['Name', 'Email', 'Code', 'Gender', 'DateOfBirth'] },
+    { title: 'Employment', fields: ['Position', 'Status', 'JoinDate'] },
+    { title: 'Teaching assignments', fields: ['Phases', 'TeachingSubjects'] },
+    { title: 'Workload', fields: ['MaxLearners'] },
+] as const;
+
 const pageSize = 12;
 const baseItemColumns = new Intl.Collator(undefined, { numeric: true });
 const compactButton = 'inline-flex items-center rounded-md border border-slate-300 px-2.5 py-1.5 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
@@ -37,6 +44,7 @@ class SetupRequestError extends Error {
 
 type SaveResult = { ok: true } | { ok: false; message: string; status?: number };
 type EntryRemoval = SaveResult & { confirmation?: string };
+type SetupEditor = { index: number; row: SetupRow };
 type RemovableCollection = BaseItemCollection | 'subjects' | 'groups' | 'teachers';
 
 async function readSavedSetup(response: Response): Promise<Setup2027> {
@@ -74,7 +82,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
     const [entryRemoval, setEntryRemoval] = useState<EntryRemoval>();
     const [curriculumToRemove, setCurriculumToRemove] = useState<SetupRow>();
     const [removingGrade, setRemovingGrade] = useState(false);
-    const [editor, setEditor] = useState<{ index: number; row: SetupRow }>();
+    const [editor, setEditor] = useState<SetupEditor>();
     const viewColumns = useMemo(() => setupViewColumns(name, data), [name, data]);
     const gradeBlockers = confirmRemoveAll && name === 'grades' ? baseItemRemovalBlockers(data, 'grades') : [];
     const clearGradeLinks = gradeBlockers.length > 0;
@@ -219,6 +227,109 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
         setRecentGrades(new Set(addedGrades));
     }
 
+    function renderEditorField(editor: SetupEditor, key: string, label: string) {
+        const listReference = listReferences[key];
+        const reference = (key !== primaryField || name === 'allocations') && references[key];
+        const value = editor.row[key] ?? '';
+        const fixed = Boolean(managed && ['Code', 'AcademicYear', 'Curriculum', 'Grade'].includes(key)) ||
+            (key === 'Grade' && gradeLinks.length > 0);
+        const update = (next: string) => {
+            const row = { ...editor.row, [key]: next };
+            if (name === 'phases' && key === 'Curricula') {
+                const selected = new Set(splitValues(next));
+                const codes = new Set(splitValues(row.Programmes));
+                row.Programmes = data.programmes.filter(programme => codes.has(programme.Code) && selected.has(programme.Curriculum))
+                    .map(programme => programme.Code).join(';');
+            }
+            if (name === 'teachers' && key === 'Phases' && next !== value) {
+                const allowed = phaseTeachingSubjectCodes(next, data);
+                row.TeachingSubjects = splitValues(row.TeachingSubjects).filter(code => allowed.has(code)).join(';');
+            }
+            setEditor({ ...editor, row });
+        };
+        const source = reference && (key === 'Lead' ? phaseHeads : data[reference[0]]);
+        const options = source ? source.filter(row => {
+            if (key === 'Manager') return validReportingLine(positionParents, data.positions[editor.index]?.Code ?? '', row.Code);
+            if (key === 'Teacher') {
+                const owner = data.groups.find(group => group.Code === editor.row.Class);
+                return owner && isTeacherAvailable(row) && teacherProgrammeCodes(row, data).includes(owner.Programme) &&
+                    (!usesScheduledPeriods(owner.Mode) || (periodLimits(row.MaxPeriods).get(owner.Mode) ?? 0) > 0);
+            }
+            if (key !== 'Subject') return true;
+            const group = data.groups.find(group => group.Code === editor.row.Class);
+            const programme = data.programmes.find(programme => programme.Code === group?.Programme);
+            return classSubjects(group, programme).includes(row.CourseCode) && (!group || !usesScheduledPeriods(group.Mode) ||
+                (periodLimits(row.Periods).get(group.Mode) ?? 0) > 0);
+        }) : [];
+        const optionLabel = (row: SetupRow, code: string) => {
+            if (key === 'Manager') return positionLabels.get(code) ?? code;
+            const display = row.Name ?? row.ProgramName ?? row.CourseSubjectName ?? row[listReference?.[2] ?? ''];
+            return display && display !== code ? `${code} · ${display}` : code;
+        };
+        if (name === 'teachers' && key === 'MaxLearners') return <div key={key}>
+            <label className="text-sm font-medium">{label}
+                <select className={fieldStyle} value={value} aria-describedby="teacher-learner-limit"
+                    onChange={event => update(event.target.value)}>
+                    <option value="">Use default ({defaultTeacherLearnerLimit})</option>
+                    {value && !teacherLearnerRanges.has(value) && <option value={value}>{value} (existing limit)</option>}
+                    {[...teacherLearnerRanges.keys()].map(range => <option key={range} value={range}>{range}</option>)}
+                </select>
+            </label>
+            <p id="teacher-learner-limit" className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                Auto-Allocate uses the upper end of the range. 500+ has no learner limit.
+            </p>
+        </div>;
+        if (name === 'teachers' && key === 'Status') return <label key={key} className="text-sm font-medium">{label}
+            <select className={fieldStyle} value={value} onChange={event => update(event.target.value)}>
+                <option value="">Select employment status</option>
+                {value && !employmentStatuses.includes(value) && <option value={value}>{value}</option>}
+                {employmentStatuses.map(status => <option key={status} value={status}>{status}</option>)}
+            </select>
+        </label>;
+        if (name === 'teachers' && key === 'Email') return <label key={key} className="text-sm font-medium">{label}
+            <input type="email" className={fieldStyle} value={value} maxLength={254} onChange={event => update(event.target.value)} />
+        </label>;
+        if (name === 'teachers' && (key === 'JoinDate' || key === 'DateOfBirth')) return <div key={key}>
+            <label className="text-sm font-medium">{label}
+                <input type="date" className={fieldStyle} value={value} aria-describedby={`teacher-${key}-format`}
+                    onChange={event => update(event.target.value)} />
+            </label>
+            <p id={`teacher-${key}-format`} className="mt-1 text-xs text-slate-600 dark:text-slate-300">Optional · YYYY-MM-DD</p>
+        </div>;
+        if (name === 'teachers' && key === 'TeachingSubjects') {
+            const phases = editor.row.Phases ?? '';
+            const allowed = phaseTeachingSubjectCodes(phases, data);
+            const options = data.subjects.filter(row => allowed.has(row.CourseCode));
+            return <div key={key}><MultiSelectFilter label={label} field disabled={!phases}
+                emptyLabel={!phases ? 'Select phases first' : !options.length ? 'No subjects linked to these phases' : undefined}
+                options={options.map(row => ({ id: row.CourseCode, name: optionLabel(row, row.CourseCode) }))}
+                selected={splitValues(value)} onChange={values => update(values.join(';'))} /></div>;
+        }
+        if (listReference) {
+            const [collection, keyField] = listReference;
+            const curricula = new Set(splitValues(editor.row.Curricula));
+            const scoped = name === 'phases' && key === 'Programmes';
+            const candidates = scoped ? data.programmes.filter(programme => programme.AcademicYear === setupYear &&
+                programmeModes(data, programme)?.length !== 0 && curricula.has(programme.Curriculum)) : data[collection];
+            return <div key={key}><MultiSelectFilter label={label} field disabled={scoped && !curricula.size}
+                emptyLabel={scoped && !curricula.size ? 'Select curricula first' : undefined}
+                colourKind={key === 'Curricula' ? 'curriculum' : key === 'Phases' ? 'phase' : undefined}
+                options={candidates.map(row => ({ id: row[keyField], name: optionLabel(row, row[keyField]), colourValue: row.ID }))}
+                selected={splitValues(value)} onChange={values => update(values.join(';'))} /></div>;
+        }
+        return <label key={key} className="text-sm font-medium">{key === 'Manager' ? 'Reports to' : label}
+            {fixed ? <input className={fieldStyle} readOnly value={value} /> : reference ? <select className={fieldStyle} value={key === 'Lead' && !options.some(row => row.Code === value) ? '' : value} onChange={event => update(event.target.value)}>
+                <option value="">{key === 'Manager' ? hierarchyRoot : `Select ${label.toLowerCase()}`}</option>
+                {key !== 'Lead' && value && !options.some(row => row[reference[1]] === value) && <option value={value}>{value}</option>}
+                {options.map((row, index) => <option key={index} value={row[reference[1]]}>{optionLabel(row, row[reference[1]])}</option>)}
+            </select> : <input className={fieldStyle} value={value} maxLength={2400}
+                required={key === primaryField || (name === 'positions' && key === 'Name')} onChange={event => update(event.target.value)} />}
+        </label>;
+    }
+
+    const weeklyPeriodFields = periodField && <SubjectPeriodsFields modes={data.modes.map(row => row.Mode)}
+        entries={weeklyPeriods} onChange={setWeeklyPeriods} teacherLimits={name === 'teachers'} />;
+
     return (
         <section aria-label={title} className="min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -310,114 +421,24 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
             {actions && <div className="border-b border-slate-200 px-4 py-3 dark:border-slate-700">{actions}</div>}
             {editor && (
                 <form onSubmit={saveRow} className="border-y border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/60">
-                    <h5 ref={editorHeading} tabIndex={-1} className="mb-3 text-sm font-semibold">{editor.index < 0 ? 'New entry' : 'Edit entry'}</h5>
-                    {name === 'groups' ? <GroupFields2027 data={data} row={editor.row} onChange={row => setEditor({ ...editor, row })} /> : <div className="grid gap-3 md:grid-cols-2">
+                    <h5 ref={editorHeading} tabIndex={-1} className="mb-3 text-sm font-semibold">{editor.index < 0 ? 'New' : 'Edit'} {name === 'teachers' ? 'teacher' : 'entry'}</h5>
+                    {name === 'groups' && <GroupFields2027 data={data} row={editor.row} onChange={row => setEditor({ ...editor, row })} />}
+                    {name === 'teachers' && <div className="space-y-5">
+                        {teacherFormSections.map(({ title, fields }) => <fieldset key={title} className="min-w-0 border-t border-slate-200 pt-3 dark:border-slate-700">
+                            <legend className="pr-2 text-sm font-semibold">{title}</legend>
+                            <div className="grid gap-3 md:grid-cols-2">
+                                {fields.map(key => renderEditorField(editor, key, setupCollections.teachers.fields[key]))}
+                            </div>
+                            {title === 'Workload' && <div className="mt-3">{weeklyPeriodFields}</div>}
+                        </fieldset>)}
+                    </div>}
+                    {name !== 'teachers' && name !== 'groups' && <div className="grid gap-3 md:grid-cols-2">
                         {columns.filter(([key]) => key !== 'SubjectNames' && key !== 'SourceCode' &&
                             (name !== 'phases' || (key !== 'Grades' && (key !== 'Lead' || phaseHeads.length > 0))) &&
-                            (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Periods'].includes(key)) &&
-                            (name !== 'teachers' || teacherFields.some(field => field === key && field !== periodField))).map(([key, label]) => {
-                            const listReference = listReferences[key];
-                            const reference = (key !== primaryField || name === 'allocations') && references[key];
-                            const value = editor.row[key] ?? '';
-                            const fixed = Boolean(managed && ['Code', 'AcademicYear', 'Curriculum', 'Grade'].includes(key)) ||
-                                (key === 'Grade' && gradeLinks.length > 0);
-                            const update = (next: string) => {
-                                const row = { ...editor.row, [key]: next };
-                                if (name === 'phases' && key === 'Curricula') {
-                                    const selected = new Set(splitValues(next));
-                                    const codes = new Set(splitValues(row.Programmes));
-                                    row.Programmes = data.programmes.filter(programme => codes.has(programme.Code) && selected.has(programme.Curriculum))
-                                        .map(programme => programme.Code).join(';');
-                                }
-                                if (name === 'teachers' && key === 'Phases' && next !== value) {
-                                    const allowed = phaseTeachingSubjectCodes(next, data);
-                                    row.TeachingSubjects = splitValues(row.TeachingSubjects).filter(code => allowed.has(code)).join(';');
-                                }
-                                setEditor({ ...editor, row });
-                            };
-                            const source = reference && (key === 'Lead' ? phaseHeads : data[reference[0]]);
-                            const options = source ? source.filter(row => {
-                                if (key === 'Manager') return validReportingLine(positionParents, data.positions[editor.index]?.Code ?? '', row.Code);
-                                if (key === 'Teacher') {
-                                    const owner = data.groups.find(group => group.Code === editor.row.Class);
-                                    return owner && isTeacherAvailable(row) && teacherProgrammeCodes(row, data).includes(owner.Programme) &&
-                                        (!usesScheduledPeriods(owner.Mode) || (periodLimits(row.MaxPeriods).get(owner.Mode) ?? 0) > 0);
-                                }
-                                if (key !== 'Subject') return true;
-                                const group = data.groups.find(group => group.Code === editor.row.Class);
-                                const programme = data.programmes.find(programme => programme.Code === group?.Programme);
-                                return classSubjects(group, programme).includes(row.CourseCode) && (!group || !usesScheduledPeriods(group.Mode) ||
-                                    (periodLimits(row.Periods).get(group.Mode) ?? 0) > 0);
-                            }) : [];
-                            const optionLabel = (row: SetupRow, code: string) => {
-                                if (key === 'Manager') return positionLabels.get(code) ?? code;
-                                const display = row.Name ?? row.ProgramName ?? row.CourseSubjectName ?? row[listReference?.[2] ?? ''];
-                                return display && display !== code ? `${code} · ${display}` : code;
-                            };
-                            if (name === 'teachers' && key === 'MaxLearners') return <div key={key}>
-                                <label className="text-sm font-medium">{label}
-                                    <select className={fieldStyle} value={value} aria-describedby="teacher-learner-limit"
-                                        onChange={event => update(event.target.value)}>
-                                        <option value="">Use default ({defaultTeacherLearnerLimit})</option>
-                                        {value && !teacherLearnerRanges.has(value) && <option value={value}>{value} (existing limit)</option>}
-                                        {[...teacherLearnerRanges.keys()].map(range => <option key={range} value={range}>{range}</option>)}
-                                    </select>
-                                </label>
-                                <p id="teacher-learner-limit" className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                                    Auto-Allocate uses the upper end of the range. 500+ has no learner limit.
-                                </p>
-                            </div>;
-                            if (name === 'teachers' && key === 'Status') return <label key={key} className="text-sm font-medium">{label}
-                                <select className={fieldStyle} value={value} onChange={event => update(event.target.value)}>
-                                    <option value="">Select employment status</option>
-                                    {value && !employmentStatuses.includes(value) && <option value={value}>{value}</option>}
-                                    {employmentStatuses.map(status => <option key={status} value={status}>{status}</option>)}
-                                </select>
-                            </label>;
-                            if (name === 'teachers' && key === 'Email') return <label key={key} className="text-sm font-medium">{label}
-                                <input type="email" className={fieldStyle} value={value} maxLength={254} onChange={event => update(event.target.value)} />
-                            </label>;
-                            if (name === 'teachers' && (key === 'JoinDate' || key === 'DateOfBirth')) return <div key={key}>
-                                <label className="text-sm font-medium">{label}
-                                    <input type="date" className={fieldStyle} value={value} aria-describedby={`teacher-${key}-format`}
-                                        onChange={event => update(event.target.value)} />
-                                </label>
-                                <p id={`teacher-${key}-format`} className="mt-1 text-xs text-slate-600 dark:text-slate-300">Saved as YYYY-MM-DD.</p>
-                            </div>;
-                            if (name === 'teachers' && key === 'TeachingSubjects') {
-                                const phases = editor.row.Phases ?? '';
-                                const allowed = phaseTeachingSubjectCodes(phases, data);
-                                const options = data.subjects.filter(row => allowed.has(row.CourseCode));
-                                return <div key={key}><MultiSelectFilter label={label} field disabled={!phases}
-                                    emptyLabel={!phases ? 'Select phases first' : !options.length ? 'No subjects linked to these phases' : undefined}
-                                    options={options.map(row => ({ id: row.CourseCode, name: optionLabel(row, row.CourseCode) }))}
-                                    selected={splitValues(value)} onChange={values => update(values.join(';'))} /></div>;
-                            }
-                            if (listReference) {
-                                const [collection, keyField] = listReference;
-                                const curricula = new Set(splitValues(editor.row.Curricula));
-                                const scoped = name === 'phases' && key === 'Programmes';
-                                const candidates = scoped ? data.programmes.filter(programme => programme.AcademicYear === setupYear &&
-                                    programmeModes(data, programme)?.length !== 0 && curricula.has(programme.Curriculum)) : data[collection];
-                                return <div key={key}><MultiSelectFilter label={label} field disabled={scoped && !curricula.size}
-                                    emptyLabel={scoped && !curricula.size ? 'Select curricula first' : undefined}
-                                    colourKind={key === 'Curricula' ? 'curriculum' : key === 'Phases' ? 'phase' : undefined}
-                                    options={candidates.map(row => ({ id: row[keyField], name: optionLabel(row, row[keyField]), colourValue: row.ID }))}
-                                    selected={splitValues(value)} onChange={values => update(values.join(';'))} /></div>;
-                            }
-                            return <label key={key} className="text-sm font-medium">{key === 'Manager' ? 'Reports to' : label}
-                                {fixed ? <input className={fieldStyle} readOnly value={value} /> : reference ? <select className={fieldStyle} value={key === 'Lead' && !options.some(row => row.Code === value) ? '' : value} onChange={event => update(event.target.value)}>
-                                    <option value="">{key === 'Manager' ? hierarchyRoot : `Select ${label.toLowerCase()}`}</option>
-                                    {key !== 'Lead' && value && !options.some(row => row[reference[1]] === value) && <option value={value}>{value}</option>}
-                                    {options.map((row, index) => <option key={index} value={row[reference[1]]}>{optionLabel(row, row[reference[1]])}</option>)}
-                                </select> : <input className={fieldStyle} value={value} maxLength={2400}
-                                    required={key === primaryField || (name === 'positions' && key === 'Name')} onChange={event => update(event.target.value)} />}
-                            </label>;
-                        })}
+                            (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Periods'].includes(key)))
+                            .map(([key, label]) => renderEditorField(editor, key, label))}
                     </div>}
-                    {periodField && <div className="mt-4">
-                        <SubjectPeriodsFields modes={data.modes.map(row => row.Mode)} entries={weeklyPeriods} onChange={setWeeklyPeriods} teacherLimits={name === 'teachers'} />
-                    </div>}
+                    {name === 'subjects' && <div className="mt-4">{weeklyPeriodFields}</div>}
                     {name === 'subjects' && <div className="mt-4">
                         <section aria-label="Programme links" className="space-y-2 rounded-md border border-slate-200 p-3 text-sm dark:border-slate-700">
                             <h6 className="font-semibold">Programme links on save</h6>
