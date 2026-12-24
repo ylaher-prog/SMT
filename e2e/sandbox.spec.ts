@@ -457,7 +457,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await button('Cancel').click();
   await steps.getByRole('button', { name: /Teachers/ }).click();
   await button('Edit T1').click();
-  await expect(page.locator('form').getByRole('combobox', { name: 'Position', exact: true })).toHaveValue('TEACH-02');
+  await expect(page.locator('form').getByRole('combobox', { name: 'Position code', exact: true })).toHaveValue('TEACH-02');
   await button('Cancel').click();
   await steps.getByRole('button', { name: /Programmes/ }).click();
   const programmeRows = page.getByRole('region', { name: 'Programmes table' }).getByRole('row');
