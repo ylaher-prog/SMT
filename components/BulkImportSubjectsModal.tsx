@@ -1,3 +1,4 @@
+import { csvRowError, csvRowIssues, type CsvIssue } from '../utils/csvIssues';
 
 import React, { useState, useMemo, useEffect } from 'react';
 import Modal from './Modal';
@@ -26,6 +27,7 @@ type ParsedSubject = {
   isUpdate?: boolean;
   existingSubjectId?: string;
   error?: string;
+  csvIssue?: CsvIssue;
 }
 
 const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpen, onClose, academicStructure, onUpdateSubjects, currentTenantId }) => {
@@ -53,7 +55,7 @@ const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpe
         };
 
         if (h.name === -1) {
-            return [{ error: `CSV validation failed: Missing required header 'name'.` } as ParsedSubject];
+            return [csvRowError('Missing required heading: name.', 0)];
         }
 
         return dataLines.map((columns, index) => {
@@ -65,13 +67,13 @@ const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpe
             const electiveGroup = columns[h.electiveGroup] || '';
 
             if (!name) {
-                return { error: `Line ${index + 2}: Missing required field 'name'.` } as ParsedSubject;
+                return csvRowError(`Missing required field 'name'.`, index + 1, h.name);
             }
 
             const grades = gradesStr ? gradesStr.split(';').map(g => g.trim()) : [];
             for (const grade of grades) {
                 if (grade && !availableGrades.includes(grade)) {
-                    return { error: `Line ${index + 2}: Grade "${grade}" not found.` } as ParsedSubject;
+                    return csvRowError(`Grade "${grade}" not found.`, index + 1, h.grades);
                 }
             }
             
@@ -82,7 +84,7 @@ const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpe
                     // FIX: Validate curriculum by name and get its ID
                     const curriculumId = curriculumNameMap.get(curriculumName.toLowerCase());
                     if (!curriculumId) {
-                        return { error: `Line ${index + 2}: Curriculum "${curriculumName}" not found.` } as ParsedSubject;
+                        return csvRowError(`Curriculum "${curriculumName}" not found.`, index + 1, h.curricula);
                     }
                     curriculumIds.push(curriculumId);
                 }
@@ -97,11 +99,11 @@ const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpe
                         const periods = parseInt(periodsVal, 10);
                         if (!isNaN(periods) && periods >= 0) {
                             if (!availableModes.includes(mode.trim())) {
-                                return { error: `Line ${index + 2}: Mode "${mode}" not found.` } as ParsedSubject;
+                                return csvRowError(`Mode "${mode}" not found.`, index + 1, h.periodsByMode);
                             }
                             periodsByMode.push({ mode: mode.trim(), periods });
                         } else {
-                            return { error: `Line ${index + 2}: Invalid period value for mode "${mode}".` } as ParsedSubject;
+                            return csvRowError(`Invalid period value for mode "${mode}".`, index + 1, h.periodsByMode);
                         }
                     }
                 }
@@ -208,7 +210,7 @@ const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpe
                     </ul>
                 </div>
                 
-                <FileUpload onFileRead={setCsvRows} />
+                <FileUpload onFileRead={setCsvRows} issues={csvRowIssues(parsedData)} />
 
                 {csvRows.length > 0 && (
                     <div>

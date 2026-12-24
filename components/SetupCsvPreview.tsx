@@ -1,10 +1,12 @@
+import type { CsvIssue } from '../utils/csvIssues';
 import { useEffect, useRef } from 'react';
 import CsvPreviewTable from './CsvPreviewTable';
 
-export default function SetupCsvPreview({ filename, rows, error, summary, onClose, onConfirm }: {
+export default function SetupCsvPreview({ filename, rows, lineNumbers, issues = [], summary, onClose, onConfirm }: {
     filename: string;
     rows: string[][];
-    error?: string;
+    lineNumbers: number[];
+    issues?: CsvIssue[];
     summary?: string;
     onClose: () => void;
     onConfirm: () => void;
@@ -19,12 +21,11 @@ export default function SetupCsvPreview({ filename, rows, error, summary, onClos
             <h3 id="setup-csv-title" className="text-lg font-semibold">Review CSV import</h3>
             <p className="break-all text-sm text-slate-600 dark:text-slate-300">{filename}</p>
         </div>
-        {rows.length > 0 && <CsvPreviewTable header={header} rows={dataRows} />}
-        {error ? <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>
-            : <p role="status" className="text-sm">{summary}</p>}
+        <CsvPreviewTable header={header} rows={dataRows} issues={issues} lineNumbers={lineNumbers} />
+        {!issues.length && <p role="status" className="text-sm">{summary}</p>}
         <div className="flex flex-wrap justify-end gap-2">
             <button type="button" autoFocus className="rounded-md border px-3 py-2 text-sm" onClick={onClose}>Cancel</button>
-            <button type="button" disabled={Boolean(error)} className="rounded-md bg-brand-navy px-3 py-2 text-sm font-semibold text-white disabled:opacity-50 dark:bg-brand-primary"
+            <button type="button" disabled={issues.length > 0} className="rounded-md bg-brand-navy px-3 py-2 text-sm font-semibold text-white disabled:opacity-50 dark:bg-brand-primary"
                 onClick={onConfirm}>Confirm import</button>
         </div>
     </dialog>;

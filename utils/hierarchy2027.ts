@@ -1,3 +1,5 @@
+import { checkCsvHeader, checkCsvRowWidth, csvColumns, CsvImportError } from './csvIssues';
+import type { SetupCsvSource } from './setupCsvSource';
 import { nextSetupCode, validReportingLine, type SetupData, type SetupRow } from './academicSetup2027';
 
 export const hierarchyHeaders = ['Position code', 'Position', 'Reports to'];
@@ -42,31 +44,30 @@ const positionColumns = {
     permissions: 'Permissions',
 } as const;
 
-export function importHierarchy(header: string[], rows: string[][], data: SetupData) {
+export function importHierarchy(header: string[], rows: string[][], data: SetupData, track?: SetupCsvSource) {
     const columns = header.map(field => positionColumns[normalized(field).replace(/[^a-z0-9]/g, '') as keyof typeof positionColumns]);
-    if (columns.includes(undefined) || new Set(columns).size !== columns.length || (!columns.includes('Name') && !columns.includes('Code'))) {
-        throw new Error('Use the Hierarchy CSV template with Position code, Position and Reports to.');
-    }
+    checkCsvHeader(columns, columns.includes('Code') ? ['Code'] : ['Name'], header, 'Use the Hierarchy CSV template.');
     const positions = new Map(data.positions.map(row => [normalized(row.Code), row]));
-    const updates = new Map<string, string | undefined>();
+    const updates = new Map<string, { manager?: string; row: number }>();
     for (const [index, values] of rows.entries()) {
-        if (values.length !== columns.length) throw new Error(`Row ${index + 2} has the wrong number of columns.`);
+        checkCsvRowWidth(values, columns.length, index + 1);
         const row = Object.fromEntries(columns.map((column, i) => [column, values[i]]));
         const matches = row.Code ? [] : [...positions.values()].filter(position => normalized(position.Name) === normalized(row.Name));
-        if (matches.length > 1) throw new Error(`Row ${index + 2} matches multiple positions. Enter the Position code.`);
+        if (matches.length > 1) throw new CsvImportError('Multiple positions match. Enter the Position code.', index + 1, csvColumns(columns, ['Name', 'Code']));
         const prior = row.Code ? positions.get(normalized(row.Code)) : matches[0];
         const name = row.Name ?? prior?.Name;
-        if (!name) throw new Error(`Enter a position on row ${index + 2}.`);
+        if (!name) throw new CsvImportError('Enter a position name.', index + 1, csvColumns(columns, ['Name']));
         const code = prior?.Code ?? (row.Code || nextSetupCode(name, positions.values(), 'position'));
         const key = normalized(code);
-        if (updates.has(key)) throw new Error(`Row ${index + 2} repeats position ${code}.`);
+        if (updates.has(key)) throw new CsvImportError(`Position ${code} appears more than once.`, index + 1, csvColumns(columns, [row.Code ? 'Code' : 'Name']));
         positions.set(key, { Code: code, Name: name, Manager: prior?.Manager ?? '' });
-        updates.set(key, row.Manager);
+        updates.set(key, { manager: row.Manager, row: index + 1 });
+        track?.(positions.get(key)!, index + 1, columns);
     }
 
     const all = [...positions.values()];
     const labels = reportingPositionLabels(all);
-    for (const [key, manager] of updates) {
+    for (const [key, { manager, row: csvRow }] of updates) {
         if (manager === undefined) continue;
         const row = positions.get(key)!;
         const input = normalized(manager);
@@ -77,13 +78,14 @@ export function importHierarchy(header: string[], rows: string[][], data: SetupD
         const byCode = positions.get(input);
         const matches = byCode ? [byCode] : all.filter(position =>
             normalized(position.Name) === input || normalized(labels.get(position.Code)) === input);
-        if (matches.length !== 1) throw new Error(`Choose a valid reporting position for ${row.Name}.`);
+        if (matches.length !== 1) throw new CsvImportError(`Choose a valid reporting position for ${row.Name}.`, csvRow, csvColumns(columns, ['Manager']));
         row.Manager = matches[0].Code;
     }
 
     const parents = new Map(all.map(row => [row.Code, row.Manager]));
     for (const row of all) {
-        if (!validReportingLine(parents, row.Code, row.Manager)) throw new Error(`Check the reporting line for ${row.Name}. It must lead to SMT without a cycle.`);
+        if (!validReportingLine(parents, row.Code, row.Manager)) throw new CsvImportError(`Check the reporting line for ${row.Name}. It must lead to SMT without a cycle.`,
+            updates.get(normalized(row.Code))?.row, csvColumns(columns, ['Manager']));
     }
     return { data: { ...data, positions: all }, count: rows.length, skipped: 0 };
 }

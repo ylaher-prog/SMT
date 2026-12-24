@@ -1,3 +1,4 @@
+import { csvRowError, csvRowIssues, type CsvIssue } from '../utils/csvIssues';
 import { AcademicColourLabel } from './AcademicColours';
 
 import React, { useState, useMemo, useEffect } from 'react';
@@ -28,6 +29,7 @@ type ParsedGroup = {
   isUpdate?: boolean;
   existingGroupId?: string;
   error?: string;
+  csvIssue?: CsvIssue;
 }
 
 const BulkImportClassGroupsModal: React.FC<BulkImportClassGroupsModalProps> = ({ isOpen, onClose, academicStructure, classGroups, setClassGroups, currentTenantId }) => {
@@ -57,9 +59,9 @@ const BulkImportClassGroupsModal: React.FC<BulkImportClassGroupsModalProps> = ({
             addToTimetable: headerLine.indexOf('addtotimetable'),
         };
 
-        if (Object.values(h).slice(0, 7).some(index => index === -1)) {
-            return [{ error: `CSV validation failed: Missing one or more required headers (name, academicYear, curriculum, grade, mode, learnerCount, subjects).` } as ParsedGroup];
-        }
+        const required = ['name', 'academicYear', 'curriculum', 'grade', 'mode', 'learnerCount', 'subjects'] as const;
+        const missingHeaders = required.filter(field => h[field] < 0);
+        if (missingHeaders.length) return [csvRowError(`Missing required headings: ${missingHeaders.join(', ')}.`, 0)];
 
         return dataLines.map((columns, index) => {
             const name = columns[h.name];
@@ -71,27 +73,26 @@ const BulkImportClassGroupsModal: React.FC<BulkImportClassGroupsModalProps> = ({
             const subjectsStr = columns[h.subjects];
             const addToTimetableStr = h.addToTimetable > -1 ? columns[h.addToTimetable] : 'yes';
 
-            if (!name || !academicYear || !curriculumName || !grade || !mode || !learnerCountStr || !subjectsStr) {
-                return { error: `Line ${index + 2}: Missing required fields.` } as ParsedGroup;
-            }
+            const missing = required.filter(field => !columns[h[field]]);
+            if (missing.length) return csvRowError('Enter the required values.', index + 1, ...missing.map(field => h[field]));
 
             if (!/^\d{4}$/.test(academicYear.trim())) {
-                return { error: `Line ${index + 2}: Academic Year must be a 4-digit year.` } as ParsedGroup;
+                return csvRowError(`Academic Year must be a 4-digit year.`, index + 1, h.academicYear);
             }
             // FIX: Validate curriculum by name and get its ID
             const curriculumId = curriculumNameMap.get(curriculumName.toLowerCase());
             if (!curriculumId) {
-                return { error: `Line ${index + 2}: Curriculum "${curriculumName}" not found.` } as ParsedGroup;
+                return csvRowError(`Curriculum "${curriculumName}" not found.`, index + 1, h.curriculum);
             }
             if (!academicStructure.grades.includes(grade)) {
-                return { error: `Line ${index + 2}: Grade "${grade}" not found.` } as ParsedGroup;
+                return csvRowError(`Grade "${grade}" not found.`, index + 1, h.grade);
             }
             if (!academicStructure.modes.includes(mode)) {
-                return { error: `Line ${index + 2}: Mode "${mode}" not found.` } as ParsedGroup;
+                return csvRowError(`Mode "${mode}" not found.`, index + 1, h.mode);
             }
             const learnerCount = Number(learnerCountStr);
             if (isNaN(learnerCount) || learnerCount <= 0) {
-                return { error: `Line ${index + 2}: Learner count must be a positive number.` } as ParsedGroup;
+                return csvRowError(`Learner count must be a positive number.`, index + 1, h.learnerCount);
             }
             
             const subjectNames = subjectsStr.split(';').map(s => s.trim());
@@ -109,7 +110,7 @@ const BulkImportClassGroupsModal: React.FC<BulkImportClassGroupsModalProps> = ({
             }
             
             if (subjectError) {
-                 return { error: `Line ${index + 2}: ${subjectError}` } as ParsedGroup;
+                 return csvRowError(`${subjectError}`, index + 1, h.subjects);
             }
             
             const addToTimetable = ['yes', 'true', '1'].includes(addToTimetableStr.toLowerCase());
@@ -214,7 +215,7 @@ const BulkImportClassGroupsModal: React.FC<BulkImportClassGroupsModalProps> = ({
                     </ul>
                 </div>
                 
-                <FileUpload onFileRead={setCsvRows} />
+                <FileUpload onFileRead={setCsvRows} issues={csvRowIssues(parsedData)} />
 
                 {csvRows.length > 0 && (
                     <div>

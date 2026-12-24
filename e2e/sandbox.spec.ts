@@ -290,7 +290,14 @@ test('previews every source column in the legacy teacher CSV import', async ({ p
   const csv = bulk.getByRole('table', { name: 'CSV data' });
   await expect(csv.getByRole('cell', { name: 'Sample; Teacher', exact: true })).toBeVisible();
   await expect(csv.getByRole('cell', { name: 'A "quoted" note', exact: true })).toBeVisible();
-  await expect(bulk.getByText(/Missing required CSV header for "employmentstatus"/)).toBeVisible();
+  await expect(bulk.getByRole('alert')).toContainText('Header row 1');
+  await expect(bulk.getByRole('alert')).toContainText('Missing required CSV header for "employmentstatus"');
+  await bulk.getByLabel('Upload CSV file').setInputFiles({
+    name: 'staff.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Full Name,Email,Employment Status,Position\n\nSample Teacher,sample@example.com,Unknown,Teacher'),
+  });
+  await expect(bulk.getByRole('alert')).toContainText('Row 3 · Employment Status');
+  await expect(csv.getByRole('cell', { name: 'Unknown', exact: true })).toHaveAttribute('data-csv-issue', 'true');
   await expect(bulk.getByRole('button', { name: 'Import 0 Records' })).toBeDisabled();
   await bulk.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('button', { name: 'Bulk Import Teachers', exact: true }).click();
@@ -350,6 +357,8 @@ test('generates programmes from curriculum grades and protects existing class li
   const invalidPreview = page.getByRole('dialog', { name: 'Review CSV import' });
   await expect(invalidPreview.getByRole('alert')).toContainText('outside the rules');
   await expect(invalidPreview.getByRole('button', { name: 'Confirm import' })).toBeDisabled();
+  await expect(invalidPreview.getByRole('alert')).toContainText('Row 2 · Mode');
+  await expect(invalidPreview.getByRole('cell', { name: 'Flipped Morning', exact: true })).toHaveAttribute('data-csv-issue', 'true');
   await expect(invalidPreview.getByRole('cell', { name: 'Group A', exact: true })).toBeVisible();
   await invalidPreview.getByRole('button', { name: 'Cancel', exact: true }).click();
   await uploadClass('Live');
@@ -491,6 +500,19 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await steps.getByRole('button', { name: /Phases/ }).click();
   await importTable('Phases', 'Code,Name,Grades\nPH1,Example Phase,5');
   await currentStep(/Teachers/);
+  await selectCsv(page.getByLabel('Import AI Studio Teachers CSV'), {
+    name: 'invalid-teachers.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Code,Name,Position,Email address,Joined date\nEX1,Valid Example,AST-01,,\n\nEX2,Invalid Example,AST-01,bad-email,2027-02-30'),
+  }, false);
+  const teacherPreview = page.getByRole('dialog', { name: 'Review CSV import' });
+  await expect(teacherPreview.getByRole('alert')).toContainText('Row 4 · Email address');
+  await expect(teacherPreview.getByRole('cell', { name: 'bad-email', exact: true })).toHaveAttribute('data-csv-issue', 'true');
+  await teacherPreview.getByRole('button', { name: 'Next issue' }).click();
+  await expect(teacherPreview.getByRole('alert')).toContainText('Row 4 · Joined date');
+  await expect(teacherPreview.getByRole('cell', { name: '2027-02-30', exact: true })).toHaveAttribute('data-csv-issue', 'true');
+  await expect(teacherPreview.getByRole('button', { name: 'Confirm import' })).toBeDisabled();
+  await teacherPreview.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('cell', { name: 'Valid Example', exact: true })).toHaveCount(0);
   await importTable('AI Studio Teachers', 'Code,Name,Position\nT2,Ordinary Teacher,AST-01');
   await expect(page.getByText('Create a Phase Head position in Hierarchy, then assign it to a teacher to select Phase Heads.')).toBeVisible();
   const phaseHead = page.getByRole('combobox', { name: 'Example Phase', exact: true });
@@ -879,11 +901,18 @@ test('uses generated rules to restore an existing programme grade and mode', asy
   await expect(button('Remove all')).toBeDisabled();
   const gradeImport = page.getByLabel('Import Grades CSV');
   await selectCsv(gradeImport, {
+    name: 'broken-grades.csv', mimeType: 'text/csv', buffer: Buffer.from('Grade\n5\n"Unfinished'),
+  }, false);
+  const preview = page.getByRole('dialog', { name: 'Review CSV import' });
+  await expect(preview.getByRole('alert')).toContainText('Row 3 · Grade');
+  await expect(preview.getByRole('alert')).toContainText('missing a closing quote');
+  await expect(preview.getByRole('cell', { name: 'Unfinished' })).toHaveAttribute('data-csv-issue', 'true');
+  await preview.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await selectCsv(gradeImport, {
     name: 'review-grades.csv', mimeType: 'text/csv', buffer: Buffer.from(
       ['Grade', ...Array.from({ length: 26 }, (_, index) => `Review grade ${index + 1}`)].join('\n'),
     ),
   }, false);
-  const preview = page.getByRole('dialog', { name: 'Review CSV import' });
   await expect(preview.getByText('26 records ready to import.')).toBeVisible();
   await expect(preview.getByRole('cell', { name: 'Review grade 1', exact: true })).toBeVisible();
   await preview.getByRole('button', { name: 'Next rows' }).click();

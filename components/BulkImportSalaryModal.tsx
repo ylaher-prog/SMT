@@ -1,3 +1,4 @@
+import { csvRowError, csvRowIssues, type CsvIssue } from '../utils/csvIssues';
 
 import React, { useState, useMemo, useEffect } from 'react';
 import Modal from './Modal';
@@ -17,6 +18,7 @@ type ParsedRow = {
     teacherId?: string;
     salaryInfo?: SalaryInfo;
     error?: string;
+    csvIssue?: CsvIssue;
 }
 
 const BulkImportSalaryModal: React.FC<BulkImportSalaryModalProps> = ({ isOpen, onClose, teachers, setTeachers }) => {
@@ -58,21 +60,24 @@ const BulkImportSalaryModal: React.FC<BulkImportSalaryModalProps> = ({ isOpen, o
             cost: headerLine.indexOf('salarycost'),
         };
 
-        if (h.code === -1 || h.salary === -1 || h.nett === -1) {
-            return [{ error: "CSV validation failed: Missing one or more required headers (Employee Code, ED-Salary, Nett Pay)." }];
-        }
+        const missingHeaders = [
+            ...(h.code < 0 ? ['Employee Code'] : []),
+            ...(h.salary < 0 ? ['ED-Salary'] : []),
+            ...(h.nett < 0 ? ['Nett Pay'] : []),
+        ];
+        if (missingHeaders.length) return [csvRowError(`Missing required headings: ${missingHeaders.join(', ')}.`, 0)];
         
         return dataLines.map((cols, index): ParsedRow => {
             const employeeCode = cols[h.code];
 
             if (!employeeCode) {
-                return { error: `Line ${index + 2}: Employee Code is missing.` };
+                return csvRowError(`Employee Code is missing.`, index + 1, h.code);
             }
 
             const teacher = teacherCodeMap.get(employeeCode.toLowerCase());
 
             if (!teacher) {
-                return { error: `Line ${index + 2}: Teacher with Employee Code "${employeeCode}" not found.` };
+                return csvRowError(`Teacher with Employee Code "${employeeCode}" not found.`, index + 1, h.code);
             }
 
             const getNum = (index: number) => parseFloat(cols[index]) || 0;
@@ -152,7 +157,7 @@ const BulkImportSalaryModal: React.FC<BulkImportSalaryModalProps> = ({ isOpen, o
                     </ul>
                 </div>
                 
-                <FileUpload onFileRead={setCsvRows} />
+                <FileUpload onFileRead={setCsvRows} issues={csvRowIssues(parsedData)} />
 
                 {csvRows.length > 0 && (
                     <div>

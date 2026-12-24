@@ -1,3 +1,4 @@
+import { csvRowError, csvRowIssues, type CsvIssue } from '../utils/csvIssues';
 
 import React, { useState, useMemo, useEffect } from 'react';
 import Modal from './Modal';
@@ -42,6 +43,7 @@ type ParsedTeacherRow = {
     isUpdate?: boolean;
     existingTeacherId?: string;
     error?: string;
+    csvIssue?: CsvIssue;
 };
 
 
@@ -81,14 +83,14 @@ const BulkImportModal: React.FC<BulkImportModalProps> = ({ isOpen, onClose, setT
         const requiredHeaders = ['fullname', 'email', 'employmentstatus', 'position'];
         for(const required of requiredHeaders) {
             if (headerMap[required] === -1) {
-                return [{ error: `Missing required CSV header for "${required}".` }];
+                return [csvRowError(`Missing required CSV header for "${required}".`, 0)];
             }
         }
 
         const existingTeacherEmailMap = new Map(teachers.map(t => [t.email.toLowerCase(), t]));
         const existingTeacherCodeMap = new Map(teachers.map(t => t.employeeCode ? [t.employeeCode.toLowerCase(), t] : [null, null]).filter(e => e[0] !== null) as [string, Teacher][]);
 
-        const parsedItems = dataLines.map((columns, index) => {
+        const parsedItems: ParsedTeacherRow[] = dataLines.map((columns, index) => {
             const getColumn = (key: string) => headerMap[key] > -1 ? (columns[headerMap[key]] || '') : '';
             
             const fullName = getColumn('fullname'); const email = getColumn('email'); const employeeCode = getColumn('employeecode');
@@ -97,14 +99,15 @@ const BulkImportModal: React.FC<BulkImportModalProps> = ({ isOpen, onClose, setT
             const maxLearnersStr = getColumn('maxlearners'); const maxPeriodsByModeStr = getColumn('maxperiodsbymode');
             const managerEmail = getColumn('manageremail'); const managerName = getColumn('managername');
             
-            if(!fullName || !email || !status || !positionName) return { error: `Line ${index + 2}: Required fields (Full Name, Email, Status, Position) missing.` };
-            if(!Object.values(EmploymentStatus).some(s => s.toLowerCase() === status.toLowerCase())) return { error: `Invalid status "${status}" on line ${index + 2}.` };
+            const missing = requiredHeaders.filter(field => !getColumn(field));
+            if (missing.length) return csvRowError('Enter the required values.', index + 1, ...missing.map(field => headerMap[field]));
+            if(!Object.values(EmploymentStatus).some(s => s.toLowerCase() === status.toLowerCase())) return csvRowError(`Invalid employment status "${status}".`, index + 1, headerMap.employmentstatus);
             const positionId = positionNameToIdMap.get(positionName.toLowerCase());
-            if(!positionId) return { error: `Invalid position "${positionName}" on line ${index + 2}.` };
+            if(!positionId) return csvRowError(`Invalid position "${positionName}".`, index + 1, headerMap.position);
             const maxLearners = Number(maxLearnersStr || '250');
-            if (isNaN(maxLearners)) return { error: `Invalid max learners value on line ${index + 2}.` };
+            if (isNaN(maxLearners)) return csvRowError(`Enter a valid max learners value.`, index + 1, headerMap.maxlearners);
             const preferredGrades = preferredGradesStr ? preferredGradesStr.split(';').map(s => s.trim()) : [];
-            for (const grade of preferredGrades) if (grade && !academicStructure.grades.includes(grade)) return { error: `Invalid preferred grade "${grade}" on line ${index + 2}.` };
+            for (const grade of preferredGrades) if (grade && !academicStructure.grades.includes(grade)) return csvRowError(`Invalid preferred grade "${grade}".`, index + 1, headerMap.preferredgrades);
             
             const maxPeriodsByMode: { [mode: string]: number } = {};
             if (maxPeriodsByModeStr) {
@@ -135,9 +138,9 @@ const BulkImportModal: React.FC<BulkImportModalProps> = ({ isOpen, onClose, setT
                 existingTeacher = existingTeacherEmailMap.get(item.email.toLowerCase());
             }
 
-            if (item.managerEmail && !existingTeacherEmailMap.has(item.managerEmail.toLowerCase()) && !newTeacherEmails.has(item.managerEmail.toLowerCase())) return { ...item, error: `Manager email "${item.managerEmail}" not found on line ${index + 2}.` };
-            if (item.managerName && nameCounts[item.managerName.toLowerCase()] > 1) return { ...item, error: `Manager name "${item.managerName}" is ambiguous. Use manager's email.` };
-            if (item.managerName && !newTeacherNames.has(item.managerName.toLowerCase()) && !teachers.some(t => t.fullName.toLowerCase() === item.managerName!.toLowerCase())) return { ...item, error: `Manager name "${item.managerName}" not found.` };
+            if (item.managerEmail && !existingTeacherEmailMap.has(item.managerEmail.toLowerCase()) && !newTeacherEmails.has(item.managerEmail.toLowerCase())) return { ...item, ...csvRowError(`Manager email "${item.managerEmail}" not found.`, index + 1, headerMap.manageremail) };
+            if (item.managerName && nameCounts[item.managerName.toLowerCase()] > 1) return { ...item, ...csvRowError(`Manager name "${item.managerName}" is ambiguous. Use the manager's email.`, index + 1, headerMap.managername) };
+            if (item.managerName && !newTeacherNames.has(item.managerName.toLowerCase()) && !teachers.some(t => t.fullName.toLowerCase() === item.managerName!.toLowerCase())) return { ...item, ...csvRowError(`Manager name "${item.managerName}" not found.`, index + 1, headerMap.managername) };
 
             return existingTeacher ? { ...item, isUpdate: true, existingTeacherId: existingTeacher.id } : item;
         });
@@ -287,7 +290,7 @@ const BulkImportModal: React.FC<BulkImportModalProps> = ({ isOpen, onClose, setT
             <div className="flex justify-between items-center"><h4 className="font-semibold">Instructions</h4><button onClick={handleDownloadTemplate} className="flex items-center gap-2 text-sm text-brand-primary font-medium hover:underline"><ArrowDownTrayIcon className="w-4 h-4"/>Download Template</button></div>
             <ul className="list-disc list-inside text-sm mt-2 bg-gray-50 dark:bg-slate-700/50 p-3 rounded-md"><li>This tool will **update** existing teachers if a matching `EmployeeCode` or `Email` is found, otherwise it will **create** a new teacher.</li><li>Required columns: `FullName`, `Email`, `EmploymentStatus`, `Position`.</li><li>`EmployeeCode` is the primary key for matching and is crucial for linking salary data.</li><li>Separate multiple values (`Specialties`) with a semicolon (`;`).</li><li>Provide `ManagerEmail` or `ManagerName` to assign a manager. Email is preferred for accuracy.</li></ul>
         </div>
-        <FileUpload onFileRead={setCsvRows} />
+        <FileUpload onFileRead={setCsvRows} issues={csvRowIssues(validatedData)} />
         {csvRows.length > 0 && (
             <div>
                  <h4 className="font-semibold mb-2">Preview ({importStats.toCreate} to create, {importStats.toUpdate} to update, {importStats.errors} errors)</h4>

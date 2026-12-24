@@ -1,3 +1,4 @@
+import { CsvImportError } from './csvIssues';
 import { periodLimits, splitValues, type SetupData } from './academicSetup2027';
 
 export function writeCsvRows(rows: string[][]) {
@@ -12,23 +13,28 @@ export function combinedSubjectPeriodRows(code: string, value: string) {
     return periods.size ? [...periods].map(([mode, count]) => [code, mode, String(count)]) : [[code, '', '']];
 }
 
-export function mergeSubjectPeriods(data: SetupData, rows: string[][]): SetupData {
+export function mergeSubjectPeriods(data: SetupData, rows: string[][], source?: (index: number, fields: string[]) => { row: number; columns: number[] }): SetupData {
     const subjects = new Map(data.subjects.map(row => [row.CourseCode.toLowerCase(), row]));
     const modes = new Map(data.modes.map(row => [row.Mode.toLowerCase(), row.Mode]));
     const bySubject = new Map<string, Map<string, string>>();
-    for (const entry of rows) {
+    for (const [index, entry] of rows.entries()) {
+        const fail = (message: string, fields: string[]) => {
+            const location = source?.(index, fields);
+            return new CsvImportError(message, location?.row, location?.columns);
+        };
         const [code, inputMode, periods] = entry;
-        if (entry.length !== 3 || !code || !subjects.has(code.toLowerCase())) throw new Error(`Check the subject code in the periods file: ${code || '(blank)'}.`);
+        if (entry.length !== 3 || !code || !subjects.has(code.toLowerCase())) throw fail(`Check the subject code in the periods file: ${code || '(blank)'}.`, ['CourseCode']);
         const key = code.toLowerCase();
         const saved = bySubject.get(key);
         const values = saved ?? new Map<string, string>();
         if (!inputMode && !periods) {
-            if (saved) throw new Error(`Use one blank period row or one row per delivery mode for ${code}.`);
+            if (saved) throw fail(`Use one blank period row or one row per delivery mode for ${code}.`, ['Mode', 'WeeklyPeriods']);
         } else {
             const mode = modes.get(inputMode.toLowerCase());
-            if (!mode || !/^\d{1,5}$/.test(periods) || (saved && !saved.size) || values.has(mode)) {
-                throw new Error(`Check delivery mode and weekly periods for ${code} / ${inputMode || '(blank)'}.`);
+            if (!mode || (saved && !saved.size) || values.has(mode)) {
+                throw fail(`Check the delivery mode for ${code} / ${inputMode || '(blank)'}. Use each configured mode once.`, ['Mode']);
             }
+            if (!/^\d{1,5}$/.test(periods)) throw fail(`Enter a whole number of weekly periods for ${code} / ${mode}.`, ['WeeklyPeriods']);
             values.set(mode, String(Number(periods)));
         }
         bySubject.set(key, values);

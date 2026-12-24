@@ -1,3 +1,5 @@
+import { csvError, CsvImportError, type CsvIssue } from '../utils/csvIssues';
+import { trackSetupCsv } from '../utils/setupCsvSource';
 import SetupCsvPreview from './SetupCsvPreview';
 import { readCsv } from '../utils/readCsv';
 import SubjectPeriodsFields, { type SubjectPeriodInput } from './SubjectPeriodsFields';
@@ -62,7 +64,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
     onChange: (rows: SetupRow[]) => void;
     onSavePosition: (row: SetupRow, previousCode?: string) => Promise<SaveResult>;
     onImport: (csv: string) => Promise<string[] | undefined>;
-    validateImport: (csv: string) => string;
+    validateImport: (csv: string) => { summary?: string; issues?: CsvIssue[] };
     onRemoveGrade: (grade: string, replacement?: string) => Promise<EntryRemoval>;
     onRemoveCurriculum: (id: string) => Promise<EntryRemoval>;
     onRemoveAll: (collection: RemovableCollection, clearGradeLinks: boolean) => Promise<SaveResult>;
@@ -123,14 +125,14 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
     const filtering = Boolean(term) || Object.values(filters).some(Boolean);
     const importControl = useRef<HTMLInputElement>(null);
     const importRequest = useRef(0);
-    const [preview, setPreview] = useState<{ filename: string; csv: string; rows: string[][]; error?: string }>();
+    const [preview, setPreview] = useState<{ filename: string; csv: string; rows: string[][]; lineNumbers: number[]; issues: CsvIssue[] }>();
     const previewValidation = useMemo(() => {
         if (!preview) return;
-        if (preview.error) return { error: preview.error };
+        if (preview.issues.length) return { issues: preview.issues };
         try {
-            return { summary: validateImport(preview.csv) };
+            return validateImport(preview.csv);
         } catch (cause) {
-            return { error: cause instanceof Error ? cause.message : 'The CSV could not be validated.' };
+            return { issues: [csvError(cause)] };
         }
     }, [preview, validateImport]);
     const editorHeading = useRef<HTMLHeadingElement>(null);
@@ -207,16 +209,18 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
         try {
             if (upload.size > 192 * 1024) throw new Error('Choose a CSV smaller than 192 KB.');
             const csv = await upload.text();
-            const rows = readCsv(csv);
-            if (request === importRequest.current) setPreview({ filename: upload.name, csv, rows });
+            const lineNumbers: number[] = [];
+            const issues: CsvImportError[] = [];
+            const rows = readCsv(csv, ',', true, lineNumbers, issues);
+            if (request === importRequest.current) setPreview({ filename: upload.name, csv, rows, lineNumbers, issues });
         } catch (cause) {
-            if (request === importRequest.current) setPreview({ filename: upload.name, csv: '', rows: [],
-                error: cause instanceof Error ? cause.message : 'The CSV could not be read.' });
+            if (request === importRequest.current) setPreview({ filename: upload.name, csv: '', rows: [], lineNumbers: [],
+                issues: [csvError(cause)] });
         }
     }
 
     async function confirmImport() {
-        if (!preview || !previewValidation || previewValidation.error) return;
+        if (!preview || !previewValidation || previewValidation.issues?.length) return;
         setPreview(undefined);
         const addedGrades = await onImport(preview.csv);
         if (!addedGrades) return;
@@ -360,7 +364,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                         }}>{removeAllLabel}</button>}
                 </div>
             </div>
-            {preview && <SetupCsvPreview filename={preview.filename} rows={preview.rows} {...previewValidation}
+            {preview && <SetupCsvPreview filename={preview.filename} rows={preview.rows} lineNumbers={preview.lineNumbers} {...previewValidation}
                 onClose={() => setPreview(undefined)} onConfirm={() => void confirmImport()} />}
             {name === 'grades' && data.programmes.some(row => !row.Grade) && <p className="border-b border-slate-200 px-4 py-3 text-sm dark:border-slate-700">
                 {data.grades.length ? 'Assign the corrected grades to existing entries in Programmes.' :
@@ -794,26 +798,34 @@ export default function AcademicSetup2027() {
     }
 
     function prepareImport(name: CollectionName, csv: string) {
-        const result = importSetupTableCsv(name, csv, data);
+        const source = trackSetupCsv(name);
+        const result = importSetupTableCsv(name, csv, data, source.track);
         if (!result.count) throw new Error(name === 'groups'
             ? 'This file has no 2027 groups. Check the Groups template.'
             : 'The CSV has no entries that match the current 2027 setup.');
         const next = updateSetupLinks(synchronizeProgrammes(result.data), saved?.data ?? data);
-        const issue = Object.values(checkSetup(next, false)).flat()[0];
-        if (issue) throw new Error(issue);
-        return result;
+        const located = new Map<string, CsvIssue[]>();
+        const validation = checkSetup(next, false, (collection, record, fields, message) => {
+            if (collection !== name) return;
+            const issue = source.locate(record, fields, message);
+            if (issue) located.set(message, [...(located.get(message) ?? []), issue]);
+        });
+        const issues = [...new Set(Object.values(validation).flat())].flatMap(message => located.get(message) ?? [{ message }]);
+        return { result, issues };
     }
 
     function validateImport(name: CollectionName, csv: string) {
-        const { count, skipped } = prepareImport(name, csv);
-        return `${count} ${count === 1 ? 'record' : 'records'} ready to import.${skipped ? ` ${skipped} ${skipped === 1 ? 'row will' : 'rows will'} be skipped.` : ''}`;
+        const { result: { count, skipped }, issues } = prepareImport(name, csv);
+        if (issues.length) return { issues };
+        return { summary: `${count} ${count === 1 ? 'record' : 'records'} ready to import.${skipped ? ` ${skipped} ${skipped === 1 ? 'row will' : 'rows will'} be skipped.` : ''}` };
     }
 
     async function importStep(name: CollectionName, csv: string) {
         setError('');
         setStepNotice('');
         try {
-            const result = prepareImport(name, csv);
+            const { result, issues } = prepareImport(name, csv);
+            if (issues.length) throw new Error(issues[0].message);
             if (name === 'grades') {
                 const existing = new Set(data.grades.map(row => row.Grade));
                 const added = result.data.grades.filter(row => !existing.has(row.Grade)).map(row => row.Grade);

@@ -1,17 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { DocumentArrowUpIcon } from './Icons';
 import CsvPreviewTable from './CsvPreviewTable';
+import { csvError, CsvImportError, type CsvIssue } from '../utils/csvIssues';
 import { readUploadCsv } from '../utils/readCsv';
 
 interface FileUploadProps {
   onFileRead: (rows: string[][]) => void;
+  issues?: CsvIssue[];
 }
 
-const FileUpload: React.FC<FileUploadProps> = ({ onFileRead }) => {
+const FileUpload: React.FC<FileUploadProps> = ({ onFileRead, issues = [] }) => {
   const [isDragging, setIsDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const latestUpload = useRef(0);
-  const [preview, setPreview] = useState<{ name: string; rows: string[][] }>();
+  const [preview, setPreview] = useState<{ name: string; rows: string[][]; lineNumbers: number[]; errors: CsvIssue[] }>();
   const [error, setError] = useState('');
   const [reading, setReading] = useState(false);
 
@@ -26,13 +28,15 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFileRead }) => {
     try {
       if (!/\.csv$/i.test(file.name) && file.type !== 'text/csv') throw new Error('Choose a CSV file.');
       if (file.size > 1024 * 1024) throw new Error('Choose a CSV file up to 1 MB.');
-      const rows = readUploadCsv(await file.text());
-      if (rows.length < 2) throw new Error('The CSV must have a header and at least one data row.');
+      const lineNumbers: number[] = [];
+      const errors: CsvImportError[] = [];
+      const rows = readUploadCsv(await file.text(), lineNumbers, errors);
       if (upload !== latestUpload.current) return;
-      setPreview({ name: file.name, rows });
-      onFileRead(rows);
+      if (!errors.length && rows.length < 2) errors.push(new CsvImportError('The CSV must have a header and at least one data row.'));
+      setPreview({ name: file.name, rows, lineNumbers, errors });
+      if (!errors.length) onFileRead(rows);
     } catch (cause) {
-      if (upload === latestUpload.current) setError(cause instanceof Error ? cause.message : 'The CSV could not be read.');
+      if (upload === latestUpload.current) setError(csvError(cause).message);
     } finally {
       if (upload === latestUpload.current) setReading(false);
     }
@@ -108,7 +112,8 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFileRead }) => {
         {error && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{error}</p>}
         {preview && <div className="mt-3 space-y-2">
             <h4 className="break-all text-sm font-semibold">{preview.name}</h4>
-            <CsvPreviewTable header={preview.rows[0]} rows={preview.rows.slice(1)} />
+            <CsvPreviewTable header={preview.rows[0] ?? []} rows={preview.rows.slice(1)}
+                lineNumbers={preview.lineNumbers} issues={preview.errors.length ? preview.errors : issues} />
         </div>}
     </div>
   );

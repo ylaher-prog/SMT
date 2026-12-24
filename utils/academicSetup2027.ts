@@ -395,8 +395,14 @@ function setupKey(name: CollectionName, row: SetupRow) {
     return name === 'allocations' ? JSON.stringify([row.Class, row.Subject]) : row[setupCollections[name].primary];
 }
 
-export function checkSetup(data: SetupData, requireRecords: boolean) {
+export type SetupIssueReporter = (collection: CollectionName, row: SetupRow, fields: string[], message: string) => void;
+
+export function checkSetup(data: SetupData, requireRecords: boolean, report?: SetupIssueReporter) {
     const issues = Object.fromEntries(collectionNames.map(name => [name, []])) as unknown as Record<CollectionName, string[]>;
+    function addIssue(name: CollectionName, row: SetupRow, fields: string[], message: string) {
+        issues[name].push(message);
+        report?.(name, row, fields, message);
+    }
     const lookup = (name: CollectionName, key: string) => new Map(data[name].map(row => [row[key], row]));
     const years = lookup('years', 'Year');
     const curricula = lookup('curricula', 'CurriculumName');
@@ -426,9 +432,10 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         const fields = setupCollections[name].fields as Record<string, string>;
         for (const row of data[name]) {
             const key = name === 'allocations' ? JSON.stringify([row.Class, row.Subject, row.Teacher]) : setupKey(name, row);
-            if (requiredFields[name].some(field => !row[field]?.trim()) ||
-                Object.keys(row).some(field => !Object.hasOwn(fields, field))) {
-                issues[name].push(`Check the fields for ${row[setupCollections[name].primary] || 'the new row'}.`);
+            const missing = requiredFields[name].filter(field => !row[field]?.trim());
+            const unknown = Object.keys(row).filter(field => !Object.hasOwn(fields, field));
+            if (missing.length || unknown.length) {
+                addIssue(name, row, [...missing, ...unknown], `Check the fields for ${row[setupCollections[name].primary] || 'the new row'}.`);
             }
             if (keys.has(key)) issues[name].push(`Duplicate entry for ${name === 'allocations' ? row.Class + ' / ' + row.Subject : key}.`);
             keys.add(key);
@@ -467,12 +474,14 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
     for (const row of data.programmes) {
         if (programmeModes(data, row) !== undefined) {
             const key = JSON.stringify([row.AcademicYear, row.Curriculum, row.Grade]);
-            if (managedTuples.has(key)) issues.programmes.push(`There is more than one programme for ${row.Curriculum} / ${row.Grade}.`);
+            if (managedTuples.has(key)) addIssue('programmes', row, ['AcademicYear', 'Curriculum', 'Grade'], `There is more than one programme for ${row.Curriculum} / ${row.Grade}.`);
             managedTuples.add(key);
         }
-        if (!years.has(row.AcademicYear) || !curricula.has(row.Curriculum) || (row.Grade && !grades.has(row.Grade))) {
-            issues.programmes.push(`Check the year, curriculum, and grade for ${row.Code}.`);
-        }
+        const invalidFields = [];
+        if (!years.has(row.AcademicYear)) invalidFields.push('AcademicYear');
+        if (!curricula.has(row.Curriculum)) invalidFields.push('Curriculum');
+        if (row.Grade && !grades.has(row.Grade)) invalidFields.push('Grade');
+        if (invalidFields.length) addIssue('programmes', row, invalidFields, `Check the year, curriculum, and grade for ${row.Code}.`);
         if (requireRecords && !row.Grade) issues.programmes.push(`Assign a grade to programme ${row.Code}.`);
         const codes = splitValues(row.SubjectCodes);
         const offered = programmeModes(data, row)?.length !== 0;
@@ -485,26 +494,29 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         }
     }
     for (const row of data.subjects) {
-        if (splitValues(row.Curricula).some(name => !curricula.has(name)) || splitValues(row.Grades).some(grade => !grades.has(grade))) {
-            issues.subjects.push(`Check the curricula and grades for ${row.CourseCode}.`);
-        }
+        const invalidFields = [];
+        if (splitValues(row.Curricula).some(name => !curricula.has(name))) invalidFields.push('Curricula');
+        if (splitValues(row.Grades).some(grade => !grades.has(grade))) invalidFields.push('Grades');
+        if (invalidFields.length) addIssue('subjects', row, invalidFields, `Check the curricula and grades for ${row.CourseCode}.`);
     }
     for (const row of data.subjects) {
         if (!validPeriods(row.Periods) || (requireRecords && [...(subjectPeriods.get(row.CourseCode)?.keys() ?? [])].some(mode => !modes.has(mode)))) {
-            issues.subjects.push(`Check the weekly periods and delivery modes for ${row.CourseCode}.`);
+            addIssue('subjects', row, ['Periods'], `Check the weekly periods and delivery modes for ${row.CourseCode}.`);
         }
     }
     for (const row of data.groups) {
         const programme = programmes.get(row.Programme);
         if (requireRecords && !row.Programme) issues.groups.push(`Choose a programme for ${row.Name || row.Code}.`);
-        if ((row.Programme && programme?.AcademicYear !== setupYear) || !modes.has(row.Mode) || !/^\d{1,5}$/.test(row.Learners)) {
-            issues.groups.push(`Check the 2027 programme, mode, and learner count for ${row.Code}.`);
-        }
+        const invalidFields = [];
+        if (row.Programme && programme?.AcademicYear !== setupYear) invalidFields.push('Programme');
+        if (!modes.has(row.Mode)) invalidFields.push('Mode');
+        if (!/^\d{1,5}$/.test(row.Learners)) invalidFields.push('Learners');
+        if (invalidFields.length) addIssue('groups', row, invalidFields, `Check the 2027 programme, mode, and learner count for ${row.Code}.`);
         if (!programmeAllowsMode(data, programme, row.Mode)) {
-            issues.groups.push(`${row.Name || row.Code} uses ${row.Mode || 'a delivery mode'} outside the rules for ${row.Programme}. Update the programme rules or change the class first.`);
+            addIssue('groups', row, ['Mode'], `${row.Name || row.Code} uses ${row.Mode || 'a delivery mode'} outside the rules for ${row.Programme}. Update the programme rules or change the class first.`);
         }
         const courses = classSubjects(row, programme);
-        if (courses.some(code => !subjects.has(code))) issues.groups.push(`Check the subjects for ${row.Code}.`);
+        if (courses.some(code => !subjects.has(code))) addIssue('groups', row, ['Subjects'], `Check the subjects for ${row.Code}.`);
         if (requireRecords && !courses.length) issues.groups.push(`Link subjects to ${row.Code}.`);
         if (requireRecords) {
             const scheduled = scheduledGroupSubjects(row, programme, subjectPeriods);
@@ -515,19 +527,19 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         }
     }
     for (const row of data.positions) {
-        if (!validReportingLine(positionParents, row.Code, row.Manager)) issues.positions.push(`Check the reporting line for ${row.Code}.`);
+        if (!validReportingLine(positionParents, row.Code, row.Manager)) addIssue('positions', row, ['Manager'], `Check the reporting line for ${row.Code}.`);
     }
     for (const row of data.teachers) {
-        if (!positions.has(row.Position)) issues.teachers.push(`Choose a position for ${row.Code}.`);
+        if (!positions.has(row.Position)) addIssue('teachers', row, ['Position'], `Choose a position for ${row.Code}.`);
         if (row.Email && !teacherEmail.safeParse(row.Email).success) {
-            issues.teachers.push(`Enter a valid email address for ${row.Code}.`);
+            addIssue('teachers', row, ['Email'], `Enter a valid email address for ${row.Code}.`);
         }
-        if (splitValues(row.Phases).some(code => !phases.has(code)) ||
-            teacherProgrammeCodes(row, data).some(code => !programmes.has(code))) {
-            issues.teachers.push(`Check the phase and programme links for ${row.Code}.`);
-        }
+        const invalidLinks = [];
+        if (splitValues(row.Phases).some(code => !phases.has(code))) invalidLinks.push('Phases');
+        if (teacherProgrammeCodes(row, data).some(code => !programmes.has(code))) invalidLinks.push('Programmes');
+        if (invalidLinks.length) addIssue('teachers', row, invalidLinks, `Check the phase and programme links for ${row.Code}.`);
         if (splitValues(row.TeachingSubjects).some(code => !subjects.has(code))) {
-            issues.teachers.push(`Check the teaching subjects for ${row.Code}.`);
+            addIssue('teachers', row, ['TeachingSubjects'], `Check the teaching subjects for ${row.Code}.`);
         }
         for (const field of ['DateOfBirth', 'JoinDate']) {
             const value = row[field];
@@ -535,13 +547,13 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
             const date = new Date(`${value}T00:00:00Z`);
             if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
                 const label = setupCollections.teachers.fields[field].toLowerCase();
-                issues.teachers.push(`Enter a valid ${label} for ${row.Code} in YYYY-MM-DD format.`);
+                addIssue('teachers', row, [field], `Enter a valid ${label} for ${row.Code} in YYYY-MM-DD format.`);
             }
         }
         if (teacherLearnerLimit(row.MaxLearners) === undefined) {
-            issues.teachers.push(`Choose a valid learner capacity range for ${row.Code}.`);
+            addIssue('teachers', row, ['MaxLearners'], `Choose a valid learner capacity range for ${row.Code}.`);
         }
-        if (!validPeriods(row.MaxPeriods)) issues.teachers.push(`Check the period limits for ${row.Code}.`);
+        if (!validPeriods(row.MaxPeriods)) addIssue('teachers', row, ['MaxPeriods'], `Check the period limits for ${row.Code}.`);
     }
     for (const [code, team] of subjectTeams(data)) {
         if (team.leads.length > 1) issues.teachers.push(`Choose one subject team leader for ${code}.`);
@@ -559,12 +571,13 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         if (requireRecords && !selectedProgrammes.length && (selectedCurricula.length || !splitValues(row.Grades).length)) {
             issues.phases.push(`Assign programmes to phase ${row.Code}.`);
         }
-        if (splitValues(row.Grades).some(grade => !grades.has(grade)) || selectedProgrammes.some(code => !programmes.has(code))) {
-            issues.phases.push(`Check the grades and programmes for ${row.Code}.`);
-        }
+        const invalidLinks = [];
+        if (splitValues(row.Grades).some(grade => !grades.has(grade))) invalidLinks.push('Grades');
+        if (selectedProgrammes.some(code => !programmes.has(code))) invalidLinks.push('Programmes');
+        if (invalidLinks.length) addIssue('phases', row, invalidLinks, `Check the grades and programmes for ${row.Code}.`);
         if (selectedCurricula.some(name => !curricula.has(name)) || (selectedCurricula.length &&
             selectedProgrammes.some(code => !selectedCurricula.includes(programmes.get(code)?.Curriculum ?? '')))) {
-            issues.phases.push(`Check the curricula for phase ${row.Code}.`);
+            addIssue('phases', row, ['Curricula'], `Check the curricula for phase ${row.Code}.`);
         }
         if (row.Lead && !teachers.has(row.Lead)) issues.teachers.push(`Check the Phase Head for ${row.Name || row.Code}.`);
         else if (requireRecords && !phaseHeadCodes.has(row.Lead)) issues.teachers.push(`Choose an available Phase Head for ${row.Name || row.Code}.`);
@@ -578,10 +591,13 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
     for (const row of data.allocations) {
         const group = groups.get(row.Class);
         const teacher = teachers.get(row.Teacher);
-        if (!teacher || !classSubjects(group, programmes.get(group?.Programme ?? '')).includes(row.Subject)) {
-            issues.allocations.push(`Check the class, subject, and teacher for ${row.Class} / ${row.Subject}.`);
+        const invalidFields = [];
+        if (!teacher) invalidFields.push('Teacher');
+        if (!classSubjects(group, programmes.get(group?.Programme ?? '')).includes(row.Subject)) invalidFields.push(group ? 'Subject' : 'Class');
+        if (invalidFields.length) {
+            addIssue('allocations', row, invalidFields, `Check the class, subject, and teacher for ${row.Class} / ${row.Subject}.`);
         } else if (requireRecords && group && usesScheduledPeriods(group.Mode) && (subjectPeriods.get(row.Subject)?.get(group.Mode) ?? 0) > 0 &&
-            (!isTeacherAvailable(teacher) || !teacherProgrammeCodes(teacher, data).includes(group.Programme))) {
+            (!teacher || !isTeacherAvailable(teacher) || !teacherProgrammeCodes(teacher, data).includes(group.Programme))) {
             issues.allocations.push(`Use an available teacher linked to the programme for ${row.Class} / ${row.Subject}.`);
         }
     }
