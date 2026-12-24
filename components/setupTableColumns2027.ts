@@ -13,7 +13,6 @@ interface ViewColumn {
 export function setupViewColumns(name: CollectionName, data: SetupData): ViewColumn[] {
     const programmes = new Map(data.programmes.map(row => [row.Code, row]));
     const groups = new Map(data.groups.map(row => [row.Code, row]));
-    const positions = new Map(data.positions.map(row => [row.Code, row]));
     const teachers = new Map(data.teachers.map(row => [row.Code, row]));
     const subjects = new Map(data.subjects.map(row => [row.CourseCode, row]));
     const subjectProgrammes = new Map<string, string[]>();
@@ -54,8 +53,9 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
             return [field('Code'), field('Name'), derived('Manager', 'Reports to', row => row.Manager ? labels.get(row.Manager) ?? row.Manager : hierarchyRoot, { filter: true })];
         }
         case 'teachers':
-            return [field('Code'), field('Name'), derived('PositionName', 'Position', row => positions.get(row.Position)?.Name ?? row.Position ?? '', { filter: true }),
-                field('Programmes', true, true), field('Phases', true, true), field('Status', true), field('TeachingSubjects', true, true), field('LeadSubjects', true, true), field('MaxLearners', false, false, true), field('MaxPeriods')];
+            return [field('Code'), field('Name'), field('Position', true), field('Phases', true, true), field('TeachingSubjects', true, true),
+                field('MaxLearners', false, false, true), field('Status', true), field('JoinDate'),
+                derived('MaxPeriods', 'Weekly period limits', row => row.MaxPeriods ?? '')];
         case 'phases':
             return [field('Code'), field('Name'), derived('Curricula', 'Curricula', row => phaseCurricula(row, data.programmes).join(';'), { filter: true, list: true }),
                 field('Programmes', true, true), field('Grades', false, true),

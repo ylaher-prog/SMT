@@ -1,5 +1,5 @@
 import { importAiStudioSetup } from './aiStudioSetup2027';
-import { classSubjects, nextSetupCode, periodLimits, programmeAllowsMode, programmeModes, programmeRuleStatus, setupCollections, setupYear, splitValues, type CollectionName, type ProgrammeRule, type SetupData, type SetupRow } from './academicSetup2027';
+import { classSubjects, nextSetupCode, periodLimits, programmeAllowsMode, programmeModes, programmeRuleStatus, setupCollections, setupYear, splitValues, teacherFields, type CollectionName, type ProgrammeRule, type SetupData, type SetupRow } from './academicSetup2027';
 import { hierarchyHeaders, hierarchyRoot, importHierarchy, reportingPositionLabels } from './hierarchy2027';
 import { normalized, programmeCandidates } from './allocation2027';
 import { combinedSubjectPeriodRows, mergeSubjectPeriods, writeCsvRows } from './subjectPeriods2027';
@@ -25,6 +25,10 @@ const programmeHeaders = ['Programme', 'Grade', 'Delivery modes', 'Curriculum', 
     'Programme rules', 'Subjects', 'Subject codes', 'Subject names', 'Description', 'Imported programme code'];
 
 export function writeSetupTableCsv(name: CollectionName, rows: SetupRow[], data?: SetupData) {
+    if (name === 'teachers') {
+        return writeCsvRows([teacherFields.map(field => setupCollections.teachers.fields[field]),
+            ...rows.map(row => teacherFields.map(field => row[field] ?? ''))]);
+    }
     if (name === 'positions') {
         const labels = reportingPositionLabels(data?.positions ?? rows);
         return writeCsvRows([hierarchyHeaders, ...rows.map(row => [row.Code, row.Name,
@@ -174,6 +178,7 @@ export function importSetupTableCsv(name: CollectionName, csv: string, data: Set
     const { fields, primary } = setupCollections[name];
     const allowed = new Map(Object.entries(fields).map(([key, label]) => [label.toLowerCase(), key]));
     for (const key of Object.keys(fields)) allowed.set(key.toLowerCase(), key);
+    if (name === 'teachers') allowed.set('teacher', 'Name');
     if (name === 'subjects') allowed.set('team', 'TeamName');
     if (name === 'programmes') {
         allowed.set('delivery modes', 'AllowedModes').set('allowedmodes', 'AllowedModes');
@@ -201,6 +206,7 @@ export function importSetupTableCsv(name: CollectionName, csv: string, data: Set
         const key = keyOf(row);
         if (updated.has(key)) throw new Error(`Row ${index + 2} repeats a code or assignment from this file.`);
         const prior = current.get(key);
+        if (name === 'teachers' && row.Phases !== undefined && (row.Phases || prior?.Phases)) row.Programmes = '';
         if (name === 'subjects') {
             delete row.TeamName;
             delete row.TeamLeader;

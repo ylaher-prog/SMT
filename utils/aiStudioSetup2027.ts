@@ -70,7 +70,7 @@ export function importAiStudioSetup(step: ImportStep, csv: string, data: SetupDa
                 LeadSubjects: row.leadsubjects === undefined ? existing?.LeadSubjects ?? '' : splitValues(row.leadsubjects).map(subject =>
                     matchCode(subject, data.subjects, ['CourseCode', 'CourseSubjectName'], 'CourseCode', 'subject')).join(';'),
                 PreferredGrades: row.preferredgrades ?? '', MaxLearners: row.maxlearners ?? '',
-                MaxPeriods: row.maxperiodsbymode ?? '', Status: row.employmentstatus ?? '',
+                MaxPeriods: row.maxperiodsbymode ?? '', Status: row.employmentstatus ?? '', JoinDate: row.joindate ?? existing?.JoinDate ?? '',
                 Phases: row.phases === undefined ? existing?.Phases ?? '' : splitValues(row.phases).map(phase =>
                     matchCode(phase, data.phases, ['Code', 'Name'], 'Code', 'phase')).join(';'),
             };

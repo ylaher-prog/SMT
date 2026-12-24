@@ -8,7 +8,7 @@ import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, gradeReferences, nextSetupCode, phaseCurricula, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, usesScheduledPeriods, validReportingLine,
+    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, employmentStatuses, gradeReferences, isTeacherAvailable, nextSetupCode, phaseCurricula, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherFields, teacherProgrammeCodes, usesScheduledPeriods, validReportingLine,
     type BaseItemCollection, type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
 import { allocateProgrammes, linkSetupRecords, subjectMatchesProgramme, updateSetupLinks } from '../utils/allocation2027';
@@ -64,7 +64,8 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
     const [removalResult, setRemovalResult] = useState<SaveResult>();
     const [query, setQuery] = useState('');
     const [recentGrades, setRecentGrades] = useState<ReadonlySet<string>>(new Set());
-    const [subjectPeriods, setSubjectPeriods] = useState<SubjectPeriodInput[]>([]);
+    const periodField = name === 'subjects' ? 'Periods' : name === 'teachers' ? 'MaxPeriods' : undefined;
+    const [weeklyPeriods, setWeeklyPeriods] = useState<SubjectPeriodInput[]>([]);
     const [page, setPage] = useState(0);
     const [replacementGrade, setReplacementGrade] = useState('');
     const [entryRemoval, setEntryRemoval] = useState<EntryRemoval>();
@@ -135,11 +136,10 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
     };
     const listReferences: Record<string, [CollectionName, string, string]> = {
         TeachingSubjects: ['subjects', 'CourseCode', 'CourseSubjectName'],
-        LeadSubjects: ['subjects', 'CourseCode', 'CourseSubjectName'],
         SubjectCodes: ['subjects', 'CourseCode', 'CourseSubjectName'],
         Subjects: ['subjects', 'CourseCode', 'CourseSubjectName'],
         Curricula: ['curricula', 'CurriculumName', 'CurriculumName'],
-        Grades: ['grades', 'Grade', 'Grade'], PreferredGrades: ['grades', 'Grade', 'Grade'],
+        Grades: ['grades', 'Grade', 'Grade'],
         Programmes: ['programmes', 'Code', 'ProgramName'], Phases: ['phases', 'Code', 'Name'],
     };
     async function saveRow(event: FormEvent) {
@@ -154,7 +154,8 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
             else setEntryRemoval(result);
             return;
         }
-        if (name === 'subjects') row.Periods = subjectPeriods.map(entry => `${entry.mode}:${entry.periods}`).join(';');
+        if (periodField) row[periodField] = weeklyPeriods.map(entry => `${entry.mode}:${entry.periods}`).join(';');
+        if (name === 'teachers' && (row.Phases || data.teachers[editor.index]?.Phases)) row.Programmes = '';
         if (name === 'phases') {
             if (phaseNeedsSelections) return;
             const codes = new Set(splitValues(row.Programmes));
@@ -171,7 +172,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
     }
 
     function openEditor(index: number, row: SetupRow) {
-        if (name === 'subjects') setSubjectPeriods([...periodLimits(row.Periods)].map(([mode, periods]) => ({ mode, periods: String(periods) })));
+        if (periodField) setWeeklyPeriods([...periodLimits(row[periodField])].map(([mode, periods]) => ({ mode, periods: String(periods) })));
         setReplacementGrade('');
         setEntryRemoval(undefined);
         setEditor({ index, row: name === 'phases' ? { ...row, Curricula: phaseCurricula(row, data.programmes).join(';') } : row });
@@ -276,7 +277,8 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                     {name === 'groups' ? <GroupFields2027 data={data} row={editor.row} onChange={row => setEditor({ ...editor, row })} /> : <div className="grid gap-3 md:grid-cols-2">
                         {columns.filter(([key]) => key !== 'SubjectNames' && key !== 'SourceCode' &&
                             (name !== 'phases' || (key !== 'Grades' && (key !== 'Lead' || data.teachers.length > 0))) &&
-                            (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Periods'].includes(key))).map(([key, label]) => {
+                            (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Periods'].includes(key)) &&
+                            (name !== 'teachers' || teacherFields.some(field => field === key && field !== periodField))).map(([key, label]) => {
                             const listReference = listReferences[key];
                             const reference = (key !== primaryField || name === 'allocations') && references[key];
                             const value = editor.row[key] ?? '';
@@ -296,7 +298,8 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                                 if (key === 'Manager') return validReportingLine(positionParents, data.positions[editor.index]?.Code ?? '', row.Code);
                                 if (key === 'Teacher') {
                                     const owner = data.groups.find(group => group.Code === editor.row.Class);
-                                    return splitValues(row.Programmes).includes(owner?.Programme ?? '');
+                                    return owner && isTeacherAvailable(row) && teacherProgrammeCodes(row, data).includes(owner.Programme) &&
+                                        (!usesScheduledPeriods(owner.Mode) || (periodLimits(row.MaxPeriods).get(owner.Mode) ?? 0) > 0);
                                 }
                                 if (key !== 'Subject') return true;
                                 const group = data.groups.find(group => group.Code === editor.row.Class);
@@ -309,6 +312,20 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                                 const display = row.Name ?? row.ProgramName ?? row.CourseSubjectName ?? row[listReference?.[2] ?? ''];
                                 return display && display !== code ? `${code} · ${display}` : code;
                             };
+                            if (name === 'teachers' && key === 'Status') return <label key={key} className="text-sm font-medium">{label}
+                                <select className={fieldStyle} value={value} onChange={event => update(event.target.value)}>
+                                    <option value="">Select employment status</option>
+                                    {value && !employmentStatuses.includes(value) && <option value={value}>{value}</option>}
+                                    {employmentStatuses.map(status => <option key={status} value={status}>{status}</option>)}
+                                </select>
+                            </label>;
+                            if (name === 'teachers' && key === 'JoinDate') return <div key={key}>
+                                <label className="text-sm font-medium">{label}
+                                    <input type="date" className={fieldStyle} value={value} aria-describedby="teacher-join-date-format"
+                                        onChange={event => update(event.target.value)} />
+                                </label>
+                                <p id="teacher-join-date-format" className="mt-1 text-xs text-slate-600 dark:text-slate-300">Saved as YYYY-MM-DD.</p>
+                            </div>;
                             if (listReference) {
                                 const [collection, keyField] = listReference;
                                 const curricula = new Set(splitValues(editor.row.Curricula));
@@ -331,8 +348,10 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                             </label>;
                         })}
                     </div>}
-                    {name === 'subjects' && <div className="mt-4 space-y-4">
-                        <SubjectPeriodsFields modes={data.modes.map(row => row.Mode)} entries={subjectPeriods} onChange={setSubjectPeriods} />
+                    {periodField && <div className="mt-4">
+                        <SubjectPeriodsFields modes={data.modes.map(row => row.Mode)} entries={weeklyPeriods} onChange={setWeeklyPeriods} teacherLimits={name === 'teachers'} />
+                    </div>}
+                    {name === 'subjects' && <div className="mt-4">
                         <section aria-label="Programme links" className="space-y-2 rounded-md border border-slate-200 p-3 text-sm dark:border-slate-700">
                             <h6 className="font-semibold">Programme links on save</h6>
                             {subjectProgrammes.length ? <ul className="flex max-h-32 flex-wrap gap-2 overflow-auto">
@@ -426,7 +445,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                                 {viewColumns.map((column, columnIndex) => {
                                     const value = column.value(row);
                                     const contents = column.list ? splitValues(value).join(', ') : value;
-                                    const periods = column.key === 'Periods' ? [...periodLimits(value)] : [];
+                                    const periods = (column.key === 'Periods' || column.key === 'MaxPeriods') ? [...periodLimits(value)] : [];
                                     return <td key={column.key} className={`max-w-64 px-3 py-2.5 ${column.numeric ? 'tabular-nums' : ''} ${columnIndex < 2 ? 'font-medium' : 'text-slate-700 dark:text-slate-300'}`}>
                                         {periods.length ? <span className="inline-flex flex-wrap gap-1 tabular-nums">
                                             {periods.map(([mode, count]) => <span key={mode} className="whitespace-nowrap">
@@ -706,7 +725,7 @@ export default function AcademicSetup2027() {
         }
     }
 
-    function autoLinkRecords(name: 'programmes' | 'phases' | 'teachers') {
+    function autoLinkRecords(name: 'programmes' | 'phases') {
         const result = linkSetupRecords(name, data);
         setError('');
         setNotice('');
@@ -835,9 +854,9 @@ export default function AcademicSetup2027() {
                                                     setBaseTable('programmeRules');
                                                     selectStep(0);
                                                 }}>Programme Rules</button>}
-                                                <button type="button" className={compactButton}
+                                                {name !== 'teachers' && <button type="button" className={compactButton}
                                                     disabled={!data[name].length || (name === 'programmes' ? !data.subjects.length : !data.programmes.length)}
-                                                    onClick={() => autoLinkRecords(name)}>{name === 'programmes' ? 'Auto-Link Subjects' : 'Auto-Link Programmes'}</button>
+                                                    onClick={() => autoLinkRecords(name)}>{name === 'programmes' ? 'Auto-Link Subjects' : 'Auto-Link Programmes'}</button>}
                                             </div>
                                             {name === 'teachers' && data.teachers.length > 0 && <fieldset className="grid gap-2 sm:grid-cols-2">
                                                 <legend className="pb-1 text-sm font-semibold">Phase leads</legend>

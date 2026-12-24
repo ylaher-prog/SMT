@@ -26,9 +26,10 @@ export const setupCollections = {
     }, 'Code'),
     positions: collection({ Code: 'Position code', Name: 'Position', Manager: 'Reports to (position code)' }, 'Code'),
     teachers: collection({
-        Code: 'Staff code', Name: 'Teacher', Position: 'Position code', Programmes: 'Programmes',
-        Phases: 'Phases', TeachingSubjects: 'Teaching subjects', LeadSubjects: 'Subjects led', PreferredGrades: 'Preferred grades', MaxLearners: 'Learner capacity',
-        MaxPeriods: 'Weekly period limits by mode (Live:24)', Status: 'Employment status',
+        Code: 'Staff code', Name: 'Teacher name', Position: 'Position code', Phases: 'Phases',
+        TeachingSubjects: 'Teaching subjects', MaxLearners: 'Learner capacity', Status: 'Employment status', JoinDate: 'Join date',
+        MaxPeriods: 'Weekly period limits by mode (Live:24)',
+        Programmes: 'Programmes', LeadSubjects: 'Subjects led', PreferredGrades: 'Preferred grades',
     }, 'Code'),
     phases: collection({ Code: 'Phase code', Name: 'Phase', Curricula: 'Curricula', Programmes: 'Programmes', Grades: 'Grades', Lead: 'Phase lead (staff code)' }, 'Code'),
     allocations: collection({ Class: 'Class code', Subject: 'Subject code', Teacher: 'Staff code' }, 'Class'),
@@ -80,10 +81,13 @@ export const setupSteps: { title: string; collections: CollectionName[]; descrip
     { title: 'Groups', collections: ['groups'], description: 'Create groups from your programmes.', guide: 'Choose a programme and an allowed delivery mode. Review its subjects, then enter the group name and learner count. The CSV template uses programme codes, and subjects are inherited.' },
     { title: 'Hierarchy', collections: ['positions'], description: 'Set up staff positions and who they report to.', guide: 'Enter a position code and name. Once saved, the position can be selected in Reports to for other positions. Leave Reports to blank in the CSV for positions that report directly to SMT.' },
     { title: 'Phases', collections: ['phases'], description: 'Create phases from curricula and programmes.', guide: 'Select the curricula first, then choose the programmes in each phase. Assign phase leads after adding staff in Teachers.' },
-    { title: 'Teachers', collections: ['teachers'], description: 'Add staff and assign their positions, phases and programmes.', guide: 'Add or import teachers, choose their positions and phases, and assign phase leads before continuing to Allocations.' },
+    { title: 'Teachers', collections: ['teachers'], description: 'Set each teacher’s position, phases and weekly period limits. Programmes follow the selected phases.', guide: 'Add or import teachers, choose their positions and phases, set period limits for the modes they teach, and assign phase leads.' },
     { title: 'Allocations', collections: ['allocations'], description: 'Assign teachers to scheduled subjects.', guide: 'Run Auto-Allocate and review capacity and missing links. Every scheduled subject needs a teacher before you continue.' },
     { title: 'Summary & Audit', collections: [], description: 'Check what is still outstanding and complete the setup.', guide: 'Review the save history and choose Complete Setup to save the verified 2027 configuration.' },
 ];
+
+export const employmentStatuses = ['Permanent', 'Part Time', 'Locum', 'Contract'];
+export const teacherFields = ['Code', 'Name', 'Position', 'Phases', 'TeachingSubjects', 'MaxLearners', 'Status', 'JoinDate', 'MaxPeriods'] as const;
 
 export const isTeacherAvailable = (row: SetupRow) => !/^(on leave|exited|inactive)$/i.test(row.Status?.trim() ?? '');
 
@@ -295,6 +299,21 @@ export function phaseCurricula(phase: SetupRow, programmes: SetupRow[]) {
     return [...new Set(programmes.filter(row => codes.has(row.Code)).map(row => row.Curriculum))];
 }
 
+export function phaseIncludesProgramme(phase: SetupRow, programme: SetupRow) {
+    const codes = splitValues(phase.Programmes);
+    if (codes.length) return codes.includes(programme.Code);
+    const curricula = splitValues(phase.Curricula);
+    return (!curricula.length || curricula.includes(programme.Curriculum)) && splitValues(phase.Grades).includes(programme.Grade);
+}
+
+export function teacherProgrammeCodes(teacher: SetupRow, data: Pick<SetupData, 'phases' | 'programmes'>) {
+    const phaseCodes = new Set(splitValues(teacher.Phases));
+    if (!phaseCodes.size) return splitValues(teacher.Programmes); // Older imports may only have direct programme links.
+    const phases = data.phases.filter(phase => phaseCodes.has(phase.Code));
+    return data.programmes.filter(programme => programme.AcademicYear === setupYear &&
+        phases.some(phase => phaseIncludesProgramme(phase, programme))).map(programme => programme.Code);
+}
+
 export const usesScheduledPeriods = (mode = '') => !/^self[\s-]*paced$/i.test(mode.trim());
 
 export function scheduledGroupSubjects(group: SetupRow, programme: SetupRow | undefined, periods: ReadonlyMap<string, ReadonlyMap<string, number>>) {
@@ -472,13 +491,18 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
     }
     for (const row of data.teachers) {
         if (!positions.has(row.Position)) issues.teachers.push(`Choose a position for ${row.Code}.`);
-        if (splitValues(row.Programmes).some(code => !programmes.has(code)) ||
-            splitValues(row.Phases).some(code => !phases.has(code)) ||
-            splitValues(row.PreferredGrades).some(grade => !grades.has(grade))) {
-            issues.teachers.push(`Check the programme, phase, and preferred grade links for ${row.Code}.`);
+        if (splitValues(row.Phases).some(code => !phases.has(code)) ||
+            teacherProgrammeCodes(row, data).some(code => !programmes.has(code))) {
+            issues.teachers.push(`Check the phase and programme links for ${row.Code}.`);
         }
-        if ([...splitValues(row.TeachingSubjects), ...splitValues(row.LeadSubjects)].some(code => !subjects.has(code))) {
-            issues.teachers.push(`Check the subject team links for ${row.Code}.`);
+        if (splitValues(row.TeachingSubjects).some(code => !subjects.has(code))) {
+            issues.teachers.push(`Check the teaching subjects for ${row.Code}.`);
+        }
+        if (row.JoinDate) {
+            const date = new Date(`${row.JoinDate}T00:00:00Z`);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(row.JoinDate) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== row.JoinDate) {
+                issues.teachers.push(`Enter a valid join date for ${row.Code} in YYYY-MM-DD format.`);
+            }
         }
         if (!validPeriods(row.MaxPeriods) || (row.MaxLearners && !/^\d{1,5}$/.test(row.MaxLearners))) {
             issues.teachers.push(`Check the capacity limits for ${row.Code}.`);
@@ -488,7 +512,7 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         if (team.leads.length > 1) issues.teachers.push(`Choose one subject team leader for ${code}.`);
     }
     if (requireRecords) {
-        const linkedProgrammes = new Set(data.teachers.filter(isTeacherAvailable).flatMap(row => splitValues(row.Programmes)));
+        const linkedProgrammes = new Set(data.teachers.filter(isTeacherAvailable).flatMap(row => teacherProgrammeCodes(row, data)));
         for (const code of programmesWithScheduledSubjects) {
             if (programmes.has(code) && !linkedProgrammes.has(code)) issues.teachers.push(`Link an available teacher to programme ${code}.`);
         }
@@ -512,10 +536,7 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
     if (requireRecords) {
         for (const code of new Set(data.groups.map(group => group.Programme))) {
             const programme = programmes.get(code);
-            if (programme && !data.phases.some(phase => {
-                const linked = splitValues(phase.Programmes);
-                return linked.length ? linked.includes(code) : splitValues(phase.Grades).includes(programme.Grade);
-            })) issues.phases.push(`Assign programme ${code} to a phase.`);
+            if (programme && !data.phases.some(phase => phaseIncludesProgramme(phase, programme))) issues.phases.push(`Assign programme ${code} to a phase.`);
         }
     }
     for (const row of data.allocations) {
@@ -524,7 +545,7 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         if (!teacher || !classSubjects(group, programmes.get(group?.Programme ?? '')).includes(row.Subject)) {
             issues.allocations.push(`Check the class, subject, and teacher for ${row.Class} / ${row.Subject}.`);
         } else if (requireRecords && group && usesScheduledPeriods(group.Mode) && (subjectPeriods.get(row.Subject)?.get(group.Mode) ?? 0) > 0 &&
-            (!isTeacherAvailable(teacher) || !splitValues(teacher.Programmes).includes(group.Programme))) {
+            (!isTeacherAvailable(teacher) || !teacherProgrammeCodes(teacher, data).includes(group.Programme))) {
             issues.allocations.push(`Use an available teacher linked to the programme for ${row.Class} / ${row.Subject}.`);
         }
     }
