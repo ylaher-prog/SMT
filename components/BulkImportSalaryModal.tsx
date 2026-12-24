@@ -1,5 +1,5 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import Modal from './Modal';
 import FileUpload from './FileUpload';
 import type { Teacher, SalaryInfo } from '../types';
@@ -20,7 +20,8 @@ type ParsedRow = {
 }
 
 const BulkImportSalaryModal: React.FC<BulkImportSalaryModalProps> = ({ isOpen, onClose, teachers, setTeachers }) => {
-    const [csvData, setCsvData] = useState('');
+    const [csvRows, setCsvRows] = useState<string[][]>([]);
+    useEffect(() => { if (!isOpen) setCsvRows([]); }, [isOpen]);
 
     const teacherCodeMap = useMemo(() => {
         const map = new Map<string, Teacher>();
@@ -33,31 +34,9 @@ const BulkImportSalaryModal: React.FC<BulkImportSalaryModalProps> = ({ isOpen, o
     }, [teachers]);
 
     const parsedData = useMemo((): ParsedRow[] => {
-        if (!csvData.trim()) return [];
-        
-        let content = csvData.trim();
-        if (content.charCodeAt(0) === 0xFEFF) {
-            content = content.slice(1);
-        }
-
-        const lines = content.split(/\r?\n/);
-        if (lines.length < 2) return [{ error: "CSV must have a header and at least one data row." }];
-
-        const headerRow = lines[0];
-        const detectDelimiter = (header: string): string => {
-            const delimiters = [',', ';', '\t'];
-            return delimiters.reduce((best, current) => 
-                header.split(current).length > header.split(best).length ? current : best
-            );
-        };
-        const delimiter = detectDelimiter(headerRow);
-        const splitRegex = new RegExp(`${delimiter}(?=(?:(?:[^"]*"){2})*[^"]*$)`);
-
-        const headerCells = headerRow.split(splitRegex);
-        const headerLine = headerCells.map(h => 
-            h.trim().replace(/^"|"$/g, '').toLowerCase().replace(/[\s\(\)-]+/g, '')
-        );
-        const dataLines = lines.slice(1);
+        const [header, ...dataLines] = csvRows;
+        if (!header) return [];
+        const headerLine = header.map(value => value.toLowerCase().replace(/[\s\(\)-]+/g, ''));
         
         const h = {
             code: headerLine.indexOf('employeecode'),
@@ -83,8 +62,7 @@ const BulkImportSalaryModal: React.FC<BulkImportSalaryModalProps> = ({ isOpen, o
             return [{ error: "CSV validation failed: Missing one or more required headers (Employee Code, ED-Salary, Nett Pay)." }];
         }
         
-        return dataLines.map((line, index): ParsedRow => {
-            const cols = line.split(splitRegex).map(s => s.trim().replace(/^"|"$/g, ''));
+        return dataLines.map((cols, index): ParsedRow => {
             const employeeCode = cols[h.code];
 
             if (!employeeCode) {
@@ -120,7 +98,7 @@ const BulkImportSalaryModal: React.FC<BulkImportSalaryModalProps> = ({ isOpen, o
             return { teacherName: teacher.fullName, teacherId: teacher.id, salaryInfo };
         });
 
-    }, [csvData, teacherCodeMap]);
+    }, [csvRows, teacherCodeMap]);
 
     const hasErrors = useMemo(() => parsedData.some(p => p.error), [parsedData]);
 
@@ -174,9 +152,9 @@ const BulkImportSalaryModal: React.FC<BulkImportSalaryModalProps> = ({ isOpen, o
                     </ul>
                 </div>
                 
-                <FileUpload onFileRead={setCsvData} />
+                <FileUpload onFileRead={setCsvRows} />
 
-                {csvData.trim() && (
+                {csvRows.length > 0 && (
                     <div>
                          <h4 className="font-semibold text-gray-800 dark:text-gray-200 mb-2">Preview ({parsedData.filter(p=>!p.error).length} valid rows)</h4>
                          <div className="max-h-60 overflow-y-auto border dark:border-slate-600 rounded-md">

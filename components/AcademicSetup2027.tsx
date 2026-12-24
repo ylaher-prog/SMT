@@ -1,3 +1,5 @@
+import SetupCsvPreview from './SetupCsvPreview';
+import { readCsv } from '../utils/readCsv';
 import SubjectPeriodsFields, { type SubjectPeriodInput } from './SubjectPeriodsFields';
 import GroupFields2027 from './GroupFields2027';
 import MultiSelectFilter from './MultiSelectFilter';
@@ -46,12 +48,13 @@ async function readSavedSetup(response: Response): Promise<Setup2027> {
     return result;
 }
 
-function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGrade, onRemoveCurriculum, onRemoveAll, onOpenLatest, downloadCsv, actions }: {
+function SetupTable({ name, data, onChange, onSavePosition, onImport, validateImport, onRemoveGrade, onRemoveCurriculum, onRemoveAll, onOpenLatest, downloadCsv, actions }: {
     name: CollectionName;
     data: SetupData;
     onChange: (rows: SetupRow[]) => void;
     onSavePosition: (row: SetupRow, previousCode?: string) => Promise<SaveResult>;
-    onImport: (file?: File) => Promise<string[] | undefined>;
+    onImport: (csv: string) => Promise<string[] | undefined>;
+    validateImport: (csv: string) => string;
     onRemoveGrade: (grade: string, replacement?: string) => Promise<EntryRemoval>;
     onRemoveCurriculum: (id: string) => Promise<EntryRemoval>;
     onRemoveAll: (collection: RemovableCollection, clearGradeLinks: boolean) => Promise<SaveResult>;
@@ -111,6 +114,17 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
     const currentPage = Math.min(page, pageCount - 1);
     const filtering = Boolean(term) || Object.values(filters).some(Boolean);
     const importControl = useRef<HTMLInputElement>(null);
+    const importRequest = useRef(0);
+    const [preview, setPreview] = useState<{ filename: string; csv: string; rows: string[][]; error?: string }>();
+    const previewValidation = useMemo(() => {
+        if (!preview) return;
+        if (preview.error) return { error: preview.error };
+        try {
+            return { summary: validateImport(preview.csv) };
+        } catch (cause) {
+            return { error: cause instanceof Error ? cause.message : 'The CSV could not be validated.' };
+        }
+    }, [preview, validateImport]);
     const editorHeading = useRef<HTMLHeadingElement>(null);
     const editing = Boolean(editor);
     const editedGrade = name === 'grades' && editor && editor.index >= 0 ? data.grades[editor.index]?.Grade : undefined;
@@ -179,6 +193,32 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
         setEditor({ index, row: name === 'phases' ? { ...row, Curricula: phaseCurricula(row, data.programmes).join(';') } : row });
     }
 
+    async function openImportPreview(upload: File) {
+        const request = ++importRequest.current;
+        setRemovalResult(undefined);
+        try {
+            if (upload.size > 192 * 1024) throw new Error('Choose a CSV smaller than 192 KB.');
+            const csv = await upload.text();
+            const rows = readCsv(csv);
+            if (request === importRequest.current) setPreview({ filename: upload.name, csv, rows });
+        } catch (cause) {
+            if (request === importRequest.current) setPreview({ filename: upload.name, csv: '', rows: [],
+                error: cause instanceof Error ? cause.message : 'The CSV could not be read.' });
+        }
+    }
+
+    async function confirmImport() {
+        if (!preview || !previewValidation || previewValidation.error) return;
+        setPreview(undefined);
+        const addedGrades = await onImport(preview.csv);
+        if (!addedGrades) return;
+        setQuery('');
+        setFilters({});
+        setSort(undefined);
+        setPage(0);
+        setRecentGrades(new Set(addedGrades));
+    }
+
     return (
         <section aria-label={title} className="min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -191,15 +231,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                         onChange={event => {
                             const upload = event.currentTarget.files?.[0];
                             event.currentTarget.value = '';
-                            if (upload) setRemovalResult(undefined);
-                            void onImport(upload).then(addedGrades => {
-                                if (!addedGrades) return;
-                                setQuery('');
-                                setFilters({});
-                                setSort(undefined);
-                                setPage(0);
-                                setRecentGrades(new Set(addedGrades));
-                            });
+                            if (upload) void openImportPreview(upload);
                         }} />
                     <button type="button" className={compactButton} onClick={() => importControl.current?.click()}>Import CSV</button>
                     <button type="button" className={compactButton} disabled={!rows.length} onClick={() => downloadCsv(`${name}-2027.csv`, writeSetupTableCsv(name, rows.map(item => item.row), data))}>
@@ -217,6 +249,8 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                         }}>{removeAllLabel}</button>}
                 </div>
             </div>
+            {preview && <SetupCsvPreview filename={preview.filename} rows={preview.rows} {...previewValidation}
+                onClose={() => setPreview(undefined)} onConfirm={() => void confirmImport()} />}
             {name === 'grades' && data.programmes.some(row => !row.Grade) && <p className="border-b border-slate-200 px-4 py-3 text-sm dark:border-slate-700">
                 {data.grades.length ? 'Assign the corrected grades to existing entries in Programmes.' :
                     'Import the corrected grades here, then assign them in Programmes.'}
@@ -738,21 +772,27 @@ export default function AcademicSetup2027() {
         return save(false, { ...data, [collection]: [] }, data, false);
     }
 
-    async function importStep(name: CollectionName, upload?: File) {
-        if (!upload) return;
+    function prepareImport(name: CollectionName, csv: string) {
+        const result = importSetupTableCsv(name, csv, data);
+        if (!result.count) throw new Error(name === 'groups'
+            ? 'This file has no 2027 groups. Check the Groups template.'
+            : 'The CSV has no entries that match the current 2027 setup.');
+        const next = updateSetupLinks(synchronizeProgrammes(result.data), saved?.data ?? data);
+        const issue = Object.values(checkSetup(next, false)).flat()[0];
+        if (issue) throw new Error(issue);
+        return result;
+    }
+
+    function validateImport(name: CollectionName, csv: string) {
+        const { count, skipped } = prepareImport(name, csv);
+        return `${count} ${count === 1 ? 'record' : 'records'} ready to import.${skipped ? ` ${skipped} ${skipped === 1 ? 'row will' : 'rows will'} be skipped.` : ''}`;
+    }
+
+    async function importStep(name: CollectionName, csv: string) {
         setError('');
         setStepNotice('');
-        if (upload.size > 192 * 1024) {
-            const message = 'Choose a CSV smaller than 192 KB.';
-            setError(message);
-            announceSave('Academic Setup', 'error', message);
-            return;
-        }
         try {
-            const result = importSetupTableCsv(name, await upload.text(), data);
-            if (!result.count) throw new Error(name === 'groups'
-                ? 'This file has no 2027 groups. Check the Groups template.'
-                : 'The CSV has no entries that match the current 2027 setup.');
+            const result = prepareImport(name, csv);
             if (name === 'grades') {
                 const existing = new Set(data.grades.map(row => row.Grade));
                 const added = result.data.grades.filter(row => !existing.has(row.Grade)).map(row => row.Grade);
@@ -893,7 +933,7 @@ export default function AcademicSetup2027() {
                         {stepIndex === 0 && baseTable === 'programmeRules' && <ProgrammeRules2027 data={data}
                             onApply={(next, message) => { setSaveError(''); setData(next); setStepNotice(message); setError(''); setNotice(''); }} />}
                         {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">
-                                <SetupTable name={name} data={data} onSavePosition={savePosition} onRemoveGrade={deleteGrade} onRemoveCurriculum={deleteCurriculum} onRemoveAll={removeAllRows} onOpenLatest={() => openLatest()} onImport={upload => importStep(name, upload)} downloadCsv={downloadCsv}
+                                <SetupTable name={name} data={data} onSavePosition={savePosition} onRemoveGrade={deleteGrade} onRemoveCurriculum={deleteCurriculum} onRemoveAll={removeAllRows} onOpenLatest={() => openLatest()} onImport={csv => importStep(name, csv)} validateImport={csv => validateImport(name, csv)} downloadCsv={downloadCsv}
                                     actions={name === 'programmes' || name === 'phases' || name === 'teachers' ? (
                                         <div className="space-y-3">
                                             <div className="flex flex-wrap items-center gap-2">

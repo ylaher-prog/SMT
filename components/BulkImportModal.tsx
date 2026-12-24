@@ -1,5 +1,5 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import Modal from './Modal';
 import type { Teacher, AcademicStructure } from '../types';
 import { EmploymentStatus } from '../types';
@@ -46,7 +46,8 @@ type ParsedTeacherRow = {
 
 
 const BulkImportModal: React.FC<BulkImportModalProps> = ({ isOpen, onClose, setTeachers, academicStructure, teachers, currentTenantId }) => {
-    const [csvData, setCsvData] = useState('');
+    const [csvRows, setCsvRows] = useState<string[][]>([]);
+    useEffect(() => { if (!isOpen) setCsvRows([]); }, [isOpen]);
     const [error, setError] = useState('');
     const [importResult, setImportResult] = useState<ImportResult | null>(null);
 
@@ -56,30 +57,9 @@ const BulkImportModal: React.FC<BulkImportModalProps> = ({ isOpen, onClose, setT
     );
 
     const validatedData: ParsedTeacherRow[] = useMemo(() => {
-        if (!csvData.trim()) return [];
-        
-        let content = csvData.trim();
-        if (content.charCodeAt(0) === 0xFEFF) content = content.slice(1);
-
-        const lines = content.split(/\r?\n/);
-        if (lines.length < 2) return [{ error: "CSV file must have a header row and at least one data row." }];
-
-        const headerRow = lines[0];
-        const detectDelimiter = (header: string): string => {
-            const delimiters = [',', ';', '\t'];
-            return delimiters.reduce((best, current) => 
-                header.split(current).length > header.split(best).length ? current : best
-            );
-        };
-        const delimiter = detectDelimiter(headerRow);
-        const splitRegex = new RegExp(`${delimiter}(?=(?:(?:[^"]*"){2})*[^"]*$)`);
-        
-        const headerCells = headerRow.split(splitRegex);
-        const headerLine = headerCells.map(h => 
-            h.trim().replace(/^"|"$/g, '').toLowerCase().replace(/[\s\(\)-]+/g, '')
-        );
-        
-        const dataLines = lines.slice(1);
+        const [header, ...dataLines] = csvRows;
+        if (!header) return [];
+        const headerLine = header.map(value => value.toLowerCase().replace(/[\s\(\)-]+/g, ''));
         
         const findHeaderIndex = (possibleNames: string[]): number => {
             for (const name of possibleNames) {
@@ -108,8 +88,7 @@ const BulkImportModal: React.FC<BulkImportModalProps> = ({ isOpen, onClose, setT
         const existingTeacherEmailMap = new Map(teachers.map(t => [t.email.toLowerCase(), t]));
         const existingTeacherCodeMap = new Map(teachers.map(t => t.employeeCode ? [t.employeeCode.toLowerCase(), t] : [null, null]).filter(e => e[0] !== null) as [string, Teacher][]);
 
-        const parsedItems = dataLines.map((line, index) => {
-            const columns = line.split(splitRegex).map(s => s.trim().replace(/^"|"$/g, ''));
+        const parsedItems = dataLines.map((columns, index) => {
             const getColumn = (key: string) => headerMap[key] > -1 ? (columns[headerMap[key]] || '') : '';
             
             const fullName = getColumn('fullname'); const email = getColumn('email'); const employeeCode = getColumn('employeecode');
@@ -162,7 +141,7 @@ const BulkImportModal: React.FC<BulkImportModalProps> = ({ isOpen, onClose, setT
 
             return existingTeacher ? { ...item, isUpdate: true, existingTeacherId: existingTeacher.id } : item;
         });
-    }, [csvData, academicStructure, teachers, positionNameToIdMap]);
+    }, [csvRows, academicStructure, teachers, positionNameToIdMap]);
     
     const importStats = useMemo(() => {
         return {
@@ -258,7 +237,7 @@ const BulkImportModal: React.FC<BulkImportModalProps> = ({ isOpen, onClose, setT
     };
 
     const handleClose = () => {
-        setCsvData('');
+        setCsvRows([]);
         setError('');
         setImportResult(null);
         onClose();
@@ -308,8 +287,8 @@ const BulkImportModal: React.FC<BulkImportModalProps> = ({ isOpen, onClose, setT
             <div className="flex justify-between items-center"><h4 className="font-semibold">Instructions</h4><button onClick={handleDownloadTemplate} className="flex items-center gap-2 text-sm text-brand-primary font-medium hover:underline"><ArrowDownTrayIcon className="w-4 h-4"/>Download Template</button></div>
             <ul className="list-disc list-inside text-sm mt-2 bg-gray-50 dark:bg-slate-700/50 p-3 rounded-md"><li>This tool will **update** existing teachers if a matching `EmployeeCode` or `Email` is found, otherwise it will **create** a new teacher.</li><li>Required columns: `FullName`, `Email`, `EmploymentStatus`, `Position`.</li><li>`EmployeeCode` is the primary key for matching and is crucial for linking salary data.</li><li>Separate multiple values (`Specialties`) with a semicolon (`;`).</li><li>Provide `ManagerEmail` or `ManagerName` to assign a manager. Email is preferred for accuracy.</li></ul>
         </div>
-        <FileUpload onFileRead={setCsvData} />
-        {csvData.trim() && (
+        <FileUpload onFileRead={setCsvRows} />
+        {csvRows.length > 0 && (
             <div>
                  <h4 className="font-semibold mb-2">Preview ({importStats.toCreate} to create, {importStats.toUpdate} to update, {importStats.errors} errors)</h4>
                  <div className="max-h-60 overflow-y-auto border dark:border-slate-600 rounded-md">

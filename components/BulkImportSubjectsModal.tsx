@@ -1,5 +1,5 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import Modal from './Modal';
 import FileUpload from './FileUpload';
 import type { AcademicStructure, Subject } from '../types';
@@ -29,7 +29,8 @@ type ParsedSubject = {
 }
 
 const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpen, onClose, academicStructure, onUpdateSubjects, currentTenantId }) => {
-    const [csvData, setCsvData] = useState('');
+    const [csvRows, setCsvRows] = useState<string[][]>([]);
+    useEffect(() => { if (!isOpen) setCsvRows([]); }, [isOpen]);
     const [error, setError] = useState('');
     
     const { grades: availableGrades, modes: availableModes, curricula: availableCurricula, subjects: existingSubjects } = academicStructure;
@@ -38,31 +39,9 @@ const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpe
     const curriculumNameMap = useMemo(() => new Map(availableCurricula.map(c => [c.name.toLowerCase(), c.id])), [availableCurricula]);
 
     const parsedData: ParsedSubject[] = useMemo(() => {
-        if (!csvData.trim()) return [];
-        
-        let content = csvData.trim();
-        if (content.charCodeAt(0) === 0xFEFF) {
-            content = content.slice(1);
-        }
-
-        const lines = content.split(/\r?\n/);
-        if (lines.length < 2) return [{ error: "CSV must have a header and at least one data row." } as ParsedSubject];
-
-        const headerRow = lines[0];
-        const detectDelimiter = (header: string): string => {
-            const delimiters = [',', ';', '\t'];
-            return delimiters.reduce((best, current) => 
-                header.split(current).length > header.split(best).length ? current : best
-            );
-        };
-        const delimiter = detectDelimiter(headerRow);
-        const splitRegex = new RegExp(`${delimiter}(?=(?:(?:[^"]*"){2})*[^"]*$)`);
-
-        const headerCells = headerRow.split(splitRegex);
-        const headerLine = headerCells.map(h => 
-            h.trim().replace(/^"|"$/g, '').toLowerCase().replace(/[\s\(\)-]+/g, '')
-        );
-        const dataLines = lines.slice(1);
+        const [header, ...dataLines] = csvRows;
+        if (!header) return [];
+        const headerLine = header.map(value => value.toLowerCase().replace(/[\s\(\)-]+/g, ''));
 
         const h = {
             name: headerLine.indexOf('name'),
@@ -77,8 +56,7 @@ const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpe
             return [{ error: `CSV validation failed: Missing required header 'name'.` } as ParsedSubject];
         }
 
-        return dataLines.map((line, index) => {
-            const columns = line.split(splitRegex).map(s => s.trim().replace(/^"|"$/g, ''));
+        return dataLines.map((columns, index) => {
             const name = columns[h.name];
             const gradesStr = columns[h.grades] || '';
             const curriculaStr = columns[h.curricula] || '';
@@ -140,7 +118,7 @@ const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpe
                 existingSubjectId: existingSubject?.id,
             };
         });
-    }, [csvData, availableGrades, availableModes, existingSubjectMap, curriculumNameMap]);
+    }, [csvRows, availableGrades, availableModes, existingSubjectMap, curriculumNameMap]);
     
     const importStats = useMemo(() => {
         return {
@@ -230,9 +208,9 @@ const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpe
                     </ul>
                 </div>
                 
-                <FileUpload onFileRead={setCsvData} />
+                <FileUpload onFileRead={setCsvRows} />
 
-                {csvData.trim() && (
+                {csvRows.length > 0 && (
                     <div>
                          <h4 className="font-semibold text-gray-800 dark:text-gray-200 mb-2">Preview ({importStats.toCreate} to create, {importStats.toUpdate} to update, {importStats.errors} errors)</h4>
                          <div className="max-h-60 overflow-y-auto border dark:border-slate-600 rounded-md">

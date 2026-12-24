@@ -1,5 +1,15 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
+
+async function selectCsv(input: Locator, files: Parameters<Locator['setInputFiles']>[0], confirm = true) {
+  await input.setInputFiles(files);
+  const preview = input.page().getByRole('dialog', { name: 'Review CSV import' });
+  await expect(preview).toBeVisible();
+  if (confirm) {
+    await preview.getByRole('button', { name: 'Confirm import', exact: true }).click();
+    await expect(preview).toBeHidden();
+  }
+}
 
 test.beforeEach(async ({ page }) => {
   await page.route(/^https?:\/\/(?!127\.0\.0\.1:4173\/)/, route => route.abort());
@@ -104,7 +114,7 @@ async function importSetupTables(page: import('@playwright/test').Page, contents
     const isBaseItem = ['Academic years', 'Curricula', 'Grades', 'Delivery modes'].includes(table);
     if (isBaseItem) await page.getByRole('navigation', { name: 'Base Items tables' }).getByRole('button', { name: table, exact: true }).click();
     else await steps.getByRole('button', { name: new RegExp(table) }).click();
-    await page.getByLabel(`Import ${table} CSV`, { exact: true }).setInputFiles({
+    await selectCsv(page.getByLabel(`Import ${table} CSV`, { exact: true }), {
       name: 'fixture.csv', mimeType: 'text/csv', buffer: Buffer.from(csv),
     });
     await expect(page.getByText(`2027 setup saved as version ${index + 1}.`, { exact: true })).toBeVisible();
@@ -137,7 +147,7 @@ test('imports individual CSVs into the nine-step academic setup', async ({ page 
   await expect(page.getByText('3 of 8 steps complete')).toBeVisible();
   const upload = async (section: string, content: string) => {
     await steps.getByRole('button', { name: new RegExp(section) }).click();
-    await page.getByLabel(['Groups', 'Hierarchy'].includes(section) ? `Import ${section} CSV` : `Import AI Studio ${section} CSV`, { exact: true }).setInputFiles({
+    await selectCsv(page.getByLabel(['Groups', 'Hierarchy'].includes(section) ? `Import ${section} CSV` : `Import AI Studio ${section} CSV`, { exact: true }), {
       name: 'fixture.csv', mimeType: 'text/csv', buffer: Buffer.from(content),
     });
   };
@@ -174,7 +184,7 @@ test('imports individual CSVs into the nine-step academic setup', async ({ page 
   const groupTemplate = await template;
   expect(groupTemplate.suggestedFilename()).toBe('groups-template.csv');
   expect(await readFile((await groupTemplate.path())!, 'utf8')).toBe('"Programme","Mode","GroupName","Learners"');
-  await page.getByLabel('Import Groups CSV', { exact: true }).setInputFiles({
+  await selectCsv(page.getByLabel('Import Groups CSV', { exact: true }), {
     name: 'groups-2027.csv', mimeType: 'text/csv',
     buffer: Buffer.from('Programme,Mode,GroupName,Learners\nP1,Live,Class B,501'),
   });
@@ -183,7 +193,7 @@ test('imports individual CSVs into the nine-step academic setup', async ({ page 
   await expect(page.getByText('2 imported.', { exact: true })).toBeVisible();
   await expect(steps.getByRole('button', { name: /Teachers/ })).toBeDisabled();
   await steps.getByRole('button', { name: /Phases/ }).click();
-  await page.getByLabel('Import Phases CSV', { exact: true }).setInputFiles({
+  await selectCsv(page.getByLabel('Import Phases CSV', { exact: true }), {
     name: 'fixture-phases.csv', mimeType: 'text/csv', buffer: Buffer.from('Code,Name,Grades\nPH1,Senior Phase,5'),
   });
   await upload('Teachers', 'Full Name,Employee Code,Position,Programmes,Max Learners,Max Periods By Mode,Phases\nDemo Teacher,T1,Phase Head,P1,25,Live:4,Senior Phase');
@@ -257,13 +267,34 @@ test('shares curriculum and mode colours across Base Items, Allocations, and Das
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const baseItems = page.getByRole('navigation', { name: 'Base Items tables' });
   await baseItems.getByRole('button', { name: 'Delivery modes', exact: true }).click();
-  await page.getByLabel('Import Delivery modes CSV').setInputFiles({
+  await selectCsv(page.getByLabel('Import Delivery modes CSV'), {
     name: 'modes.csv', mimeType: 'text/csv', buffer: Buffer.from('Mode\nLive'),
   });
   await expect(page.getByRole('region', { name: 'Delivery modes table' }).locator('[data-academic-colour="#16A085"]')).toHaveText('Live');
   await page.getByRole('button', { name: 'Choose colour for Live', exact: true }).click();
   await page.getByRole('dialog', { name: 'Colour for Live', exact: true }).getByRole('button', { name: 'Remove colour' }).click();
   await expect(page.getByRole('region', { name: 'Delivery modes table' }).locator('[data-academic-colour]')).toHaveCount(0);
+});
+
+test('previews every source column in the legacy teacher CSV import', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: '2026 Senior Phase', exact: true }).click();
+  await page.getByRole('button', { name: 'Teachers', exact: true }).click();
+  await page.getByRole('button', { name: 'Bulk Import Teachers', exact: true }).click();
+  const bulk = page.getByRole('dialog');
+  await bulk.getByLabel('Upload CSV file').setInputFiles({
+    name: 'teachers.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Full Name;Email;Notes\n"Sample; Teacher";sample@example.com;"A ""quoted"" note"'),
+  });
+  const csv = bulk.getByRole('table', { name: 'CSV data' });
+  await expect(csv.getByRole('cell', { name: 'Sample; Teacher', exact: true })).toBeVisible();
+  await expect(csv.getByRole('cell', { name: 'A "quoted" note', exact: true })).toBeVisible();
+  await expect(bulk.getByText(/Missing required CSV header for "employmentstatus"/)).toBeVisible();
+  await expect(bulk.getByRole('button', { name: 'Import 0 Records' })).toBeDisabled();
+  await bulk.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Bulk Import Teachers', exact: true }).click();
+  await expect(page.getByRole('table', { name: 'CSV data' })).toHaveCount(0);
 });
 
 test('generates programmes from curriculum grades and protects existing class links', async ({ page }) => {
@@ -305,18 +336,22 @@ test('generates programmes from curriculum grades and protects existing class li
   await button('Template').click();
   const subjectHeader = '"CourseCode","CourseSubjectName","Type","Curricula","Grades","Periods"';
   expect(await readFile((await (await templateDownload).path())!, 'utf8')).toBe(subjectHeader);
-  await page.getByLabel('Import Subjects CSV').setInputFiles({
+  await selectCsv(page.getByLabel('Import Subjects CSV'), {
     name: 'subjects.csv', mimeType: 'text/csv', buffer: Buffer.from('CourseCode,Periods\nS1,Live:6;Flipped Morning:4'),
   });
   await expect(subjects.getByText('Live: 6', { exact: true })).toBeVisible();
   await steps.getByRole('button', { name: /Groups/ }).click();
   const groupImport = page.getByLabel('Import Groups CSV');
-  const uploadClass = async (mode: string) => groupImport.setInputFiles({
+  const uploadClass = async (mode: string) => selectCsv(groupImport, {
     name: 'classes.csv', mimeType: 'text/csv',
     buffer: Buffer.from(`Programme,Mode,GroupName,Learners\nKEEP-P5,${mode},Group A,20`),
-  });
+  }, mode === 'Live');
   await uploadClass('Flipped Morning');
-  await expect(page.getByRole('alert')).toContainText('outside the rules');
+  const invalidPreview = page.getByRole('dialog', { name: 'Review CSV import' });
+  await expect(invalidPreview.getByRole('alert')).toContainText('outside the rules');
+  await expect(invalidPreview.getByRole('button', { name: 'Confirm import' })).toBeDisabled();
+  await expect(invalidPreview.getByRole('cell', { name: 'Group A', exact: true })).toBeVisible();
+  await invalidPreview.getByRole('button', { name: 'Cancel', exact: true }).click();
   await uploadClass('Live');
   await expect(steps.getByRole('button', { name: /Hierarchy/ })).toHaveAttribute('aria-current', 'step');
   await steps.getByRole('button', { name: /Groups/ }).click();
@@ -328,15 +363,15 @@ test('generates programmes from curriculum grades and protects existing class li
   await expect(page.getByRole('alert')).toContainText('Group A');
   await expect(page.getByText(/2027 setup saved as version [0-9]+/)).toBeVisible();
   await steps.getByRole('button', { name: /Hierarchy/ }).click();
-  await page.getByLabel('Import Hierarchy CSV').setInputFiles({
+  await selectCsv(page.getByLabel('Import Hierarchy CSV'), {
     name: 'positions.csv', mimeType: 'text/csv', buffer: Buffer.from('ID,PositionName,ReportsTo,Permissions\nlead,Subject Lead,None,'),
   });
   await steps.getByRole('button', { name: /Phases/ }).click();
-  await page.getByLabel('Import Phases CSV', { exact: true }).setInputFiles({
+  await selectCsv(page.getByLabel('Import Phases CSV', { exact: true }), {
     name: 'phases.csv', mimeType: 'text/csv', buffer: Buffer.from('Code,Name,Grades\nPH1,Senior Phase,5'),
   });
   await steps.getByRole('button', { name: /Teachers/ }).click();
-  await page.getByLabel('Import AI Studio Teachers CSV').setInputFiles({
+  await selectCsv(page.getByLabel('Import AI Studio Teachers CSV'), {
     name: 'teachers.csv', mimeType: 'text/csv',
     buffer: Buffer.from('Code,Name,Position,Programmes,TeachingSubjects,LeadSubjects\nT1,Alex Morgan,lead,KEEP-P5,S1,S1'),
   });
@@ -349,7 +384,7 @@ test('generates programmes from curriculum grades and protects existing class li
   expect(exported.split('\r\n')).toEqual([
     subjectHeader, '"S1","Mathematics","Core","Demo Curriculum","5;6","Live:6;Flipped Morning:4"',
   ]);
-  await page.getByLabel('Import Subjects CSV').setInputFiles({
+  await selectCsv(page.getByLabel('Import Subjects CSV'), {
     name: 'roundtrip.csv', mimeType: 'text/csv', buffer: Buffer.from(exported),
   });
   await expect(page.getByText('1 imported.', { exact: true })).toBeVisible();
@@ -361,7 +396,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const steps = page.getByRole('navigation', { name: '2027 setup steps' });
   const currentStep = (name: RegExp) => expect(steps.getByRole('button', { name })).toHaveAttribute('aria-current', 'step');
-  const importTable = (label: string, csv: string) => page.getByLabel(`Import ${label} CSV`, { exact: true }).setInputFiles({
+  const importTable = (label: string, csv: string) => selectCsv(page.getByLabel(`Import ${label} CSV`, { exact: true }), {
     name: 'setup.csv', mimeType: 'text/csv', buffer: Buffer.from(csv),
   });
   await importSetupTables(page, {
@@ -580,7 +615,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   const programmeCsv = await readFile((await (await download).path())!, 'utf8');
   expect(programmeCsv).toContain('"Programme","Grade","Delivery modes","Curriculum","Programme code","Academic year","Programme rules","Subjects"');
   expect(programmeCsv).toContain('"CAPS · 5","5","Live;Self-Paced","CAPS","CAPS-5-Y27","2027 SH Jan-Dec","Configured","2"');
-  await page.getByLabel('Import Programmes CSV', { exact: true }).setInputFiles({
+  await selectCsv(page.getByLabel('Import Programmes CSV', { exact: true }), {
     name: 'programmes.csv', mimeType: 'text/csv', buffer: Buffer.from(programmeCsv.replace('Live;Self-Paced', 'Live;Self-Paced;Flipped Morning')),
   });
   await expect(capsProgramme).toContainText('Flipped Morning');
@@ -652,10 +687,10 @@ test('selects multiple curricula and filters programmes when creating a phase', 
     Subjects: 'CourseCode,CourseSubjectName,Periods\nMTH,Math,Live:4',
   });
   await steps.getByRole('button', { name: /Groups/ }).click();
-  await page.getByLabel('Import Groups CSV').setInputFiles({ name: 'groups.csv', mimeType: 'text/csv',
+  await selectCsv(page.getByLabel('Import Groups CSV'), { name: 'groups.csv', mimeType: 'text/csv',
     buffer: Buffer.from('Programme,Mode,GroupName,Learners\nCAPS-5,Live,CAPS A,20') });
   await steps.getByRole('button', { name: /Hierarchy/ }).click();
-  await page.getByLabel('Import Hierarchy CSV').setInputFiles({ name: 'positions.csv', mimeType: 'text/csv', buffer: Buffer.from('Code,Name\nT,Teacher') });
+  await selectCsv(page.getByLabel('Import Hierarchy CSV'), { name: 'positions.csv', mimeType: 'text/csv', buffer: Buffer.from('Code,Name\nT,Teacher') });
   await steps.getByRole('button', { name: /Phases/ }).click();
   await page.getByRole('button', { name: 'Add entry', exact: true }).click();
   const form = page.locator('form');
@@ -827,7 +862,20 @@ test('uses generated rules to restore an existing programme grade and mode', asy
   await page.reload();
   await tabs.getByRole('button', { name: 'Grades', exact: true }).click();
   await expect(button('Remove all')).toBeDisabled();
-  await page.getByLabel('Import Grades CSV').setInputFiles({
+  const gradeImport = page.getByLabel('Import Grades CSV');
+  await selectCsv(gradeImport, {
+    name: 'review-grades.csv', mimeType: 'text/csv', buffer: Buffer.from(
+      ['Grade', ...Array.from({ length: 26 }, (_, index) => `Review grade ${index + 1}`)].join('\n'),
+    ),
+  }, false);
+  const preview = page.getByRole('dialog', { name: 'Review CSV import' });
+  await expect(preview.getByText('26 records ready to import.')).toBeVisible();
+  await expect(preview.getByRole('cell', { name: 'Review grade 1', exact: true })).toBeVisible();
+  await preview.getByRole('button', { name: 'Next rows' }).click();
+  await expect(preview.getByRole('cell', { name: 'Review grade 26', exact: true })).toBeVisible();
+  await preview.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(button('Remove all')).toBeDisabled();
+  await selectCsv(gradeImport, {
     name: 'grades.csv', mimeType: 'text/csv', buffer: Buffer.from('Grade\nGrade 01/Year 02'),
   });
   await expect(page.getByText('1 grade added.', { exact: true })).toBeVisible();
