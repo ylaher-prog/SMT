@@ -41,9 +41,8 @@ export function allocateProgrammes(data: SetupData, programmeCode = '') {
         .map(row => [row.Code, {
             row, programmes: new Set(splitValues(row.Programmes)), phases: new Set(splitValues(row.Phases)),
             grades: new Set(splitValues(row.PreferredGrades)), limits: periodLimits(row.MaxPeriods),
-            loadByMode: new Map<string, number>(), classes: new Set<string>(), learners: 0, periods: 0, missingPeriods: false,
+            loadByMode: new Map<string, number>(), classes: new Set<string>(), learners: 0, periods: 0,
         }]));
-    const periodsFor = (subject: string, mode: string) => subjects.get(subject)?.get(mode);
     const slotKey = (group: string, subject: string) => JSON.stringify([group, subject]);
     const occupied = new Set<string>();
 
@@ -53,13 +52,10 @@ export function allocateProgrammes(data: SetupData, programmeCode = '') {
         const teacher = staff.get(assignment.Teacher);
         if (!group || !teacher) return;
         if (usesScheduledPeriods(group.Mode)) {
-            const periods = periodsFor(assignment.Subject, group.Mode);
-            if (periods === 0) return;
-            if (periods === undefined) teacher.missingPeriods = true;
-            else {
-                teacher.periods += periods;
-                teacher.loadByMode.set(group.Mode, (teacher.loadByMode.get(group.Mode) ?? 0) + periods);
-            }
+            const periods = subjects.get(assignment.Subject)?.get(group.Mode) ?? 0;
+            if (periods <= 0) return;
+            teacher.periods += periods;
+            teacher.loadByMode.set(group.Mode, (teacher.loadByMode.get(group.Mode) ?? 0) + periods);
         }
         if (!teacher.classes.has(group.Code)) teacher.learners += Number(group.Learners);
         teacher.classes.add(group.Code);
@@ -76,12 +72,11 @@ export function allocateProgrammes(data: SetupData, programmeCode = '') {
         return scheduledGroupSubjects(group, programme, subjects)
             .filter(({ code }) => subjects.has(code) && !occupied.has(slotKey(group.Code, code)))
             .map(({ code, periods }) => ({ group, programme, phases, subject: code, periods }));
-    }).sort((a, b) => (b.periods ?? 0) - (a.periods ?? 0));
+    }).sort((a, b) => b.periods - a.periods);
 
     const additions: SetupRow[] = [];
     let unlinked = 0;
     let overCapacity = 0;
-    let missingPeriods = 0;
     const preferredTeacher = new Map(data.allocations.flatMap(assignment => {
         const group = groups.get(assignment.Class);
         return group ? [[slotKey(group.Programme, assignment.Subject), assignment.Teacher] as const] : [];
@@ -89,9 +84,8 @@ export function allocateProgrammes(data: SetupData, programmeCode = '') {
     for (const { group, programme, phases, subject, periods } of open) {
         const pool = [...staff.values()].filter(teacher => teacher.programmes.has(programme.Code));
         if (!pool.length) { unlinked++; continue; }
-        if (!periods || pool.every(teacher => teacher.missingPeriods)) { missingPeriods++; continue; }
         const programmeSubject = slotKey(programme.Code, subject);
-        const choices = pool.filter(teacher => !teacher.missingPeriods).flatMap(teacher => {
+        const choices = pool.flatMap(teacher => {
             const nextLearners = teacher.learners + (teacher.classes.has(group.Code) ? 0 : Number(group.Learners));
             const maxLearners = teacher.row.MaxLearners ? Number(teacher.row.MaxLearners) : 250;
             const totalLimit = [...teacher.limits.values()].reduce((total, limit) => total + limit, 0);
@@ -113,7 +107,7 @@ export function allocateProgrammes(data: SetupData, programmeCode = '') {
         preferredTeacher.set(programmeSubject, assignment.Teacher);
     }
 
-    return { additions, unlinked, overCapacity, missingPeriods };
+    return { additions, unlinked, overCapacity };
 }
 
 function canLinkSubjects(data: SetupData, programme: SetupRow) {

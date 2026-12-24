@@ -191,7 +191,7 @@ test('imports individual CSVs into the nine-step academic setup', async ({ page 
   await expect(steps.getByRole('button', { name: /Allocations/ })).toBeEnabled();
   await steps.getByRole('button', { name: /Allocations/ }).click();
   await page.getByRole('button', { name: 'Auto-Allocate', exact: true }).click();
-  await expect(page.getByText('1 open slots filled · 0 need linked teachers · 3 exceed capacity · 0 need weekly periods.')).toBeVisible();
+  await expect(page.getByText('1 open slots filled · 0 need linked teachers · 3 exceed capacity.')).toBeVisible();
   await expect(steps.getByRole('button', { name: /Summary & Audit/ })).toBeDisabled();
 
   await upload('Teachers', 'Full Name,Employee Code,Position,Programmes,Max Learners,Max Periods By Mode\nSecond Teacher,T2,Teacher,P1,80,Live:24');
@@ -385,7 +385,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await button('Apply entry').click();
   await currentStep(/Groups/);
   await steps.getByRole('button', { name: /Subjects/ }).click();
-  await importTable('Subjects', 'CourseCode,CourseSubjectName,Curricula,Grades,Periods\nPE,Physical Education,CAPS,5,Live:0');
+  await importTable('Subjects', 'CourseCode,CourseSubjectName,Curricula,Grades,Periods\nPE,Physical Education,CAPS,5,');
   await expect(page.getByText('1 imported.', { exact: true })).toBeVisible();
   await steps.getByRole('button', { name: /Groups/ }).click();
   await button('Add entry').click();

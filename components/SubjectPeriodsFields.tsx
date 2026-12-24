@@ -35,7 +35,7 @@ export default function SubjectPeriodsFields({ modes, entries, onChange }: {
                     </label>
                 ))}
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300">Enter 0 if this subject is not taught in a scheduled mode. A blank field leaves the count pending.</p>
+            <p className="text-xs text-slate-600 dark:text-slate-300">Leave a mode blank if the subject is not taught in that mode.</p>
         </fieldset>
     );
 }

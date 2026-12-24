@@ -76,7 +76,7 @@ export const initialSetup2027: Setup2027 = { version: 0, data: emptySetup, compl
 export const setupSteps: { title: string; collections: CollectionName[]; description: string; guide: string }[] = [
     { title: 'Base Items', collections: ['years', 'curricula', 'grades', 'modes'], description: 'Set the academic years, curricula, grades, and delivery modes.', guide: 'Import a CSV in each Base Items table or add the records individually. Use Programme Rules to choose each curriculum’s grades and delivery modes.' },
     { title: 'Programmes', collections: ['programmes'], description: 'Link each programme to an academic year, curriculum, grade, and subjects.', guide: 'Review the programmes generated from your rules. You can add subject links in the next step.' },
-    { title: 'Subjects', collections: ['subjects'], description: 'Link subjects to programmes and set weekly periods for scheduled modes.', guide: 'Use one CSV row per subject. In Periods, enter mode and count pairs such as Live:4;Flipped Morning:0. Enter 0 for a subject that is not taught in that mode.' },
+    { title: 'Subjects', collections: ['subjects'], description: 'Link subjects to programmes and set weekly periods for scheduled modes.', guide: 'Use one CSV row per subject. In Periods, list only the modes the subject is taught in, for example Live:4;Flipped Morning:2.' },
     { title: 'Groups', collections: ['groups'], description: 'Create groups from your programmes.', guide: 'Choose a programme and an allowed delivery mode. Review its subjects, then enter the group name and learner count. The CSV template uses programme codes, and subjects are inherited.' },
     { title: 'Hierarchy', collections: ['positions'], description: 'Define staff positions and reporting lines.', guide: 'Import or add staff positions and check their reporting lines before adding teachers.' },
     { title: 'Teachers', collections: ['teachers'], description: 'Add staff who will teach or lead a phase.', guide: 'Import the teacher roster, assign positions, and link available teachers to each programme that has classes.' },
@@ -290,8 +290,8 @@ export const usesScheduledPeriods = (mode = '') => !/^self[\s-]*paced$/i.test(mo
 export function scheduledGroupSubjects(group: SetupRow, programme: SetupRow | undefined, periods: ReadonlyMap<string, ReadonlyMap<string, number>>) {
     if (!usesScheduledPeriods(group.Mode)) return [];
     return classSubjects(group, programme).flatMap(code => {
-        const count = periods.get(code)?.get(group.Mode);
-        return count === 0 ? [] : [{ code, periods: count }];
+        const count = periods.get(code)?.get(group.Mode) ?? 0;
+        return count > 0 ? [{ code, periods: count }] : [];
     });
 }
 
@@ -442,8 +442,6 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         if (requireRecords) {
             const scheduled = scheduledGroupSubjects(row, programme, subjectPeriods);
             if (scheduled.length) programmesWithScheduledSubjects.add(row.Programme);
-            const missingPeriods = scheduled.filter(item => item.periods === undefined).map(item => item.code);
-            if (missingPeriods.length) issues.groups.push(`${row.Code} needs ${row.Mode} periods for ${missingPeriods.join(', ')}. Enter 0 in Subjects if a subject is not taught in this mode.`);
             const unassigned = scheduled.map(item => item.code).filter(code =>
                 !allocatedSlots.has(setupKey('allocations', { Class: row.Code, Subject: code })));
             if (unassigned.length) issues.allocations.push(`${row.Code} has ${unassigned.length} unassigned subjects.`);
@@ -501,7 +499,8 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
         const teacher = teachers.get(row.Teacher);
         if (!teacher || !classSubjects(group, programmes.get(group?.Programme ?? '')).includes(row.Subject)) {
             issues.allocations.push(`Check the class, subject, and teacher for ${row.Class} / ${row.Subject}.`);
-        } else if (requireRecords && (!isTeacherAvailable(teacher) || !splitValues(teacher.Programmes).includes(group?.Programme ?? ''))) {
+        } else if (requireRecords && group && usesScheduledPeriods(group.Mode) && (subjectPeriods.get(row.Subject)?.get(group.Mode) ?? 0) > 0 &&
+            (!isTeacherAvailable(teacher) || !splitValues(teacher.Programmes).includes(group.Programme))) {
             issues.allocations.push(`Use an available teacher linked to the programme for ${row.Class} / ${row.Subject}.`);
         }
     }

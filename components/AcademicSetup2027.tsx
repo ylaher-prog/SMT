@@ -7,7 +7,7 @@ import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, gradeReferences, nextGroupCode, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes,
+    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, gradeReferences, nextGroupCode, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, usesScheduledPeriods,
     type BaseItemCollection, type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
 import { allocateProgrammes, linkSetupRecords, subjectMatchesProgramme, updateSetupLinks } from '../utils/allocation2027';
@@ -274,7 +274,8 @@ function SetupTable({ name, data, onChange, onImport, onRemoveGrade, onRemoveCur
                                 if (key !== 'Subject') return true;
                                 const group = data.groups.find(group => group.Code === editor.row.Class);
                                 const programme = data.programmes.find(programme => programme.Code === group?.Programme);
-                                return classSubjects(group, programme).includes(row.CourseCode);
+                                return classSubjects(group, programme).includes(row.CourseCode) && (!group || !usesScheduledPeriods(group.Mode) ||
+                                    (periodLimits(row.Periods).get(group.Mode) ?? 0) > 0);
                             }) : [];
                             const optionLabel = (row: SetupRow, code: string) => {
                                 const display = row.Name ?? row.ProgramName ?? row.CourseSubjectName;
@@ -690,7 +691,7 @@ export default function AcademicSetup2027() {
         setError('');
         setNotice('');
         if (result.additions.length) setData({ ...data, allocations: [...data.allocations, ...result.additions] });
-        setStepNotice(`${result.additions.length} open slots filled · ${result.unlinked} need linked teachers · ${result.overCapacity} exceed capacity · ${result.missingPeriods} need weekly periods.`);
+        setStepNotice(`${result.additions.length} open slots filled · ${result.unlinked} need linked teachers · ${result.overCapacity} exceed capacity.`);
     }
 
     function downloadCsv(name: string, content: string) {
