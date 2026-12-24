@@ -464,7 +464,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(phaseHead.getByRole('option')).toHaveText(['Select a Phase Head', 'Example Teacher · T1']);
   await button('Edit T1').click();
   const teacherForm = page.locator('form');
-  const phasePicker = teacherForm.getByRole('button', { name: 'Phases', exact: true });
+  const phasePicker = teacherForm.getByRole('button', { name: 'Phase code', exact: true });
   const subjectPicker = teacherForm.getByRole('button', { name: 'Teaching subjects (optional)', exact: true });
   const phaseChoice = teacherForm.getByRole('checkbox', { name: 'PH1 · Example Phase' });
   await expect(subjectPicker).toBeDisabled();
@@ -507,7 +507,8 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   const teacherTemplate = page.waitForEvent('download');
   await button('Template').click();
   const teacherHeaders = await readFile((await (await teacherTemplate).path())!, 'utf8');
-  expect(teacherHeaders).toContain('"Teacher name","Email address","Position code"');
+  expect(teacherHeaders).toContain('"Teacher name","Email address","Position code","Phase code"');
+  await expect(page.getByRole('region', { name: 'Teachers table' }).getByRole('columnheader', { name: 'Phase code', exact: true })).toBeVisible();
   expect(teacherHeaders).toContain('"Teaching subjects (optional)","Max number of learners"');
   await button('Edit T1').click();
   const learnerLimit = teacherForm.getByRole('combobox', { name: 'Max number of learners', exact: true });
@@ -667,8 +668,8 @@ test('selects multiple curricula and filters programmes when creating a phase', 
   await expect(phase.locator('[data-academic-colour="#195F94"]')).toHaveText('Middle School');
   await steps.getByRole('button', { name: /Teachers/ }).click();
   await page.getByRole('button', { name: 'Add entry', exact: true }).click();
-  await form.getByRole('button', { name: 'Phases', exact: true }).click();
-  const phaseOptions = form.getByRole('group', { name: 'Phases options' });
+  await form.getByRole('button', { name: 'Phase code', exact: true }).click();
+  const phaseOptions = form.getByRole('group', { name: 'Phase code options' });
   await expect(phaseOptions.locator('[data-academic-colour="#195F94"]')).toHaveText('MID · Middle School');
 });
 

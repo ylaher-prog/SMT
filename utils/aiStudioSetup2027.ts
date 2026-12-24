@@ -60,6 +60,7 @@ export function importAiStudioSetup(step: ImportStep, csv: string, data: SetupDa
         const updates = records.map(row => {
             const existing = data.teachers.find(teacher => normalized(teacher.Name) === normalized(row.fullname));
             const teachingSubjects = row.teachingsubjectsoptional ?? row.teachingsubjects;
+            const phaseCodes = row.phasecode ?? row.phases;
             return {
                 Code: row.employeecode || existing?.Code || normalized(row.fullname).replace(/[^a-z0-9]+/g, '-'),
                 Name: row.fullname,
@@ -73,7 +74,7 @@ export function importAiStudioSetup(step: ImportStep, csv: string, data: SetupDa
                     matchCode(subject, data.subjects, ['CourseCode', 'CourseSubjectName'], 'CourseCode', 'subject')).join(';'),
                 PreferredGrades: row.preferredgrades ?? '', MaxLearners: row.maxnumberoflearners ?? row.maxlearners ?? row.learnercapacity ?? existing?.MaxLearners ?? '',
                 MaxPeriods: row.maxperiodsbymode ?? '', Status: row.employmentstatus ?? '', JoinDate: row.joindate ?? existing?.JoinDate ?? '',
-                Phases: row.phases === undefined ? existing?.Phases ?? '' : splitValues(row.phases).map(phase =>
+                Phases: phaseCodes === undefined ? existing?.Phases ?? '' : splitValues(phaseCodes).map(phase =>
                     matchCode(phase, data.phases, ['Code', 'Name'], 'Code', 'phase')).join(';'),
             };
         });
