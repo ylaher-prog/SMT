@@ -63,6 +63,7 @@ export function importAiStudioSetup(step: ImportStep, csv: string, data: SetupDa
             return {
                 Code: row.employeecode || existing?.Code || normalized(row.fullname).replace(/[^a-z0-9]+/g, '-'),
                 Name: row.fullname,
+                Email: row.emailaddress ?? row.email ?? existing?.Email ?? '',
                 Position: matchCode(row.position, data.positions, ['Name', 'Code'], 'Code', 'position'),
                 Programmes: splitValues(row.programmes).map(programme =>
                     matchCode(programme, data.programmes, ['Code', 'ProgramName', 'SourceCode'], 'Code', 'programme')).join(';'),

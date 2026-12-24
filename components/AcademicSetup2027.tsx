@@ -323,6 +323,9 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, onRemoveGr
                                     {employmentStatuses.map(status => <option key={status} value={status}>{status}</option>)}
                                 </select>
                             </label>;
+                            if (name === 'teachers' && key === 'Email') return <label key={key} className="text-sm font-medium">{label}
+                                <input type="email" className={fieldStyle} value={value} maxLength={254} onChange={event => update(event.target.value)} />
+                            </label>;
                             if (name === 'teachers' && key === 'JoinDate') return <div key={key}>
                                 <label className="text-sm font-medium">{label}
                                     <input type="date" className={fieldStyle} value={value} aria-describedby="teacher-join-date-format"

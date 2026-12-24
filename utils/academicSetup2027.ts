@@ -26,7 +26,7 @@ export const setupCollections = {
     }, 'Code'),
     positions: collection({ Code: 'Position code', Name: 'Position', Manager: 'Reports to (position code)' }, 'Code'),
     teachers: collection({
-        Code: 'Staff code', Name: 'Teacher name', Position: 'Position code', Phases: 'Phases',
+        Code: 'Staff code', Name: 'Teacher name', Email: 'Email address', Position: 'Position code', Phases: 'Phases',
         TeachingSubjects: 'Teaching subjects (optional)', MaxLearners: 'Learner capacity', Status: 'Employment status', JoinDate: 'Join date',
         MaxPeriods: 'Weekly period limits by mode (Live:24)',
         Programmes: 'Programmes', LeadSubjects: 'Subjects led', PreferredGrades: 'Preferred grades',
@@ -47,6 +47,7 @@ export const collectionNames = Object.keys(setupCollections) as CollectionName[]
 export const emptySetup = Object.fromEntries(collectionNames.map(name => [name, []])) as unknown as SetupData;
 
 const row = z.record(z.string().max(2400));
+const teacherEmail = z.string().email().max(254);
 const lists = Object.fromEntries(collectionNames.map(name => [name, z.array(row).max(1000)])) as
     Record<CollectionName, z.ZodArray<typeof row>>;
 
@@ -87,7 +88,7 @@ export const setupSteps: { title: string; collections: CollectionName[]; descrip
 ];
 
 export const employmentStatuses = ['Permanent', 'Part Time', 'Locum', 'Contract'];
-export const teacherFields = ['Code', 'Name', 'Position', 'Phases', 'TeachingSubjects', 'MaxLearners', 'Status', 'JoinDate', 'MaxPeriods'] as const;
+export const teacherFields = ['Code', 'Name', 'Email', 'Position', 'Phases', 'TeachingSubjects', 'MaxLearners', 'Status', 'JoinDate', 'MaxPeriods'] as const;
 
 export const isTeacherAvailable = (row: SetupRow) => !/^(on leave|exited|inactive)$/i.test(row.Status?.trim() ?? '');
 
@@ -496,6 +497,9 @@ export function checkSetup(data: SetupData, requireRecords: boolean) {
     }
     for (const row of data.teachers) {
         if (!positions.has(row.Position)) issues.teachers.push(`Choose a position for ${row.Code}.`);
+        if (row.Email && !teacherEmail.safeParse(row.Email).success) {
+            issues.teachers.push(`Enter a valid email address for ${row.Code}.`);
+        }
         if (splitValues(row.Phases).some(code => !phases.has(code)) ||
             teacherProgrammeCodes(row, data).some(code => !programmes.has(code))) {
             issues.teachers.push(`Check the phase and programme links for ${row.Code}.`);

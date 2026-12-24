@@ -474,6 +474,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   const employment = teacherForm.getByRole('combobox', { name: 'Employment status', exact: true });
   await expect(employment.getByRole('option')).toHaveText(['Select employment status', 'Permanent', 'Part Time', 'Locum', 'Contract']);
   await employment.selectOption('Part Time');
+  await teacherForm.getByRole('textbox', { name: 'Email address', exact: true }).fill('teacher@example.com');
   await teacherForm.getByLabel('Join date', { exact: true }).fill('2027-01-11');
   await expect(teacherForm.getByRole('button', { name: 'Programmes', exact: true })).toHaveCount(0);
   await expect(teacherForm.getByRole('button', { name: 'Subjects led', exact: true })).toHaveCount(0);
@@ -481,6 +482,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await button('Apply entry').click();
   const teacherRow = page.getByRole('region', { name: 'Teachers table' }).getByRole('row', { name: /Example Teacher/ });
   await expect(teacherRow).toContainText('PH1');
+  await expect(teacherRow.getByRole('cell', { name: 'teacher@example.com', exact: true })).toBeVisible();
   await expect(teacherRow).toContainText('Part Time');
   await expect(teacherRow).toContainText('2027-01-11');
   await page.getByRole('combobox', { name: 'Example Phase', exact: true }).selectOption('T1');
@@ -493,7 +495,9 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(teacherRow.getByRole('cell', { name: 'MTH', exact: true })).toBeVisible();
   const teacherTemplate = page.waitForEvent('download');
   await button('Template').click();
-  expect(await readFile((await (await teacherTemplate).path())!, 'utf8')).toContain('"Teaching subjects (optional)"');
+  const teacherHeaders = await readFile((await (await teacherTemplate).path())!, 'utf8');
+  expect(teacherHeaders).toContain('"Teacher name","Email address","Position code"');
+  expect(teacherHeaders).toContain('"Teaching subjects (optional)"');
   await button('Edit T1').click();
   await teacherForm.getByRole('button', { name: 'Remove MTH · Math', exact: true }).click();
   await teacherForm.getByRole('spinbutton', { name: 'Weekly period limit for Live', exact: true }).fill('10');
@@ -506,11 +510,13 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   expect(teacherCsv).toContain('"Teaching subjects (optional)"');
   expect(teacherCsv).toContain('"PH1","","","Part Time","2027-01-11","Live:10"');
   expect(teacherCsv).not.toContain('"Programmes"');
-  await importTable('AI Studio Teachers', teacherCsv);
+  expect(teacherCsv).toContain('"Example Teacher","teacher@example.com","TEACH-01"');
+  await importTable('AI Studio Teachers', teacherCsv.replace('teacher@example.com', 'updated@example.com'));
   await expect(page.getByText('1 imported.', { exact: true })).toBeVisible();
   await page.reload();
   await steps.getByRole('button', { name: /Teachers/ }).click();
   await expect(teacherRow).toContainText('2027-01-11');
+  await expect(teacherRow.getByRole('cell', { name: 'updated@example.com', exact: true })).toBeVisible();
   await expect(teacherRow).toContainText('Live: 10');
   await expect(teacherRow.getByRole('cell', { name: 'MTH', exact: true })).toHaveCount(0);
   await steps.getByRole('button', { name: /Allocations/ }).click();
