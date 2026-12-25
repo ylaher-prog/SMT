@@ -1,3 +1,4 @@
+import { academicAllocationSave, applyAcademicAllocations } from '../utils/allocation2027';
 import { academicYearForSetup, catalogueChangeSchema, catalogueStorageKey, changeCatalogue, createSetupRecord, defaultSetupId, initialCatalogue, setupStorageKey as catalogueSetupKey, sharedActiveSetup, setupDeletionImpact, type SetupCatalogue } from '../utils/setupCatalogue';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { DurableObjectNamespace, DurableObjectState, Fetcher, Request as WorkerRequest } from '@cloudflare/workers-types';
@@ -207,6 +208,32 @@ export class SeniorPhasePlan {
             return respond(view === 'active' ? sharedActiveSetup(metadata, record, true) : normalizeAcademicSetup(record));
         }
         const body = await request.json().catch(() => undefined);
+        if (view === 'allocations') {
+            const input = academicAllocationSave.safeParse(body);
+            if (!input.success) return respond({ error: 'Check the allocation changes and try again.' }, 400);
+            return this.state.storage.transaction(async transaction => {
+                const latestCatalogue = await transaction.get<SetupCatalogue>(catalogueStorageKey) ?? initialCatalogue;
+                const metadata = latestCatalogue.setups.find(setup => setup.id === id && id === latestCatalogue.activeId);
+                if (!metadata) return respond({ error: 'The active setup changed. Review the latest allocations.' }, 409);
+                const key = catalogueSetupKey(id);
+                const current = normalizeAcademicSetup(await transaction.get<Setup2027>(key) ?? initialSetup2027);
+                if (current.version !== input.data.version) {
+                    return respond({ error: 'This setup changed. Review the latest plan and try again.' }, 409);
+                }
+                try {
+                    const version = current.version + 1;
+                    const at = new Date().toISOString();
+                    const updated: Setup2027 = {
+                        ...current, version, data: applyAcademicAllocations(current.data, input.data.changes),
+                        audit: [{ version, at, action: 'Saved' as const }, ...current.audit].slice(0, 25),
+                    };
+                    await transaction.put(key, updated);
+                    return respond(sharedActiveSetup(metadata, updated, true));
+                } catch (cause) {
+                    return respond({ error: cause instanceof Error ? cause.message : 'The allocations could not be saved.' }, 400);
+                }
+            });
+        }
         if (view === 'catalogue') {
             const input = catalogueChangeSchema.safeParse(body);
             if (!input.success) return respond({ error: input.error.issues[0].message }, 400);

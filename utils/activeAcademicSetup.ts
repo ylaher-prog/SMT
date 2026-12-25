@@ -1,8 +1,9 @@
+import { applyAcademicAllocations, type AcademicAllocationChange } from './allocation2027';
 import { useEffect, useState } from 'react';
 import { AllocationRole, EmploymentStatus, SubjectCategory, type AcademicStructure, type ClassGroup, type PhaseStructure,
     type Program, type Teacher, type TeacherAllocation } from '../types';
 import { classSubjects, configuredSetupYear, periodLimits, phaseIncludesProgramme, setup2027Path, splitValues, teacherLearnerLimit } from './academicSetup2027';
-import { academicSetupChanged, readLocalCatalogue, readLocalSetup, sharedActiveSetup, type ActiveSetup } from './setupCatalogue';
+import { academicAllocationsChanged, academicSetupChanged, localSetupKey, readLocalCatalogue, readLocalSetup, sharedActiveSetup, type ActiveSetup } from './setupCatalogue';
 
 export function useActiveAcademicSetup(enabled: boolean) {
     const [state, setState] = useState<{ active?: ActiveSetup; error?: string }>({});
@@ -43,7 +44,42 @@ export function useActiveAcademicSetup(enabled: boolean) {
             window.clearInterval(interval);
         };
     }, [enabled]);
-    return enabled ? state : {};
+    async function saveAllocations(id: string, version: number, changes: AcademicAllocationChange[]) {
+        if (!enabled) throw new Error('Open the active academic setup first.');
+        let saved: ActiveSetup;
+        if (import.meta.env.PROD) {
+            const query = new URLSearchParams({ view: 'allocations', id });
+            const response = await fetch(`${setup2027Path}?${query}`, {
+                method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ version, changes }),
+            });
+            const result = await response.json().catch(() => undefined);
+            if (!response.ok || !result?.data) {
+                if (response.status === 409) window.dispatchEvent(new Event(academicSetupChanged));
+                throw new Error(result?.error || 'Could not save allocations. Check your connection and sign-in.');
+            }
+            saved = result;
+        } else {
+            const catalogue = readLocalCatalogue();
+            const metadata = catalogue.setups.find(setup => setup.id === id && id === catalogue.activeId);
+            if (!metadata) throw new Error('The active setup changed. Reopen Allocations.');
+            const current = readLocalSetup(metadata);
+            if (current.version !== version) {
+                window.dispatchEvent(new Event(academicSetupChanged));
+                throw new Error('This setup changed. Review the latest plan and try again.');
+            }
+            const at = new Date().toISOString();
+            const updated = { ...current, version: current.version + 1, data: applyAcademicAllocations(current.data, changes),
+                audit: [{ version: current.version + 1, at, action: 'Saved' as const }, ...current.audit].slice(0, 25) };
+            localStorage.setItem(localSetupKey(id), JSON.stringify(updated));
+            saved = sharedActiveSetup(metadata, updated);
+        }
+        setState(previous => previous.active?.metadata.id === id ? { active: saved } : previous);
+        window.dispatchEvent(new CustomEvent(academicAllocationsChanged, { detail: id }));
+        window.dispatchEvent(new Event(academicSetupChanged));
+    }
+
+    return enabled ? { ...state, saveAllocations } : { saveAllocations };
 }
 
 export function academicPortalData(active: ActiveSetup, tenantId: string, existingTeachers: Teacher[], existingStructure: AcademicStructure, workspaceGroups: ClassGroup[]) {

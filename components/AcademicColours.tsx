@@ -6,10 +6,11 @@ const emptyPalette: AcademicPalette = {};
 const PaletteContext = createContext({
     palette: emptyPalette,
     available: false,
+    curriculumAliases: {} as Record<string, string>,
     save: async (_kind: AcademicColourKind, _value: string, _colour: string | null) => {},
 });
 
-export const AcademicColoursProvider: React.FC<{ tenant: string; children: ReactNode }> = ({ tenant, children }) => {
+export const AcademicColoursProvider: React.FC<{ tenant: string; children: ReactNode; curriculumAliases?: Record<string, string> }> = ({ tenant, children, curriculumAliases = {} }) => {
     const announceSave = useSaveFeedback();
     const hosted = import.meta.env.PROD;
     const localKey = `smt-academic-colours:${tenant}`;
@@ -75,13 +76,14 @@ export const AcademicColoursProvider: React.FC<{ tenant: string; children: React
         }
     }
 
-    return <PaletteContext.Provider value={{ palette, available, save }}>{children}</PaletteContext.Provider>;
+    return <PaletteContext.Provider value={{ palette, available, save, curriculumAliases }}>{children}</PaletteContext.Provider>;
 };
 
 export const useAcademicPalette = () => useContext(PaletteContext);
 
 export function useAcademicColour(kind: AcademicColourKind, value: string) {
-    return displayColour(useAcademicPalette().palette, kind, value);
+    const { palette, curriculumAliases } = useAcademicPalette();
+    return displayColour(palette, kind, kind === 'curriculum' ? curriculumAliases[value] ?? value : value);
 }
 
 /** Use for curriculum, delivery mode, and phase labels so new views inherit the school palette. */

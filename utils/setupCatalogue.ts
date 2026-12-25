@@ -4,6 +4,7 @@ import { configuredSetupYear, emptySetup, initialSetup2027, normalizeAcademicSet
 export const defaultSetupId = '2027';
 export const catalogueStorageKey = 'academic-setup-catalogue';
 export const localCatalogueKey = 'smt.academic-setups.v1';
+export const academicAllocationsChanged = 'smt:allocations-changed';
 export const academicSetupChanged = 'smt:academic-setup-changed';
 export const setupStorageKey = (id: string) => id === defaultSetupId ? 'academic-setup-2027' : `academic-setup:${id}`;
 export const localSetupKey = (id: string) => id === defaultSetupId ? 'smt.setup-2027.v1' : `smt.academic-setup:${id}`;
@@ -196,18 +197,18 @@ export function readLocalSetup(metadata: SetupMetadata): Setup2027 {
     return value ? normalizeAcademicSetup(JSON.parse(value)) : metadata.id === defaultSetupId ? initialSetup2027 : createSetupRecord(academicYearForSetup(metadata));
 }
 
-export interface ActiveSetup { metadata: SetupMetadata; data?: SetupData }
+export interface ActiveSetup { metadata: SetupMetadata; version?: number; data?: SetupData }
 
 export function sharedActiveSetup(metadata: SetupMetadata, record: Setup2027, showEmpty = false): ActiveSetup {
     if (!showEmpty && metadata.id === defaultSetupId && !record.version) return { metadata };
     const data = normalizeAcademicSetup(record).data;
     return {
-        metadata,
+        metadata, version: record.version,
         data: {
             ...data,
             teachers: data.teachers.map(row => ({
                 Code: row.Code, Name: row.Name, Position: row.Position, Status: row.Status,
-                Phases: row.Phases, TeachingSubjects: row.TeachingSubjects, HeadDepartments: row.HeadDepartments, Departments: row.Departments,
+                Phases: row.Phases, Programmes: row.Programmes, TeachingSubjects: row.TeachingSubjects, HeadDepartments: row.HeadDepartments, Departments: row.Departments,
                 MaxLearners: row.MaxLearners, MaxPeriods: row.MaxPeriods,
             })),
         },

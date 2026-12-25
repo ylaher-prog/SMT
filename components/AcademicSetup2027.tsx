@@ -1,5 +1,6 @@
+import { curriculumColourKey, updateCurriculum } from '../utils/curriculumCodes';
 import DepartmentSubjectPicker from './DepartmentSubjectPicker';
-import { academicSetupChanged, defaultSetupId, localSetupKey, readLocalSetup, type SetupMetadata } from '../utils/setupCatalogue';
+import { academicAllocationsChanged, academicSetupChanged, defaultSetupId, localSetupKey, readLocalSetup, type SetupMetadata } from '../utils/setupCatalogue';
 import { csvError, CsvImportError, type CsvIssue } from '../utils/csvIssues';
 import { trackSetupCsv } from '../utils/setupCsvSource';
 import SetupCsvPreview from './SetupCsvPreview';
@@ -42,6 +43,11 @@ function PhaseHeadSelect({ teachers, value, onChange }: { teachers: SetupRow[]; 
 const collectionLabels: Record<BaseItemCollection, string> = {
     years: 'Academic years', curricula: 'Curricula', grades: 'Grades', modes: 'Delivery modes',
 };
+const recordLabels: Record<CollectionName, string> = {
+    years: 'academic year', curricula: 'curriculum', grades: 'grade', modes: 'delivery mode',
+    programmes: 'programme', subjects: 'subject', departments: 'subject department',
+    groups: 'group', positions: 'position', phases: 'phase', teachers: 'teacher', allocations: 'allocation',
+};
 const isBaseItem = (name: CollectionName): name is BaseItemCollection => Object.hasOwn(collectionLabels, name);
 const teacherFormSections = [
     { title: 'Teacher details', fields: ['Name', 'Email', 'Code', 'Gender', 'DateOfBirth'] },
@@ -59,7 +65,16 @@ const tableInput = 'w-full rounded-md border border-slate-300 bg-white px-2.5 py
 type SaveResult = { ok: true } | { ok: false; message: string };
 type EntryRemoval = SaveResult & { confirmation?: string };
 type SetupEditor = { index: number; row: SetupRow; departmentHead?: string };
-type RemovableCollection = BaseItemCollection | 'subjects' | 'groups' | 'teachers';
+type RemovableCollection = Exclude<CollectionName, 'programmes' | 'allocations'>;
+
+function setupBulkBlockers(data: SetupData, collection: RemovableCollection) {
+    if (isBaseItem(collection)) return baseItemRemovalBlockers(data, collection);
+    if (collection === 'positions' || collection === 'phases') {
+        const count = data.teachers.filter(row => collection === 'positions' ? row.Position : splitValues(row.Phases).length).length;
+        if (count) return [`Teachers with linked ${collection} (${count})`];
+    }
+    return [];
+}
 
 async function readSavedSetup(response: Response): Promise<Setup2027> {
     if (response.redirected || response.status === 401) throw new Error('Sign in again to open Academic Setup.');
@@ -70,11 +85,12 @@ async function readSavedSetup(response: Response): Promise<Setup2027> {
     return normalizeAcademicSetup(result);
 }
 
-function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramme, onImport, validateImport, onRemoveEntry, onRemoveAll, downloadCsv, actions }: {
+function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramme, onSaveCurriculum, onImport, validateImport, onRemoveEntry, onRemoveAll, downloadCsv, actions }: {
     name: CollectionName;
     data: SetupData;
     busy: boolean;
     onChange: (rows: SetupRow[], head?: { department: string; teacher: string; previousCode?: string }) => void;
+    onSaveCurriculum: (row: SetupRow, previous?: SetupRow) => Promise<SaveResult>;
     onSavePosition: (row: SetupRow, previousCode?: string) => Promise<SaveResult>;
     onSaveProgramme: (row: SetupRow, previousCode?: string) => Promise<SaveResult>;
     onImport: (csv: string) => Promise<string[] | undefined>;
@@ -103,9 +119,12 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramm
     const gradeBlockers = confirmRemoveAll && name === 'grades' ? baseItemRemovalBlockers(data, 'grades') : [];
     const clearGradeLinks = gradeBlockers.length > 0;
     const deletesRecords = name === 'subjects' || name === 'groups' || name === 'teachers';
-    const canRemoveAll = isBaseItem(name) || deletesRecords;
-    const removeAllLabel = deletesRecords ? `Delete all ${name}` : 'Remove all';
+    const canRemoveAll = name !== 'programmes' && name !== 'allocations';
+    const removeAllLabel = 'Remove all';
+    const recordLabel = recordLabels[name];
     const title = isBaseItem(name) ? collectionLabels[name] : setupSteps.find(step => step.collections.includes(name))?.title ?? name;
+    const bulkBlockers = confirmRemoveAll && canRemoveAll ? setupBulkBlockers(data, name) : [];
+    const bulkBlocked = bulkBlockers.length > 0 && !clearGradeLinks;
     const [filters, setFilters] = useState<Record<string, string>>({});
     const [showFilters, setShowFilters] = useState(false);
     const [sort, setSort] = useState<{ key: string; direction: 'ascending' | 'descending' }>();
@@ -164,7 +183,7 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramm
     const primaryField = setupCollections[name].primary;
     const automated = name === 'programmes' && Boolean(data.programmeRules?.length);
     const managed = automated && editor && programmeModes(data, editor.row) !== undefined;
-    const curriculumIds = useMemo(() => new Map(data.curricula.map(row => [row.CurriculumName, row.ID])), [data.curricula]);
+    const curriculumIds = useMemo(() => new Map(data.curricula.map(row => [row.CurriculumName, curriculumColourKey(row)])), [data.curricula]);
     const positionLabels = useMemo(() => reportingPositionLabels(data.positions), [data.positions]);
     const departmentHeadPositions = useMemo(() => new Set(data.positions
         .filter(position => position.CanHeadDepartment === 'Yes').map(position => position.Code)), [data.positions]);
@@ -199,6 +218,13 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramm
             return;
         }
         if (name === 'groups' && editor.index < 0) row.Code = nextSetupCode(row.Name, data.groups, 'group');
+        if (name === 'curricula') {
+            setEntryRemoval(undefined);
+            const result = await onSaveCurriculum(row, data.curricula[editor.index]);
+            if (result.ok) setEditor(undefined);
+            else setEntryRemoval(result);
+            return;
+        }
         if (name === 'positions') {
             setEntryRemoval(undefined);
             const result = await onSavePosition(row, data.positions[editor.index]?.Code);
@@ -395,13 +421,13 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramm
                 options={candidates.map(row => ({ id: row[keyField], name: optionLabel(row, row[keyField]), colourValue: row.ID }))}
                 selected={splitValues(value)} onChange={values => update(values.join(';'))} /></div>;
         }
-        return <label key={key} className="text-sm font-medium">{key === 'Manager' ? 'Reports to' : label}
+        return <label key={key} className="text-sm font-medium">{key === 'Manager' ? 'Reports to' : name === 'curricula' && key === 'ID' ? 'Curriculum code' : label}
             {fixed ? <input className={fieldStyle} readOnly value={value} /> : reference ? <select className={fieldStyle} value={value} onChange={event => update(event.target.value)}>
                 <option value="">{key === 'Manager' ? hierarchyRoot : `Select ${label.toLowerCase()}`}</option>
                 {value && !options.some(row => row[reference[1]] === value) && <option value={value}>{value}</option>}
                 {options.map((row, index) => <option key={index} value={row[reference[1]]}>{optionLabel(row, row[reference[1]])}</option>)}
             </select> : <input className={fieldStyle} value={value} maxLength={2400}
-                required={key === primaryField || (name === 'positions' && key === 'Name')} onChange={event => update(event.target.value)} />}
+                required={key === primaryField || key === 'CurriculumName' || (name === 'positions' && key === 'Name')} onChange={event => update(event.target.value)} />}
         </label>;
     }
 
@@ -459,10 +485,10 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramm
                 <p role="alert">{entryRemoval.message}</p>
             </div>}
             <div className="mt-4 flex flex-wrap gap-2">
-                <button className={primary} type="submit" disabled={gradeLinks.length > 0 || Boolean(phaseNeedsSelections)}>{name === 'positions' ? 'Save position' : 'Apply entry'}</button>
+                <button className={primary} type="submit" disabled={gradeLinks.length > 0 || Boolean(phaseNeedsSelections)}>{`Save ${recordLabel}`}</button>
                 <button className={button} type="button" onClick={closeEditor}>Cancel</button>
                 {editor.index >= 0 && !managed && <button className={button} type="button" aria-haspopup="dialog"
-                    onClick={() => requestRemoval(data[name][editor.index])}>{gradeLinks.length ? 'Replace and remove grade' : 'Remove entry'}</button>}
+                    onClick={() => requestRemoval(data[name][editor.index])}>{gradeLinks.length ? 'Replace and remove grade' : `Remove ${recordLabel}`}</button>}
             </div>
         </form>
     );
@@ -491,7 +517,7 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramm
                     {!automated && <button type="button" className={primary} onClick={() => {
                         setRemovalResult(undefined);
                         openEditor(-1, {});
-                    }} aria-haspopup="dialog">{name === 'positions' ? 'Add position' : name === 'teachers' ? 'Add teacher' : 'Add entry'}</button>}
+                    }} aria-haspopup="dialog">{`Add ${recordLabel}`}</button>}
                     {canRemoveAll && <button type="button" className={`${compactButton} text-red-700 dark:text-red-300`}
                         disabled={!data[name].length || editing} onClick={() => {
                             setRemovalResult(undefined);
@@ -510,7 +536,7 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramm
             </p>}
             {confirmRemoveAll && canRemoveAll && <SettingsDeleteDialog onClose={() => { setConfirmRemoveAll(false); setRemovalResult(undefined); }} busy={busy || removing}
                 error={removalResult?.ok === false ? removalResult.message : undefined}
-                title={deletesRecords ? `${removeAllLabel}?` : `Remove all ${title.toLowerCase()}?`}
+                title={`Remove all ${title.toLowerCase()}?`}
                 removed={[clearGradeLinks
                     ? `Remove all ${data.grades.length} grades and clear grade links in ${gradeBlockers.join(', ')}? Programmes, subjects, classes and allocations are kept. Import the corrected grades, then assign the grade links again.`
                     : name === 'subjects'
@@ -519,7 +545,7 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramm
                     ? `Delete every group (${data.groups.length}), including any hidden by filters? This also deletes their allocations (${data.allocations.length}). You can then import new groups using the Groups template.`
                     : name === 'teachers'
                     ? `Delete every teacher (${data.teachers.length}), including any hidden by filters? This deletes their allocations (${data.allocations.length}) and clears Phase Head assignments (${data.phases.filter(phase => phase.Lead).length}). The phases and groups are kept.`
-                    : `Remove all ${data[name].length} ${data[name].length === 1 ? 'entry' : 'entries'} in this table, including rows hidden by filters?`]}
+                    : `Remove all ${data[name].length} records in this table, including rows hidden by filters?`]}
                 linked={name === 'subjects' ? [
                     `Programme subject links (${data.programmes.filter(row => row.SubjectCodes).length} programmes) · cleared`,
                     `Group subject links (${data.groups.filter(row => row.Subjects).length} groups) · cleared`,
@@ -534,10 +560,21 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramm
                     `Phase Head assignments (${data.phases.filter(row => row.Lead).length}) · cleared`,
                     `Allocations (${data.allocations.length}) · deleted`,
                 ]
-                    : isBaseItem(name) ? baseItemRemovalBlockers(data, name) : []}
-                blocked={isBaseItem(name) && name !== 'grades' && baseItemRemovalBlockers(data, name).length > 0
+                    : name === 'departments' ? [
+                        `Teacher department memberships (${data.teachers.filter(row => row.Departments).length}) · cleared`,
+                        `Department head assignments (${data.teachers.filter(row => row.HeadDepartments).length}) · cleared`,
+                        `Department subject links (${data.departments.filter(row => row.Subjects).length}) · removed with the departments`,
+                    ] : name === 'phases' ? [
+                        ...bulkBlockers,
+                        `Phase Head assignments (${data.phases.filter(row => row.Lead).length}) · removed with the phases`,
+                        `Programme links (${data.phases.filter(row => row.Programmes).length} phases) · removed with the phases`,
+                    ] : name === 'positions' ? [
+                        ...bulkBlockers,
+                        `Reporting lines (${data.positions.filter(row => row.Manager).length}) · removed with the positions`,
+                    ] : bulkBlockers}
+                blocked={bulkBlocked
                     ? 'Update the listed links before removing these records.' : undefined}
-                confirmLabel={clearGradeLinks ? 'Clear grade links and remove all' : deletesRecords ? removeAllLabel : 'Remove all entries'} onConfirm={async () => {
+                confirmLabel={clearGradeLinks ? 'Clear grade links and remove all' : deletesRecords ? `Remove all ${name}` : 'Confirm remove all'} onConfirm={async () => {
                     setRemoving(true);
                     const result = await onRemoveAll(name, clearGradeLinks);
                     setRemoving(false);
@@ -574,7 +611,7 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramm
             </div>}
             {actions && <div className="border-b border-slate-200 px-4 py-3 dark:border-slate-700">{actions}</div>}
             {(editor || entryToRemove) && <SettingsDialog compact={isBaseItem(name) || Boolean(removalImpact)} busy={busy || removing}
-                title={removalImpact ? `Remove ${removalImpact.label}?` : `${editor?.index === -1 ? 'New' : 'Edit'} ${name === 'teachers' ? 'teacher' : 'entry'}`}
+                title={removalImpact ? `Remove ${removalImpact.label}?` : `${editor?.index === -1 ? 'New' : 'Edit'} ${recordLabel}`}
                 onClose={entryToRemove ? () => setEntryToRemove(undefined) : closeEditor}>
                 {entryToRemove && removalImpact ? <>
                     <DeletionImpact {...removalImpact} error={entryRemoval?.ok === false ? entryRemoval.message : undefined} />
@@ -653,7 +690,7 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramm
                                     </td>;
                                 })}
                                 <td className="sticky right-0 whitespace-nowrap border-l border-slate-100 bg-white px-4 py-3 text-right group-hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:group-hover:bg-slate-800">
-                                    {name === 'curricula' && <AcademicColourPicker kind="curriculum" value={row.ID} label={row.CurriculumName} />}
+                                    {name === 'curricula' && <AcademicColourPicker kind="curriculum" value={curriculumColourKey(row)} label={row.CurriculumName} />}
                                     {name === 'modes' && <AcademicColourPicker kind="mode" value={row.Mode} label={row.Mode} />}
                                     {name === 'phases' && <AcademicColourPicker kind="phase" value={row.Code} label={row.Name} />}
                                     <button type="button" className="rounded-md border border-slate-300 px-3 py-1.5 font-medium text-brand-primary hover:bg-slate-100 dark:border-slate-600 dark:text-rose-300 dark:hover:bg-slate-800"
@@ -668,7 +705,7 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramm
                             </tr>
                         ))}
                         {!rows.length && <tr><td colSpan={viewColumns.length + 1} className="px-4 py-10 text-center text-sm text-slate-600 dark:text-slate-300">
-                            {filtering ? 'No entries match these filters.' : 'No entries yet. Import a CSV or add an entry.'}
+                            {filtering ? 'No entries match these filters.' : `Import a CSV or use Add ${recordLabel}.`}
                         </td></tr>}
                     </tbody>
                 </table>
@@ -693,6 +730,7 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
     const stepsLabel = metadata.id === defaultSetupId ? '2027 setup steps' : 'Academic setup steps';
     const saving = useRef(false);
     const [saved, setSaved] = useState<Setup2027>();
+    const [refreshVersion, setRefreshVersion] = useState(0);
     const [data, setData] = useState(initialSetup2027.data);
     const [requestedStep, setRequestedStep] = useState(0);
     const [baseTable, setBaseTable] = useState<CollectionName | 'programmeRules'>('years');
@@ -749,7 +787,17 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
         const controller = new AbortController();
         void openSetup(controller.signal);
         return () => controller.abort();
-    }, []);
+    }, [refreshVersion]);
+
+    useEffect(() => {
+        function refresh(event: Event) {
+            if ((event as CustomEvent<string>).detail === metadata.id && !changed && !busy) {
+                setRefreshVersion(version => version + 1);
+            }
+        }
+        window.addEventListener(academicAllocationsChanged, refresh);
+        return () => window.removeEventListener(academicAllocationsChanged, refresh);
+    }, [metadata.id, changed, busy]);
 
     useEffect(() => {
         if (requestedStep > lastUnlocked) setRequestedStep(lastUnlocked);
@@ -873,6 +921,16 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
         }
     }
 
+    async function saveCurriculum(row: SetupRow, previous?: SetupRow): Promise<SaveResult> {
+        try {
+            return await save(false, updateCurriculum(data, row, previous), data, false);
+        } catch (cause) {
+            const message = cause instanceof Error ? cause.message : 'The curriculum could not be saved.';
+            announceSave('Academic Setup', 'error', message);
+            return { ok: false, message };
+        }
+    }
+
     async function savePosition(row: SetupRow, previousCode?: string): Promise<SaveResult> {
         setError('');
         setSaveError('');
@@ -904,7 +962,7 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
         setError('');
         setSaveError('');
         setStepNotice('');
-        const blockers = isBaseItem(collection) ? baseItemRemovalBlockers(data, collection) : [];
+        const blockers = setupBulkBlockers(data, collection);
         if (blockers.length && !(collection === 'grades' && clearGradeLinks)) {
             const message = `Some ${collection} are still linked to ${blockers.join(', ')}. Update or remove those links first.`;
             announceSave('Academic Setup', 'error', message);
@@ -915,6 +973,9 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
             : collection === 'teachers' ? {
                 ...data, teachers: [], allocations: [],
                 phases: data.phases.map(phase => phase.Lead ? { ...phase, Lead: '' } : phase),
+            }
+            : collection === 'departments' ? { ...data, departments: [],
+                teachers: data.teachers.map(teacher => ({ ...teacher, Departments: '', HeadDepartments: '' })),
             }
             : collection === 'grades' && clearGradeLinks ? clearGradesAndLinks(data)
             : { ...data, [collection]: [] };
@@ -1102,7 +1163,7 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
                         {stepIndex === 0 && baseTable === 'programmeRules' && <ProgrammeRules2027 data={data}
                             onApply={(next, message) => { setSaveError(''); setData(next); setStepNotice(message); setError(''); setNotice(''); }} />}
                         {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">
-                                <SetupTable name={name} data={data} busy={busy} onSavePosition={savePosition} onSaveProgramme={saveProgramme} onRemoveEntry={removeEntry} onRemoveAll={removeAllRows} onImport={csv => importStep(name, csv)} validateImport={rows => validateImport(name, rows)} downloadCsv={downloadCsv}
+                                <SetupTable name={name} data={data} busy={busy} onSavePosition={savePosition} onSaveProgramme={saveProgramme} onSaveCurriculum={saveCurriculum} onRemoveEntry={removeEntry} onRemoveAll={removeAllRows} onImport={csv => importStep(name, csv)} validateImport={rows => validateImport(name, rows)} downloadCsv={downloadCsv}
                                     actions={name === 'programmes' || name === 'phases' || name === 'teachers' ? (
                                         <div className="space-y-3">
                                             <div className="flex flex-wrap items-center gap-2">

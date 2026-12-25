@@ -476,7 +476,8 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
         for (const row of data[name] ?? []) {
             const key = name === 'allocations' ? JSON.stringify([row.Class, row.Subject, row.Teacher]) : row[setupCollections[name].primary];
             const missing = requiredFields[name].filter(field => !row[field]?.trim());
-            const unknown = Object.keys(row).filter(field => !Object.hasOwn(fields, field));
+            const unknown = Object.keys(row).filter(field =>
+                !Object.hasOwn(fields, field) && !(name === 'curricula' && field === 'ColourKey'));
             if (missing.length || unknown.length) {
                 addIssue(name, row, [...missing, ...unknown], `Check the fields for ${row[setupCollections[name].primary] || 'the new row'}.`);
             }

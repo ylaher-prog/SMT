@@ -1,3 +1,4 @@
+import { curriculumColourKey } from './utils/curriculumCodes';
 import { academicYearForSetup } from './utils/setupCatalogue';
 import { academicPortalData, isAcademicSetupGroup, useActiveAcademicSetup } from './utils/activeAcademicSetup';
 /// <reference types="vite/client" />
@@ -31,6 +32,8 @@ import TeacherDashboard from './components/TeacherDashboard';
 // Lazy load page components for better performance
 const AcademicTeam = lazy(() => import('./components/AcademicTeam'));
 const Allocations = lazy(() => import('./components/Allocations'));
+const AcademicAllocationMatrix = lazy(() => import('./components/AcademicAllocationMatrix'));
+const AllocationTeacherDashboard = lazy(() => import('./components/AllocationTeacherDashboard'));
 const Timetable = lazy(() => import('./components/Timetable'));
 const Tasks = lazy(() => import('./components/Tasks'));
 const Workflow = lazy(() => import('./components/Workflow'));
@@ -231,6 +234,8 @@ const App: React.FC = () => {
 
     const activeAcademic = useActiveAcademicSetup(currentTenantId === seniorPlanScope.tenantId && (!isHostedSandbox || sessionChecked));
     const activeSetup = activeAcademic.active?.data ? activeAcademic.active : undefined;
+    const curriculumAliases = useMemo(() => Object.fromEntries((activeSetup?.data?.curricula ?? [])
+        .filter(row => row.ColourKey).map(row => [row.ID, curriculumColourKey(row)])), [activeSetup?.data?.curricula]);
     const currentAcademicYear = activeSetup ? academicYearForSetup(activeSetup.metadata) : legacyAcademicYear;
     useEffect(() => {
         setSelectedPhaseId('all');
@@ -547,22 +552,14 @@ const App: React.FC = () => {
                 // FIX: Pass the 'setAssets' prop down to the AcademicTeam component to resolve a downstream missing prop error.
                 return <AcademicTeam teachers={teachers} setTeachers={setAllTeachers} academicStructure={academicStructure} phaseStructures={phaseStructures} workloads={workloads} allocations={allocations} classGroups={classGroups} leaveRequests={leaveRequests} observations={observations} monitoringTemplates={monitoringTemplates} timeGrids={timeGrids} timetableHistory={timetableHistory} permissions={permissions} currentUser={currentUser} logAction={logAction} initialFilters={teacherListFilters} onClearInitialFilters={() => setTeacherListFilters(null)} documents={documents} setDocuments={setAllDocuments} changeRequests={changeRequests} setChangeRequests={setAllChangeRequests} auditLog={auditLog} currentTenantId={currentTenantId} cpdCourses={cpdCourses} teacherCpdRecords={teacherCpdRecords} setTeacherCpdRecords={setAllTeacherCpdRecords} assets={assets} setAssets={setAllAssets} assetAssignments={assetAssignments} setAssetAssignments={setAllAssetAssignments} />;
             case 'allocations':
-                if (activePortalData) {
-                    const allocationPermissions = permissions.filter(permission => !['edit:allocations', 'auto:allocations', 'reset:allocations'].includes(permission));
-                    return <div className="space-y-4">
-                        {canManageSandbox && <button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={() => {
-                            setSettingsVisited(true);
-                            setSettingsEntryYear('2027');
-                            setActivePage('settings');
-                        }}>Manage allocations in Academic Setup</button>}
-                        <Allocations key={currentAcademicYear} sharedGroupIds={sharedGroupIds} sharedPlan={sharedPlan}
-                            published={{ classGroups, subjects: academicStructure.subjects, teachers, workloads }}
-                            currentAcademicYear={currentAcademicYear} teachers={teachers} setTeachers={setAllTeachers} classGroups={classGroups}
-                            allocations={allocations} academicStructure={academicStructure} phaseStructures={phaseStructures} setAllocations={setAllAllocations}
-                            teacherWorkloads={workloads} allocationSettings={allocationSettings} generalSettings={generalSettings} timeGrids={timeGrids}
-                            timetableHistory={timetableHistory} permissions={allocationPermissions} currentTenantId={currentTenantId} />
-                    </div>;
-                }
+                if (activeSetup?.data) return <AcademicAllocationMatrix key={activeSetup.metadata.id}
+                    setup={{ ...activeSetup, data: activeSetup.data }} canEdit={canManageSandbox && hasPermission(permissions, 'edit:allocations')}
+                    canAutoAllocate={hasPermission(permissions, 'auto:allocations')}
+                    onSave={activeAcademic.saveAllocations}
+                    workloadReport={<AllocationTeacherDashboard teachers={teachers} setTeachers={setAllTeachers} workloads={workloads}
+                        subjects={academicStructure.subjects} academicStructure={academicStructure} phaseStructures={phaseStructures}
+                        allocations={allocations} classGroups={classGroups} generalSettings={generalSettings}
+                        timeGrids={timeGrids} timetableHistory={timetableHistory} />} />;
                 // FIX: Pass currentTenantId to Allocations component
                 return <Allocations key={`${currentTenantId}:${currentAcademicYear}`} sharedGroupIds={sharedGroupIds} sharedPlan={sharedPlan}
                     published={{ classGroups: savedSeniorGroups, subjects: publishedSubjects, teachers: savedTeachers, workloads: publishedWorkloads }}
@@ -628,7 +625,7 @@ const App: React.FC = () => {
         const userObservations = observations.filter(o => o.teacherId === currentUser.id);
         const userQueries = parentQueries.filter(q => q.currentAssigneeId === currentUser.id);
         
-        return <AcademicColoursProvider key={currentTenantId} tenant={currentTenantId}><TeacherDashboard
+        return <AcademicColoursProvider key={currentTenantId} tenant={currentTenantId} curriculumAliases={curriculumAliases}><TeacherDashboard
             currentUser={currentUser} 
             onLogout={() => setCurrentUser(null)} 
             workload={workload}
@@ -644,7 +641,7 @@ const App: React.FC = () => {
     }
 
     return (
-        <AcademicColoursProvider key={currentTenantId} tenant={currentTenantId}>
+        <AcademicColoursProvider key={currentTenantId} tenant={currentTenantId} curriculumAliases={curriculumAliases}>
         <Layout
             activePage={activePage}
             workspaceSave={workspaceAccount ? {
