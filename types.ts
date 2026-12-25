@@ -166,6 +166,8 @@ export interface ClassGroup {
     grade: string;
     mode: string;
     learnerCount: number;
+    learnerCapacity?: number;
+    learnerCountPending?: boolean;
     subjectIds: string[];
     academicYear: string;
     timeGridId?: string;
@@ -336,6 +338,7 @@ export interface Vacancy {
 export interface TeacherWorkload {
   totalPeriods: number;
   totalLearners: number;
+  learnerCountPending?: boolean;
   totalClasses: number;
   periodsByMode: { [mode: string]: number };
 }

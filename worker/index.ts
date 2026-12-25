@@ -1,3 +1,5 @@
+import { saveProjectionSchema } from '../utils/learnerProjectionSchema';
+import { updateLearnerProjection } from '../utils/learnerProjections';
 import { academicAllocationSave, applyAcademicAllocations } from '../utils/allocation2027';
 import { academicYearForSetup, catalogueChangeSchema, catalogueStorageKey, changeCatalogue, createSetupRecord, defaultSetupId, initialCatalogue, setupStorageKey as catalogueSetupKey, sharedActiveSetup, setupDeletionImpact, type SetupCatalogue } from '../utils/setupCatalogue';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
@@ -208,9 +210,9 @@ export class SeniorPhasePlan {
             return respond(view === 'active' ? sharedActiveSetup(metadata, record, true) : normalizeAcademicSetup(record));
         }
         const body = await request.json().catch(() => undefined);
-        if (view === 'allocations') {
-            const input = academicAllocationSave.safeParse(body);
-            if (!input.success) return respond({ error: 'Check the allocation changes and try again.' }, 400);
+        if (view === 'allocations' || view === 'projections') {
+            const input = view === 'projections' ? saveProjectionSchema.safeParse(body) : academicAllocationSave.safeParse(body);
+            if (!input.success) return respond({ error: 'Check the allocation or projection inputs and try again.' }, 400);
             return this.state.storage.transaction(async transaction => {
                 const latestCatalogue = await transaction.get<SetupCatalogue>(catalogueStorageKey) ?? initialCatalogue;
                 const metadata = latestCatalogue.setups.find(setup => setup.id === id && id === latestCatalogue.activeId);
@@ -223,8 +225,13 @@ export class SeniorPhasePlan {
                 try {
                     const version = current.version + 1;
                     const at = new Date().toISOString();
+                    const changes = input.data;
+                    let data: Setup2027['data'];
+                    if ('projection' in changes && changes.projection) data = updateLearnerProjection(current.data, changes.projection);
+                    else if ('changes' in changes && changes.changes) data = applyAcademicAllocations(current.data, changes.changes);
+                    else return respond({ error: 'No allocation or projection changes were supplied.' }, 400);
                     const updated: Setup2027 = {
-                        ...current, version, data: applyAcademicAllocations(current.data, input.data.changes),
+                        ...current, version, data,
                         audit: [{ version, at, action: 'Saved' as const }, ...current.audit].slice(0, 25),
                     };
                     await transaction.put(key, updated);

@@ -47,19 +47,27 @@ export default function AssignmentPicker({ value, title, label, colour, disabled
         list.style.maxHeight = `${Math.min(340, (above ? rect.top : below) - 16)}px`;
         if (above) list.style.bottom = `${window.innerHeight - rect.top + 4}px`;
         else list.style.top = `${rect.bottom + 4}px`;
-        function dismiss(event: Event) {
-            if (!(event.target instanceof Node && list?.contains(event.target))) setActive(null);
+        function dismiss() { setActive(null); }
+        function dismissIfMoved() {
+            const current = button?.getBoundingClientRect();
+            if (current && (Math.abs(current.top - rect.top) > 1 || Math.abs(current.left - rect.left) > 1)) dismiss();
         }
-        window.addEventListener('scroll', dismiss, true);
+        window.addEventListener('scroll', dismissIfMoved, true);
         window.addEventListener('resize', dismiss);
         return () => {
-            window.removeEventListener('scroll', dismiss, true);
+            window.removeEventListener('scroll', dismissIfMoved, true);
             window.removeEventListener('resize', dismiss);
         };
     }, [open]);
 
     useLayoutEffect(() => {
-        if (keyboard.current && active !== null) menu.current?.children[active]?.scrollIntoView({ block: 'nearest' });
+        const list = menu.current;
+        const option = active === null ? undefined : list?.children[active];
+        if (!keyboard.current || !list || !option) return;
+        const listRect = list.getBoundingClientRect();
+        const optionRect = option.getBoundingClientRect();
+        if (optionRect.bottom > listRect.bottom) list.scrollTop += optionRect.bottom - listRect.bottom + 4;
+        else if (optionRect.top < listRect.top) list.scrollTop -= listRect.top - optionRect.top + 4;
     }, [active]);
 
     return <>

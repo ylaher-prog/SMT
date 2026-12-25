@@ -224,7 +224,7 @@ const WorkloadReportModal: React.FC<WorkloadReportModalProps> = (props) => {
                         </div>
                          <div className="bg-brand-gold/10 p-4 rounded-lg text-center">
                             <p className="text-sm text-brand-gold font-semibold">Total Learners</p>
-                            <p className="text-3xl font-bold text-brand-navy">{workload.totalLearners} / {teacher.maxLearners}</p>
+                            <p className="text-3xl font-bold text-brand-navy">{workload.learnerCountPending ? 'Pending' : `${workload.totalLearners} / ${teacher.maxLearners}`}</p>
                         </div>
                          <div className="bg-brand-navy/10 p-4 rounded-lg text-center">
                             <p className="text-sm text-brand-navy font-semibold">Total Classes</p>

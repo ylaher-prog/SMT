@@ -40,13 +40,13 @@ function total(values: Map<string, number>) {
 }
 
 function groupSlots(slots: Slot[]) {
-    const groups = new Map<string, { group: Slot['group']; programme: Slot['programme']; cells: Map<string, Slot>; periods: number }>();
+    const groups = new Map<string, { group: Slot['group']; programme: Slot['programme']; learnerCount?: number; cells: Map<string, Slot>; periods: number }>();
     const departments = new Map<string, { name: string; teachers: Map<string, TeacherRow> }>();
     const teacherCodes = new Set<string>();
     const columns = new Map<string, { name: string; department: string }>();
     for (const slot of slots) {
         const { group, programme, subject, department } = slot;
-        const row = groups.get(group.Code) ?? { group, programme, cells: new Map<string, Slot>(), periods: 0 };
+        const row = groups.get(group.Code) ?? { group, programme, learnerCount: slot.learnerCount, cells: new Map<string, Slot>(), periods: 0 };
         // Grade-specific course codes with the same name can share a column across groups.
         const name = subject.CourseSubjectName;
         const key = JSON.stringify([department?.Code, name]);
@@ -82,12 +82,13 @@ function workloadDetail(teacher: Staff, slot: Slot, current: boolean) {
     const { group, scheduled, periods } = slot;
     const used = teacher.byMode.get(group.Mode) ?? 0;
     const limit = teacher.limits.get(group.Mode) ?? 0;
-    const learners = teacher.learners + (teacher.groupCodes.has(group.Code) ? 0 : Number(group.Learners));
+    const learners = teacher.learners + (teacher.groupCodes.has(group.Code) ? 0 : slot.learnerCount ?? 0);
     const exceeds = (scheduled && used + periods > limit) || learners > teacher.maxLearners;
     const capacity = Number.isFinite(teacher.maxLearners) ? `/${teacher.maxLearners}` : '';
     return [
         scheduled && `${used}/${limit} periods`,
-        `${teacher.learners}${capacity} learners`,
+        teacher.unknownLearners ? 'Learner workload pending' : `${teacher.learners}${capacity} learners`,
+        slot.learnerCount === undefined && 'Group count pending',
         `${total(teacher.byMode) / 2} h total`,
         !current && exceeds && 'over limit if assigned',
     ].filter(Boolean).join(' · ');
@@ -272,7 +273,8 @@ function TeacherTable({ departments, count, modes }: {
                             </td>
                             <td className={`${metric} bg-sky-50/70 font-semibold dark:bg-sky-950/50`}>{periods / 2}</td>
                             <td className={`${metric} ${staff.learners > staff.maxLearners ? overLimit : ''}`}>
-                                {staff.learners}{Number.isFinite(staff.maxLearners) && <span className="text-xs">/{staff.maxLearners}</span>}
+                                {staff.unknownLearners ? `${staff.learners ? `${staff.learners} known · ` : ''}Pending` : staff.learners}
+                                {Number.isFinite(staff.maxLearners) && !staff.unknownLearners && <span className="text-xs">/{staff.maxLearners}</span>}
                             </td>
                         </tr>;
                     })}
@@ -319,14 +321,14 @@ export default function AllocationGrid({ slots, curriculumKeys, ...props }: Cell
                             <span className="mt-0.5 block font-normal text-slate-300">{column.department}</span>
                         </th>)}
                     </tr></thead>
-                    <tbody>{groups.map(({ group, programme, cells, periods }) => <tr className="hover:bg-slate-50 dark:hover:bg-slate-800" key={group.Code}>
+                    <tbody>{groups.map(({ group, programme, cells, periods, learnerCount }) => <tr className="hover:bg-slate-50 dark:hover:bg-slate-800" key={group.Code}>
                         <th scope="row" className={`${divider} sticky left-0 z-[1] border-r bg-slate-50 px-3 py-2 text-left font-normal dark:bg-slate-800`}>
                             <p className="font-semibold [overflow-wrap:anywhere]" title={programme.ProgramName}>{group.Name}</p>
                             <div className={`mt-1 flex flex-wrap items-center gap-1 text-xs ${muted}`}>
                                 <span className="after:ml-1 after:content-['·']"><AcademicColourLabel kind="curriculum" value={curriculumKeys.get(programme.Curriculum) ?? programme.Curriculum}>{programme.Curriculum}</AcademicColourLabel></span>
                                 <span><AcademicColourLabel kind="mode" value={group.Mode}>{group.Mode}</AcademicColourLabel></span>
                             </div>
-                            <p className={`mt-1 text-xs tabular-nums ${muted}`}>{group.Learners} learners · {periods} periods</p>
+                            <p className={`mt-1 text-xs tabular-nums ${muted}`}>{learnerCount === undefined ? 'Learner count pending' : `${learnerCount} projected`} · {group.Learners} max · {periods} periods</p>
                         </th>
                         {columns.map(([key]) => {
                             const slot = cells.get(key);

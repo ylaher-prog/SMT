@@ -172,7 +172,7 @@ test('imports individual CSVs into academic setup', async ({ page }) => {
   const notificationDock = await saveNotifications.boundingBox();
   expect(content!.y + content!.height).toBeLessThanOrEqual(notificationDock!.y);
   const groupTable = page.getByRole('region', { name: 'Groups table' });
-  await expect(groupTable.getByRole('columnheader', { name: 'Learners' })).toBeVisible();
+  await expect(groupTable.getByRole('columnheader', { name: 'Maximum learners' })).toBeVisible();
   await expect(groupTable.getByRole('row', { name: /Class A/ })).toContainText('Mathematics, Science');
   await expect(groupTable.getByRole('cell', { name: '18', exact: true })).toHaveCount(2);
   await page.getByRole('region', { name: 'Groups', exact: true }).getByRole('button', { name: 'Filters', exact: true }).click();
@@ -189,7 +189,7 @@ test('imports individual CSVs into academic setup', async ({ page }) => {
   const exported = await download;
   expect(exported.suggestedFilename()).toBe('groups-2027.csv');
   expect((await readFile((await exported.path())!, 'utf8')).split('\r\n')).toEqual([
-    '"Programme","Mode","GroupName","Learners","GroupCode","Subjects"',
+    '"Programme","Mode","GroupName","Maximum learners","GroupCode","Subjects"',
     '"P1","Live","Class B","18","class-b","S1;S2"',
   ]);
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
@@ -199,7 +199,7 @@ test('imports individual CSVs into academic setup', async ({ page }) => {
   await page.getByRole('button', { name: 'Template', exact: true }).click();
   const groupTemplate = await template;
   expect(groupTemplate.suggestedFilename()).toBe('groups-template.csv');
-  expect(await readFile((await groupTemplate.path())!, 'utf8')).toBe('"Programme","Mode","GroupName","Learners"');
+  expect(await readFile((await groupTemplate.path())!, 'utf8')).toBe('"Programme","Mode","GroupName","Maximum learners"');
   await selectCsv(page.getByLabel('Import Groups CSV', { exact: true }), {
     name: 'groups-2027.csv', mimeType: 'text/csv',
     buffer: Buffer.from('Programme,Mode,GroupName,Learners\nP1,Live,Class B,501'),
@@ -533,7 +533,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await modes.selectOption('Live');
   await expect(page.getByRole('region', { name: 'Group subjects' })).toContainText('Math');
   await page.getByRole('textbox', { name: 'Group name', exact: true }).fill('CAPS Class A');
-  await page.getByRole('spinbutton', { name: 'Learners', exact: true }).fill('101');
+  await page.getByRole('spinbutton', { name: 'Maximum learners', exact: true }).fill('101');
   await button('Save group').click();
   await currentStep(/Hierarchy/);
   await steps.getByRole('button', { name: /Groups/ }).click();
@@ -1301,8 +1301,19 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   expect(stored.data.subjects[0].Curricula).toBe('QOA Curriculum');
   expect(stored.data.allocations).toEqual(data.allocations);
 
+  await button('Learner Projections').click();
+  const master = 'Year,Grade,Curriculum,Mode,Class,Learners\n2026,4,QOA Curriculum,Live,A,70\n2026,4,QOA Curriculum,Live,B,80\n2026,4,QOA Curriculum,Flipped,,25\n2026,4,QOA Curriculum,Self-Paced,,10\n2026,12,QOA Curriculum,Live,,8';
+  await page.getByLabel('Import Master RP').setInputFiles({ name: 'Master RP.csv', mimeType: 'text/csv', buffer: Buffer.from(master) });
+  const pivot = 'Curriculum,Grade,Mode,Class,Growth %,Manual Projection\nCurriculum,Grade,Mode,Class,2027,2027\nQOA Curriculum,5,Live Classes Total,,0%,160';
+  await page.getByLabel('Import Pivot Projection').setInputFiles({ name: 'Pivot Projection.csv', mimeType: 'text/csv', buffer: Buffer.from(pivot) });
+  await expect(page.getByText('185 projected · 8 leaving · 0 without seats')).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Use Pivot manual totals where provided' }).check();
+  await expect(page.getByText('195 projected · 8 leaving · 0 without seats')).toBeVisible();
+  await button('Apply to Tentative Allocations').click();
+  await expect(page.getByRole('status', { name: 'Save notifications' })).toContainText('Projections applied');
   await button('Allocations').click();
-  await expect(page.getByRole('heading', { name: 'Allocation matrix' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Tentative Allocations' })).toBeVisible();
+  await expect(page.getByRole('rowheader', { name: /Grade 5A/ })).toContainText('50 projected · 50 max');
   const matrix = page.getByRole('table', { name: 'Group subject assignments' });
   await expect(matrix.getByRole('columnheader')).toHaveText(['Group', /Mathematics/, /Science/]);
   await expect(matrix.getByRole('rowheader')).toHaveCount(6);
@@ -1392,4 +1403,12 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await page.getByRole('combobox', { name: 'Modes', exact: true }).selectOption('Self-Paced');
   await expect(devon.getByRole('cell')).toHaveText(['2/6', '1', '3/4', '1.5', '—', '—', /5\/10.*5 left/, '2.5', '75/250']);
   await expect(matrix.getByRole('rowheader')).toHaveCount(1);
+  await button('Confirm allocations').click();
+  await page.getByRole('dialog', { name: 'Confirm allocations' }).getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByText('Live learner counts are awaiting a portal connection.')).toBeVisible();
+  await page.reload();
+  await button('Allocations').click();
+  await expect(page.getByText('Live learner counts are awaiting a portal connection.')).toBeVisible();
+  await expect(science).toHaveText('Devon');
+  await expect(matrix.getByRole('rowheader', { name: /Grade 5A/ })).toContainText('Learner count pending · 50 max');
 });

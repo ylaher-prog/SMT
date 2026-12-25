@@ -27,7 +27,8 @@ export function calculateTeacherWorkloads(
         if (!groups.has(group.id)) {
             groups.add(group.id);
             workload.totalClasses++;
-            workload.totalLearners += getEffectiveLearnerCount(subject, group, subjectsById);
+            if (group.learnerCountPending) workload.learnerCountPending = true;
+            else workload.totalLearners += getEffectiveLearnerCount(subject, group, subjectsById);
         }
     }
     return workloads;

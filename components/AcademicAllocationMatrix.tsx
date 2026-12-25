@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { academicAllocationModel, allocateProgrammes, type AcademicAllocationChange } from '../utils/allocation2027';
 import { curriculumColourKey } from '../utils/curriculumCodes';
+import { generateLearnerProjection } from '../utils/learnerProjections';
+import type { LearnerProjection } from '../utils/learnerProjectionSchema';
 import type { ActiveSetup } from '../utils/setupCatalogue';
 import AllocationGrid from './AllocationGrid';
 import { SparklesIcon } from './Icons';
@@ -44,11 +46,12 @@ const secondary = 'rounded-lg border border-slate-300 px-3 py-2 text-sm font-med
 const primary = 'rounded-lg bg-brand-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-50';
 const surface = 'rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900';
 
-export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAllocate, workloadReport, onSave }: {
+export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAllocate, workloadReport, onSave, onSaveProjection }: {
     setup: SavedSet;
     canEdit: boolean;
     canAutoAllocate: boolean;
     workloadReport: ReactNode;
+    onSaveProjection: (id: string, version: number, plan: LearnerProjection) => Promise<void>;
     onSave: (id: string, version: number, changes: AcademicAllocationChange[]) => Promise<void>;
 }) {
     const { data, metadata, version } = setup;
@@ -56,6 +59,12 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
     const [tab, setTab] = useState<'matrix' | 'workloads'>('matrix');
     const [scope, setScope] = useState<Scope>({});
     const [busy, setBusy] = useState(false);
+    const [confirm, setConfirm] = useState(false);
+    const plan = data.projection;
+    const confirmed = plan?.stage === 'confirmed';
+    const projection = useMemo(() => plan?.stage === 'tentative' ? generateLearnerProjection(data, plan) : undefined, [data, plan]);
+    const unplaced = projection?.rows.reduce((sum, row) => sum + row.unplaced, 0) ?? 0;
+    const awaitingRollover = projection?.unresolved.reduce((sum, row) => sum + row.learners, 0) ?? 0;
     const saving = useRef(false);
     const [error, setError] = useState('');
     const [preview, setPreview] = useState<(ReturnType<typeof allocateProgrammes> & { version: number })>();
@@ -85,22 +94,45 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
         }
     }
 
+    async function confirmAllocations() {
+        if (readOnly || version === undefined || plan?.stage !== 'tentative' || saving.current) return;
+        saving.current = true;
+        setBusy(true);
+        setError('');
+        try {
+            await onSaveProjection(metadata.id, version, { ...plan, stage: 'confirmed' });
+            setConfirm(false);
+            notify('Allocations', 'saved', 'Allocations confirmed.');
+        } catch (cause) {
+            const message = cause instanceof Error ? cause.message : 'Could not confirm allocations.';
+            setError(message);
+            notify('Allocations', 'error', message);
+        } finally {
+            saving.current = false;
+            setBusy(false);
+        }
+    }
+
     return <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
             <nav aria-label="Allocation views" className="inline-flex rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
                 <TabButton label="Matrix" tabId="matrix" activeTab={tab} setActiveTab={() => setTab('matrix')} />
                 <TabButton label="Teacher Workloads" tabId="workloads" activeTab={tab} setActiveTab={() => setTab('workloads')} />
             </nav>
-            {tab === 'matrix' && !readOnly && canAutoAllocate && <button type="button" className={`${primary} inline-flex items-center gap-2`} disabled={busy || assigned === slots.length}
+            <div className="flex flex-wrap gap-2">
+            {tab === 'matrix' && !readOnly && plan?.stage === 'tentative' && <button type="button" className={secondary} disabled={busy}
+                onClick={() => { setError(''); setConfirm(true); }}>Confirm allocations</button>}
+            {tab === 'matrix' && !readOnly && canAutoAllocate && <button type="button" className={`${primary} inline-flex items-center gap-2`} disabled={busy || assigned === slots.length || !slots.some(slot => slot.learnerCount !== undefined)}
                 onClick={() => {
                     setError('');
                     setPreview({ ...allocateProgrammes(data, model, new Set(slots.map(slot => slot.key))), version: version! });
                 }}><SparklesIcon aria-hidden="true" className="h-4 w-4" />Smart auto-allocate</button>}
+            </div>
         </div>
         {tab === 'workloads' ? workloadReport : <>
             <section className={`${surface} px-4 py-3`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-lg font-semibold">Allocation matrix <span className="ml-1 text-sm font-normal text-slate-600 dark:text-slate-300">{metadata.name}{readOnly && ' · View only'}</span></h2>
+                    <h2 className="text-lg font-semibold">{confirmed ? 'Allocations' : 'Tentative Allocations'} <span className="ml-1 text-sm font-normal text-slate-600 dark:text-slate-300">{metadata.name}{readOnly && ' · View only'}</span></h2>
                     <div className="flex items-center gap-3 text-sm tabular-nums">
                         {Object.values(scope).some(Boolean) && <button type="button" className="text-brand-primary hover:underline dark:text-rose-300" onClick={() => setScope({})}>Reset filters</button>}
                         {slots.length > 0 && <>
@@ -110,6 +142,11 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
                         </>}
                     </div>
                 </div>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{confirmed ? 'Live learner counts are awaiting a portal connection.' :
+                    plan?.stage === 'tentative' ? 'Learner counts use the applied projections.' : 'Apply a projection in Settings → Learner Projections to load learner counts.'}</p>
+                {(unplaced > 0 || awaitingRollover > 0) && <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">
+                    {[unplaced > 0 && `${unplaced} projected learners without seats`, awaitingRollover > 0 && `${awaitingRollover} learners awaiting rollover review`].filter(Boolean).join(' · ')}
+                </p>}
                 <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-5">
                     {filters.map(filter => <label className="min-w-0 space-y-1 text-sm font-medium" key={filter}>
                         <span>{filter}</span>
@@ -129,8 +166,16 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
                     {data.groups.length ? 'No group subjects match these filters.' : 'Add groups with linked subjects in Academic Setup to start allocating.'}
                 </p>}
         </>}
+        {confirm && <SettingsDialog title="Confirm allocations" busy={busy} onClose={() => setConfirm(false)}>
+            <p className="text-sm">This confirms the current teacher assignments and switches learner counts from projections to the live portal source. Learner totals will show as pending until that source is connected.</p>
+            {error && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{error}</p>}
+            <div className="mt-4 flex justify-end gap-2">
+                <button type="button" className={secondary} disabled={busy} onClick={() => setConfirm(false)}>Cancel</button>
+                <button type="button" className={primary} disabled={busy || plan?.stage !== 'tentative'} onClick={() => void confirmAllocations()}>Confirm</button>
+            </div>
+        </SettingsDialog>}
         {preview && <SettingsDialog title="Review auto-allocations" busy={busy} onClose={() => setPreview(undefined)}>
-            <p className="text-sm">{preview.additions.length} suggested · {preview.unlinked} without eligible teachers · {preview.overCapacity} without spare capacity</p>
+            <p className="text-sm">{preview.additions.length} suggested · {preview.unlinked} without eligible teachers · {preview.overCapacity} without spare capacity{preview.missingCounts > 0 && ` · ${preview.missingCounts} missing learner counts`}</p>
             <p className="mt-2 text-sm">Only open assignments in the current filters are considered. Suggestions respect configured period and learner limits.</p>
             {!!preview.additions.length && <ul className="mt-3 max-h-[45dvh] divide-y divide-slate-200 overflow-auto dark:divide-slate-700">
                 {preview.additions.map(row => {

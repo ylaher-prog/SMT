@@ -32,6 +32,7 @@ import TeacherDashboard from './components/TeacherDashboard';
 // Lazy load page components for better performance
 const AcademicTeam = lazy(() => import('./components/AcademicTeam'));
 const Allocations = lazy(() => import('./components/Allocations'));
+const LearnerProjections = lazy(() => import('./components/LearnerProjections'));
 const AcademicAllocationMatrix = lazy(() => import('./components/AcademicAllocationMatrix'));
 const AllocationTeacherDashboard = lazy(() => import('./components/AllocationTeacherDashboard'));
 const Timetable = lazy(() => import('./components/Timetable'));
@@ -517,7 +518,7 @@ const App: React.FC = () => {
 
     const renderSettings = () => {
         if (!hasPermission(permissions, 'view:settings')) return <p role="status">Settings require Super Admin access.</p>;
-        return <Settings initialSetupYear={settingsEntryYear} onSetupYearChange={year => { if (year === '2026' || year === '2027') setSettingsEntryYear(year); }} onOpenAllocations={isSeniorWorkspace ? () => setActivePage('allocations') : undefined} key={currentTenantId} sharedSetup={isHostedSandbox && currentTenantId === seniorPlanScope.tenantId ? academicSetup : undefined}
+        return <Settings learnerProjections={activeAcademic.active && <LearnerProjections key={activeAcademic.active.metadata.id} setup={activeAcademic.active} onSave={activeAcademic.saveProjection} />} initialSetupYear={settingsEntryYear} onSetupYearChange={year => { if (year === '2026' || year === '2027') setSettingsEntryYear(year); }} onOpenAllocations={isSeniorWorkspace ? () => setActivePage('allocations') : undefined} key={currentTenantId} sharedSetup={isHostedSandbox && currentTenantId === seniorPlanScope.tenantId ? academicSetup : undefined}
                     setupDraft={setupDraft} unsavedSharedSetup={unsavedSharedSetup} teachers={settingsEntryYear === '2026' ? tenantData.teachers : teachers} setTeachers={setAllTeachers} academicStructure={settingsEntryYear === '2026' ? tenantData.academicStructure : academicStructure} setAcademicStructure={setAllAcademicStructure} phaseStructures={settingsEntryYear === '2026' ? tenantData.phaseStructures : phaseStructures} setPhaseStructures={setAllPhaseStructures} classGroups={classGroups} setClassGroups={setAllClassGroups} allocationSettings={allocationSettings} setAllocationSettings={handleSetAllocationSettings} generalSettings={generalSettings} setGeneralSettings={handleSetGeneralSettings} currentUser={currentUser} onResetState={resetStateToDefault} currentAcademicYear={currentAcademicYear} permissions={permissions} auditLog={auditLog} logAction={logAction} allocations={allocations} workloads={workloads} vacancies={vacancies} setVacancies={setAllVacancies} budgets={budgets} currentTenantId={currentTenantId} cpdCourses={cpdCourses} setCpdCourses={setAllCpdCourses} teacherCpdRecords={teacherCpdRecords} programs={programs} setAllPrograms={setAllPrograms} />;
     };
 
@@ -555,7 +556,7 @@ const App: React.FC = () => {
                 if (activeSetup?.data) return <AcademicAllocationMatrix key={activeSetup.metadata.id}
                     setup={{ ...activeSetup, data: activeSetup.data }} canEdit={canManageSandbox && hasPermission(permissions, 'edit:allocations')}
                     canAutoAllocate={hasPermission(permissions, 'auto:allocations')}
-                    onSave={activeAcademic.saveAllocations}
+                    onSave={activeAcademic.saveAllocations} onSaveProjection={activeAcademic.saveProjection}
                     workloadReport={<AllocationTeacherDashboard teachers={teachers} setTeachers={setAllTeachers} workloads={workloads}
                         subjects={academicStructure.subjects} academicStructure={academicStructure} phaseStructures={phaseStructures}
                         allocations={allocations} classGroups={classGroups} generalSettings={generalSettings}

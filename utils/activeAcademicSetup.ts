@@ -1,3 +1,5 @@
+import { allocationLearnerCounts, updateLearnerProjection } from './learnerProjections';
+import type { LearnerProjection } from './learnerProjectionSchema';
 import { applyAcademicAllocations, type AcademicAllocationChange } from './allocation2027';
 import { useEffect, useState } from 'react';
 import { AllocationRole, EmploymentStatus, SubjectCategory, type AcademicStructure, type ClassGroup, type PhaseStructure,
@@ -44,19 +46,19 @@ export function useActiveAcademicSetup(enabled: boolean) {
             window.clearInterval(interval);
         };
     }, [enabled]);
-    async function saveAllocations(id: string, version: number, changes: AcademicAllocationChange[]) {
+    async function saveChanges(id: string, version: number, change: { changes: AcademicAllocationChange[] } | { projection: LearnerProjection }) {
         if (!enabled) throw new Error('Open the active academic setup first.');
         let saved: ActiveSetup;
         if (import.meta.env.PROD) {
-            const query = new URLSearchParams({ view: 'allocations', id });
+            const query = new URLSearchParams({ view: 'projection' in change ? 'projections' : 'allocations', id });
             const response = await fetch(`${setup2027Path}?${query}`, {
                 method: 'PUT', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ version, changes }),
+                body: JSON.stringify({ version, ...change }),
             });
             const result = await response.json().catch(() => undefined);
             if (!response.ok || !result?.data) {
                 if (response.status === 409) window.dispatchEvent(new Event(academicSetupChanged));
-                throw new Error(result?.error || 'Could not save allocations. Check your connection and sign-in.');
+                throw new Error(result?.error || 'Could not save changes. Check your connection and sign-in.');
             }
             saved = result;
         } else {
@@ -69,7 +71,7 @@ export function useActiveAcademicSetup(enabled: boolean) {
                 throw new Error('This setup changed. Review the latest plan and try again.');
             }
             const at = new Date().toISOString();
-            const updated = { ...current, version: current.version + 1, data: applyAcademicAllocations(current.data, changes),
+            const updated = { ...current, version: current.version + 1, data: 'projection' in change ? updateLearnerProjection(current.data, change.projection) : applyAcademicAllocations(current.data, change.changes),
                 audit: [{ version: current.version + 1, at, action: 'Saved' as const }, ...current.audit].slice(0, 25) };
             localStorage.setItem(localSetupKey(id), JSON.stringify(updated));
             saved = sharedActiveSetup(metadata, updated);
@@ -79,7 +81,9 @@ export function useActiveAcademicSetup(enabled: boolean) {
         window.dispatchEvent(new Event(academicSetupChanged));
     }
 
-    return enabled ? { ...state, saveAllocations } : { saveAllocations };
+    const saveAllocations = (id: string, version: number, changes: AcademicAllocationChange[]) => saveChanges(id, version, { changes });
+    const saveProjection = (id: string, version: number, projection: LearnerProjection) => saveChanges(id, version, { projection });
+    return enabled ? { ...state, saveAllocations, saveProjection } : { saveAllocations, saveProjection };
 }
 
 export function academicPortalData(active: ActiveSetup, tenantId: string, existingTeachers: Teacher[], existingStructure: AcademicStructure, workspaceGroups: ClassGroup[]) {
@@ -125,11 +129,13 @@ export function academicPortalData(active: ActiveSetup, tenantId: string, existi
         };
     });
     const preferences = new Map(workspaceGroups.map(group => [group.id, group]));
+    const learnerCounts = allocationLearnerCounts(data);
     const classGroups: ClassGroup[] = data.groups.flatMap(row => {
         const programme = programmesByCode.get(row.Programme);
         if (!programme) return [];
         return [{ id: groupId(row.Code), name: row.Name, grade: programme.Grade, mode: row.Mode,
-            curriculumId: curriculumIds.get(programme.Curriculum) ?? '', learnerCount: Number(row.Learners),
+            curriculumId: curriculumIds.get(programme.Curriculum) ?? '', learnerCount: learnerCounts.get(row.Code) ?? 0, learnerCapacity: Number(row.Learners),
+            learnerCountPending: !learnerCounts.has(row.Code),
             subjectIds: classSubjects(row, programme).map(subjectId), academicYear: year, addToTimetable: preferences.get(groupId(row.Code))?.addToTimetable ?? true,
             timeGridId: preferences.get(groupId(row.Code))?.timeGridId, tenantId }];
     });

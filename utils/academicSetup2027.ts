@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { projectionSchema, type LearnerProjection } from './learnerProjectionSchema';
 
 export const setup2027Path = '/api/academic-setup/2027';
 export const setupYear = '2027 SH Jan-Dec';
@@ -22,7 +23,7 @@ export const setupCollections = {
     }, 'CourseCode', 'COURSE_SUBJECTS'),
     departments: collection({ Code: 'Department code', Name: 'Department name', Subjects: 'Subjects' }, 'Code'),
     groups: collection({
-        Code: 'Class code', Name: 'Class name', Programme: 'Programme code', Mode: 'Delivery mode', Learners: 'Learners',
+        Code: 'Class code', Name: 'Class name', Programme: 'Programme code', Mode: 'Delivery mode', Learners: 'Maximum learners',
         Subjects: 'Class subject codes (blank uses programme subjects)',
     }, 'Code'),
     positions: collection({ Code: 'Position code', Name: 'Position', Manager: 'Reports to (position code)', CanHeadDepartment: 'Can head subject departments', CanHeadPhase: 'Can head phases' }, 'Code'),
@@ -43,7 +44,7 @@ export interface ProgrammeRule {
     grades: { grade: string; modes: string[] }[];
 }
 
-export type SetupData = Record<CollectionName, SetupRow[]> & { programmeRules?: ProgrammeRule[]; academicYear?: string };
+export type SetupData = Record<CollectionName, SetupRow[]> & { programmeRules?: ProgrammeRule[]; academicYear?: string; projection?: LearnerProjection };
 export const collectionNames = Object.keys(setupCollections) as CollectionName[];
 export const emptySetup = Object.fromEntries(collectionNames.map(name => [name, []])) as unknown as SetupData;
 
@@ -58,6 +59,7 @@ export const setup2027Save = z.object({
     data: z.object({
         ...lists,
         departments: lists.departments.default([]),
+        projection: projectionSchema.optional(),
         academicYear: z.string().trim().min(1).max(120).optional(),
         programmeRules: z.array(z.object({
             curriculumId: z.string().min(1).max(160),
@@ -91,7 +93,7 @@ export const setupSteps: { title: string; collections: CollectionName[]; descrip
     { title: 'Programmes', collections: ['programmes'], description: 'Link each programme to an academic year, curriculum, grade, and subjects.', guide: 'Review the programmes generated from your rules. Edit a programme to rename its code and keep its links. In CSV imports, keep Original programme code as it appears in the export and edit Programme code.' },
     { title: 'Subjects', collections: ['subjects'], description: 'Link subjects to programmes and set weekly periods for scheduled modes.', guide: 'Use one CSV row per subject. In Periods, list only the modes the subject is taught in, for example Live:4;Flipped Morning:2.' },
     { title: 'Subject Departments', collections: ['departments'], description: 'Organise subjects into departments.', guide: 'Add a department and select its subjects. In Hierarchy, enable the positions that can head departments, then assign heads in Teachers.' },
-    { title: 'Groups', collections: ['groups'], description: 'Create groups from your programmes.', guide: 'Choose a programme and an allowed delivery mode. Review its subjects, then enter the group name and learner count. The CSV template uses programme codes, and subjects are inherited.' },
+    { title: 'Groups', collections: ['groups'], description: 'Create groups from your programmes.', guide: 'Choose a programme and an allowed delivery mode. Review its subjects, then enter the group name and maximum learner capacity. The CSV template uses programme codes, and subjects are inherited.' },
     { title: 'Hierarchy', collections: ['positions'], description: 'Set up staff positions and who they report to.', guide: 'Enter a position code and name. Once saved, the position can be selected in Reports to for other positions. Leave Reports to blank in the CSV for positions that report directly to SMT.' },
     { title: 'Phases', collections: ['phases'], description: 'Create phases from curricula and programmes.', guide: 'Select the curricula first, then choose the programmes in each phase. Assign Phase Heads after adding staff in Teachers.' },
     { title: 'Teachers', collections: ['teachers'], description: 'Set each teacher’s position, phases, subject departments and weekly period limits. Programmes follow the selected phases.', guide: 'Add or import teachers and choose their positions and phases. Select any subject departments they belong to. In CSV files, separate department codes with semicolons.' },

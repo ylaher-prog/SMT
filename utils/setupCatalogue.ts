@@ -174,6 +174,8 @@ export function setupDeletionImpact(setup: SetupMetadata, record: Setup2027, act
             ...deletionSections.map(([key, label, links]) => ({ label, links, count: data[key].length })),
             { label: 'Programme rules', count: (data.programmeRules ?? []).reduce((count, rule) => count + rule.grades.length, 0),
                 links: 'Curriculum, grade and delivery mode combinations' },
+            { label: 'Learner projection inputs', count: data.projection ? data.projection.baseline.length + data.projection.assumptions.length : 0,
+                links: 'Term 3 counts, rollover and growth assumptions' },
             { label: 'Terms', count: setup.terms.length, links: 'Term names and date ranges' },
             { label: 'Audit entries', count: audit.length, links: 'Save and completion history' },
             { label: 'Subject memberships in departments', count: data.departments.reduce((count, row) => count + splitValues(row.Subjects).length, 0), links: '' },

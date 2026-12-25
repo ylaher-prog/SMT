@@ -35,6 +35,7 @@ import type { AcademicSetup } from '../utils/academicSetup';
 import type { useAcademicSetup } from '../utils/useAcademicSetup';
 
 interface SettingsProps {
+  learnerProjections?: React.ReactNode;
   teachers: Teacher[];
   setTeachers: React.Dispatch<React.SetStateAction<Teacher[]>>;
   academicStructure: AcademicStructure;
@@ -72,7 +73,7 @@ interface SettingsProps {
   setAllPrograms: React.Dispatch<React.SetStateAction<Program[]>>;
 }
 
-type SettingsTab = 'academicSetup' | 'permissions' | 'general';
+type SettingsTab = 'academicSetup' | 'projections' | 'permissions' | 'general';
 type AcademicSubTab = 'baseItems' | 'subjects' | 'cpdCourses' | 'classGroups' | 'phases' | 'organogram' | 'teachers' | 'capacity' | 'allocations';
 type GeneralSubTab = 'email' | 'notifications' | 'system';
 
@@ -209,10 +210,12 @@ const Settings: React.FC<SettingsProps> = (props) => {
     <div className="mx-auto max-w-[100rem] space-y-5">
       <nav aria-label="Settings sections" className="flex flex-wrap gap-x-3 border-b border-slate-200 dark:border-slate-700">
         {canViewAcademicSetup && <TabButton underline tabId="academicSetup" label="Academic Setup" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
+        {props.learnerProjections && <TabButton underline tabId="projections" label="Learner Projections" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
         {hasPermission(permissions, 'edit:settings-permissions') && <TabButton underline tabId="permissions" label="Permissions" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
         {hasPermission(permissions, 'edit:settings-general') && <TabButton underline tabId="general" label="System settings" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
       </nav>
 
+      <div hidden={activeTab !== 'projections'}>{props.learnerProjections}</div>
       <div hidden={activeTab !== 'academicSetup' || setupYear !== '2027'}>
         {canViewAcademicSetup && supportsSetup2027 && setupYear === '2027' && <AcademicSetupCatalogue />}
       </div>

@@ -183,8 +183,8 @@ const AllocationTeacherDashboard: React.FC<AllocationTeacherDashboardProps> = (p
                                         <WorkloadBar current={workload.totalPeriods} max={totalMaxPeriods} />
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap">
-                                        <div className="text-sm text-gray-900 dark:text-gray-200">{workload.totalLearners} / {teacher.maxLearners}</div>
-                                        <WorkloadBar current={workload.totalLearners} max={teacher.maxLearners} />
+                                        <div className="text-sm text-gray-900 dark:text-gray-200">{workload.learnerCountPending ? 'Pending' : `${workload.totalLearners} / ${teacher.maxLearners}`}</div>
+                                        {!workload.learnerCountPending && <WorkloadBar current={workload.totalLearners} max={teacher.maxLearners} />}
                                     </td>
                                     <td className="px-6 py-4 whitespace-nowrap text-sm text-center text-gray-900 dark:text-gray-200">{workload.totalClasses}</td>
                                     

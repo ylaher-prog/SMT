@@ -48,9 +48,9 @@ export function writeSetupTableCsv(name: CollectionName, rows: SetupRow[], data?
         ])]);
     }
     if (name === 'groups') {
-        if (!data) return writeCsvRows([groupHeaders]);
+        if (!data) return writeCsvRows([groupHeaders.map(field => field === 'Learners' ? 'Maximum learners' : field)]);
         const programmes = new Map(data.programmes.map(programme => [programme.Code, programme]));
-        return writeCsvRows([groupExportHeaders, ...rows.map(group => [group.Programme ?? '', group.Mode, group.Name,
+        return writeCsvRows([groupExportHeaders.map(field => field === 'Learners' ? 'Maximum learners' : field), ...rows.map(group => [group.Programme ?? '', group.Mode, group.Name,
             group.Learners, group.Code, classSubjects(group, programmes.get(group.Programme)).join(';')])]);
     }
     if (name === 'subjects') {
@@ -118,7 +118,7 @@ function importProgrammeModes(data: SetupData, programmes: SetupRow[], entries: 
 }
 
 function importGroups(header: string[], rows: string[][], data: SetupData, issues: CsvIssue[], track?: SetupCsvSource) {
-    const columns = header.map(field => groupExportHeaders.find(key => normalized(key) === normalized(field)));
+    const columns = header.map(field => normalized(field) === 'maximum learners' ? 'Learners' : groupExportHeaders.find(key => normalized(key) === normalized(field)));
     checkCsvHeader(columns, groupHeaders, header, 'Use the Groups template.');
     const groups = new Map(data.groups.map(row => [normalized(row.Code), row]));
     const programmes = new Map(data.programmes.filter(row => row.AcademicYear === configuredSetupYear(data)).map(row => [normalized(row.Code), row]));

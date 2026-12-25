@@ -1,0 +1,182 @@
+import { configuredSetupYear, programmeAllowsMode, programmeModes, type SetupData } from './academicSetup2027';
+import { readCsv } from './readCsv';
+
+import { assumption, type Assumption, type Cohort, type LearnerProjection, type Snapshot } from './learnerProjectionSchema';
+
+const clean = (value: string) => value.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+function curriculumKey(value: string) {
+    const key = clean(value);
+    return ({ bc: 'bic', britishinternationalcurriculum: 'bic', internationalcurriculumbritish: 'bic', ic: 'integratedcurriculum',
+        southafricannationalcurriculumcaps: 'caps', is: 'islamicstudies' } as Record<string, string>)[key] ?? key;
+}
+function gradeKey(value: string) {
+    const match = /^(?:grade\s*)?0*(\d+)(?:\s*\/.*)?$/i.exec(value.trim());
+    if (match) return String(Number(match[1]));
+    const key = clean(value.split('/')[0]);
+    return ({ internationalgcseyear1: 'ig1', internationalgcseyear2: 'ig2',
+        internationalaslevelsyear1: 'as', internationalaslevelsyear2: 'a2' } as Record<string, string>)[key] ?? key;
+}
+function modeKey(value: string) {
+    return clean(value.replace(/\s+total$/i, '').replace(/\bclasses\b/i, '').replace(/(?<=flipped)\s+learning(?=\s+(morning|afternoon))/i, ''));
+}
+export const cohortKey = (row: Cohort) => JSON.stringify([curriculumKey(row.curriculum), gradeKey(row.grade), modeKey(row.mode)]);
+
+function numberCell(text: string, line: number) {
+    const value = text?.trim().replaceAll(',', '') ?? '';
+    if (!/^\d{1,6}$/.test(value)) throw new Error(`CSV row ${line} needs a whole learner count. Found “${text ?? ''}”.`);
+    return Number(value);
+}
+
+export function importMasterRp(csv: string, year: number): Snapshot[] {
+    const [headers, ...rows] = readCsv(csv);
+    const fields = ['Year', 'Grade', 'Curriculum', 'Mode', 'Class', 'Learners'].map(name => headers?.findIndex(header => clean(header) === clean(name)) ?? -1);
+    if (fields.some(index => index < 0)) throw new Error('Choose the Master RP CSV with Year, Grade, Curriculum, Mode, Class and Learners.');
+    const cohorts = new Map<string, { row: Snapshot; detail: Map<string, number>; total?: number }>();
+    for (const [index, cells] of rows.entries()) {
+        const [yearCell, grade, curriculum, mode, group, learners] = fields.map(field => cells[field]?.trim() ?? '');
+        if (yearCell !== String(year)) continue;
+        if (!grade || !curriculum || !mode) throw new Error(`CSV row ${index + 2} needs a grade, curriculum and mode.`);
+        const value = numberCell(learners, index + 2);
+        const row = { grade, curriculum, mode, learners: 0 };
+        const key = cohortKey(row);
+        const existing = cohorts.get(key) ?? { row, detail: new Map<string, number>(), total: undefined };
+        if (!group || /^total$/i.test(group)) {
+            existing.total = (existing.total ?? 0) + value;
+        } else {
+            if (existing.detail.has(clean(group))) throw new Error(`CSV row ${index + 2} repeats class “${group}”.`);
+            existing.detail.set(clean(group), value);
+        }
+        cohorts.set(key, existing);
+    }
+    if (!cohorts.size) throw new Error(`Master RP has no records for ${year}.`);
+    return [...cohorts.values()].map(({ row, detail, total }) => ({ ...row,
+        learners: detail.size ? [...detail.values()].reduce((sum, value) => sum + value, 0) : total ?? 0 }));
+}
+
+export function importPivotProjection(csv: string, year: number): Assumption[] {
+    const [sections, headers, ...rows] = readCsv(csv);
+    const column = (section: string) => headers?.findIndex((header, index) => header.trim() === String(year) &&
+        sections?.[index]?.trim().toLowerCase() === section) ?? -1;
+    const growthColumn = column('growth %');
+    const manualColumn = column('manual projection');
+    if (growthColumn < 0 || manualColumn < 0) throw new Error(`Pivot Projection has no Growth % and Manual Projection columns for ${year}.`);
+    const result = new Map<string, Assumption>();
+    let curriculum = '';
+    let grade = '';
+    for (const [index, cells] of rows.entries()) {
+        const [nextCurriculum, nextGrade, rawMode, group] = cells;
+        if (nextCurriculum) { curriculum = nextCurriculum; grade = ''; }
+        if (nextGrade) grade = nextGrade;
+        if (!curriculum || !grade || !rawMode || group?.trim() || /total$/i.test(curriculum) || /total$/i.test(grade)) continue;
+        const growth = cells[growthColumn]?.trim() ?? '';
+        const manual = cells[manualColumn]?.trim() ?? '';
+        if (!growth && !manual) continue;
+        const row = assumption.safeParse({ curriculum, grade, mode: rawMode.replace(/\s+total$/i, ''),
+            growth: growth ? Number(growth.replace(/%$/, '')) : 0, entrants: 0,
+            manual: manual ? numberCell(manual, index + 3) : undefined });
+        if (!row.success) throw new Error(`Check the growth and learner counts on Pivot Projection row ${index + 3}.`);
+        const key = cohortKey(row.data);
+        if (result.has(key)) throw new Error(`Pivot Projection row ${index + 3} repeats a cohort.`);
+        result.set(key, row.data);
+    }
+    if (!result.size) throw new Error(`Pivot Projection has no usable cohort rows for ${year}.`);
+    return [...result.values()];
+}
+
+export function targetCohorts(data: SetupData) {
+    const targets = new Map<string, Cohort>();
+    for (const programme of data.programmes.filter(row => row.AcademicYear === configuredSetupYear(data))) {
+        const modes = programmeModes(data, programme) ?? data.groups.filter(group => group.Programme === programme.Code).map(group => group.Mode);
+        for (const mode of modes) {
+            const row = { curriculum: programme.Curriculum, grade: programme.Grade, mode };
+            targets.set(cohortKey(row), row);
+        }
+    }
+    return targets;
+}
+
+function nextGrade(grade: string) {
+    const key = gradeKey(grade);
+    if (key === 'rr') return 'r';
+    if (key === 'r') return '1';
+    if (key === 'ig1') return 'ig2';
+    if (key === 'ig2') return 'as';
+    if (key === 'as') return 'a2';
+    return /^\d+$/.test(key) ? String(Number(key) + 1) : '';
+}
+
+export function rolloverDestination(row: Snapshot, targets: Map<string, Cohort>) {
+    if (row.destination !== undefined) return row.destination;
+    const next = nextGrade(row.grade);
+    const exact = targets.get(cohortKey({ ...row, grade: next }));
+    if (exact) return exact;
+    if (curriculumKey(row.curriculum) === 'bic' && gradeKey(row.grade) === '9') {
+        const ig1 = targets.get(cohortKey({ ...row, grade: 'IG1' }));
+        if (ig1) return ig1;
+    }
+    if (['12', 'a2'].includes(gradeKey(row.grade))) return null;
+    return undefined;
+}
+
+export function generateLearnerProjection(data: SetupData, plan: LearnerProjection) {
+    const targets = targetCohorts(data);
+    const rolled = new Map<string, number>();
+    const unresolved: Snapshot[] = [];
+    let graduates = 0;
+    for (const row of plan.baseline) {
+        const destination = rolloverDestination(row, targets);
+        if (destination === null) { graduates += row.learners; continue; }
+        const key = destination && cohortKey(destination);
+        if (!key || !targets.has(key)) { if (row.learners) unresolved.push(row); continue; }
+        rolled.set(key, (rolled.get(key) ?? 0) + row.learners);
+    }
+    const assumptions = new Map(plan.assumptions.map(row => [cohortKey(row), row]));
+    const counts = new Map<string, number>();
+    const programmes = new Map(data.programmes.filter(row => row.AcademicYear === configuredSetupYear(data)).map(row => [row.Code, row]));
+    const groupsByCohort = new Map<string, typeof data.groups>();
+    for (const group of [...data.groups].sort((a, b) => a.Code.localeCompare(b.Code))) {
+        const programme = programmes.get(group.Programme);
+        if (!programme || !programmeAllowsMode(data, programme, group.Mode)) continue;
+        const key = cohortKey({ curriculum: programme.Curriculum, grade: programme.Grade, mode: group.Mode });
+        const groups = groupsByCohort.get(key) ?? [];
+        groups.push(group);
+        groupsByCohort.set(key, groups);
+    }
+    const rows = [...targets].map(([key, target]) => {
+        const rollover = rolled.get(key) ?? 0;
+        const input = assumptions.get(key);
+        const calculated = Math.round(rollover * (1 + (input?.growth ?? 0) / 100)) + (input?.entrants ?? 0);
+        const projected = plan.useManual ? input?.manual ?? calculated : calculated;
+        const groups = groupsByCohort.get(key) ?? [];
+        const limits = groups.map(group => Number(group.Learners) || 0);
+        const capacity = limits.reduce((sum, value) => sum + value, 0);
+        const placed = Math.min(projected, capacity);
+        // Find the highest equal class size that fits, then place the indivisible remainder.
+        let low = 0;
+        let high = Math.min(placed, Math.max(0, ...limits));
+        while (low < high) {
+            const middle = Math.ceil((low + high) / 2);
+            if (limits.reduce((sum, limit) => sum + Math.min(limit, middle), 0) <= placed) low = middle;
+            else high = middle - 1;
+        }
+        let remaining = placed - limits.reduce((sum, limit) => sum + Math.min(limit, low), 0);
+        groups.forEach((group, index) => {
+            const extra = remaining > 0 && limits[index] > low ? 1 : 0;
+            remaining -= extra;
+            counts.set(group.Code, Math.min(limits[index], low) + extra);
+        });
+        return { ...target, rollover, calculated, projected, capacity, unplaced: projected - placed };
+    });
+    return { rows, counts, graduates, unresolved, unmatchedAssumptions: plan.assumptions.filter(row => !targets.has(cohortKey(row))) };
+}
+
+export function allocationLearnerCounts(data: SetupData) {
+    const plan = data.projection;
+    return plan?.stage === 'tentative' ? generateLearnerProjection(data, plan).counts : new Map<string, number>();
+}
+
+export function updateLearnerProjection(data: SetupData, projection: LearnerProjection): SetupData {
+    if (projection.stage !== 'draft' && !projection.baseline.length) throw new Error('Capture Term 3 learner counts first.');
+    if (projection.stage === 'confirmed' && data.projection?.stage !== 'tentative') throw new Error('Apply projections before confirming allocations.');
+    return { ...data, projection };
+}
