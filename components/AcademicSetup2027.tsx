@@ -48,7 +48,7 @@ class SetupRequestError extends Error {
 
 type SaveResult = { ok: true } | { ok: false; message: string; status?: number };
 type EntryRemoval = SaveResult & { confirmation?: string };
-type SetupEditor = { index: number; row: SetupRow };
+type SetupEditor = { index: number; row: SetupRow; departmentHead?: string };
 type RemovableCollection = BaseItemCollection | 'subjects' | 'groups' | 'teachers';
 
 async function readSavedSetup(response: Response): Promise<Setup2027> {
@@ -63,7 +63,7 @@ async function readSavedSetup(response: Response): Promise<Setup2027> {
 function SetupTable({ name, data, onChange, onSavePosition, onImport, validateImport, onRemoveGrade, onRemoveCurriculum, onRemoveAll, onOpenLatest, downloadCsv, actions }: {
     name: CollectionName;
     data: SetupData;
-    onChange: (rows: SetupRow[]) => void;
+    onChange: (rows: SetupRow[], head?: { department: string; teacher: string }) => void;
     onSavePosition: (row: SetupRow, previousCode?: string) => Promise<SaveResult>;
     onImport: (csv: string) => Promise<string[] | undefined>;
     validateImport: (csv: string) => { summary?: string; issues?: CsvIssue[] };
@@ -155,6 +155,8 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
     const positionLabels = useMemo(() => reportingPositionLabels(data.positions), [data.positions]);
     const departmentHeadPositions = useMemo(() => new Set(data.positions
         .filter(position => position.CanHeadDepartment === 'Yes').map(position => position.Code)), [data.positions]);
+    const eligibleDepartmentHeads = name === 'departments'
+        ? data.teachers.filter(teacher => departmentHeadPositions.has(teacher.Position)) : [];
     const phaseHeads = useMemo(() => phaseHeadTeachers(data), [data.positions, data.teachers]);
     const positionParents = useMemo(() => new Map(data.positions.map(row => [row.Code, row.Manager])), [data.positions]);
     const references: Record<string, [CollectionName, string]> = {
@@ -199,7 +201,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
         }
         onChange(editor.index < 0 ? [...data[name], row] : data[name].map(
             (item, index) => index === editor.index ? row : item,
-        ));
+        ), name === 'departments' ? { department: row.Code, teacher: editor.departmentHead ?? '' } : undefined);
         setEditor(undefined);
     }
 
@@ -207,7 +209,8 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
         if (periodField) setWeeklyPeriods([...periodLimits(row[periodField])].map(([mode, periods]) => ({ mode, periods: String(periods) })));
         setReplacementGrade('');
         setEntryRemoval(undefined);
-        setEditor({ index, row: name === 'phases' ? { ...row, Curricula: phaseCurricula(row, data.programmes).join(';') } : row });
+        setEditor({ index, row: name === 'phases' ? { ...row, Curricula: phaseCurricula(row, data.programmes).join(';') } : row,
+            departmentHead: eligibleDepartmentHeads.find(teacher => splitValues(teacher.HeadDepartments).includes(row.Code))?.Code });
     }
 
     async function openImportPreview(upload: File) {
@@ -333,7 +336,16 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
         }
         if (name === 'departments' && key === 'Subjects') {
             const assigned = new Set(data.departments.filter((_, index) => index !== editor.index).flatMap(department => splitValues(department.Subjects)));
-            return <div key={key} className="md:col-span-2">
+            return <div key={key} className="space-y-3 md:col-span-2">
+                <label className="block max-w-md text-sm font-medium">Department head
+                    <select className={fieldStyle} value={editor.departmentHead ?? ''} disabled={!eligibleDepartmentHeads.length}
+                        onChange={event => setEditor({ ...editor, departmentHead: event.target.value })}>
+                        <option value="">{eligibleDepartmentHeads.length ? 'Unassigned' : 'No eligible teachers'}</option>
+                        {eligibleDepartmentHeads.map(teacher => <option key={teacher.Code} value={teacher.Code}>
+                            {teacher.Name} · {teacher.Code}
+                        </option>)}
+                    </select>
+                </label>
                 <DepartmentSubjectPicker subjects={data.subjects.filter(subject => !assigned.has(subject.CourseCode))}
                     selected={splitValues(value)} onChange={values => update(values.join(';'))} />
             </div>;
@@ -1048,15 +1060,22 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
                                             {(!data.groups.length || !data.teachers.length) && <p className="w-full text-sm text-slate-600 dark:text-slate-300">Add groups and link teachers to programmes before allocating lessons.</p>}
                                         </div>
                                     ) : undefined}
-                                    onChange={rows => {
+                                    onChange={(rows, head) => {
                                         setSaveError('');
                                         setData(previous => {
                                             const next = { ...previous, [name]: rows };
                                             if (name === 'departments') {
                                                 const codes = new Set(rows.map(row => row.Code));
-                                                next.teachers = previous.teachers.map(teacher => teacher.HeadDepartments ? {
-                                                    ...teacher, HeadDepartments: splitValues(teacher.HeadDepartments).filter(code => codes.has(code)).join(';'),
-                                                } : teacher);
+                                                const eligiblePositions = new Set(previous.positions.filter(position => position.CanHeadDepartment === 'Yes').map(position => position.Code));
+                                                next.teachers = previous.teachers.map(teacher => {
+                                                    const departments = new Set(splitValues(teacher.HeadDepartments).filter(code => codes.has(code)));
+                                                    if (head && codes.has(head.department)) {
+                                                        if (head.teacher === teacher.Code && eligiblePositions.has(teacher.Position)) departments.add(head.department);
+                                                        else departments.delete(head.department);
+                                                    }
+                                                    const assignment = [...departments].join(';');
+                                                    return assignment === (teacher.HeadDepartments ?? '') ? teacher : { ...teacher, HeadDepartments: assignment };
+                                                });
                                             }
                                             if (name === 'subjects') {
                                                 const codes = new Set(rows.map(row => row.CourseCode));
