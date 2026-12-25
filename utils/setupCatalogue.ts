@@ -142,7 +142,7 @@ export function createSetupRecord(name: string, source?: Setup2027, sections?: C
             teachers: copy('teachers') ? data.teachers.map(row => ({
                 ...row, ...(copy('phases') ? {} : { Phases: '' }), ...(copy('programmes') ? {} : { Programmes: '' }),
                 ...(copySubjects ? {} : { TeachingSubjects: '', LeadSubjects: '' }),
-                ...(copy('departments') ? {} : { HeadDepartments: '' }),
+                ...(copy('departments') ? {} : { HeadDepartments: '', Departments: '' }),
             })) : [],
             allocations: copy('allocations') ? data.allocations : [],
         },
@@ -176,6 +176,7 @@ export function setupDeletionImpact(setup: SetupMetadata, record: Setup2027, act
             { label: 'Terms', count: setup.terms.length, links: 'Term names and date ranges' },
             { label: 'Audit entries', count: audit.length, links: 'Save and completion history' },
             { label: 'Subject memberships in departments', count: data.departments.reduce((count, row) => count + splitValues(row.Subjects).length, 0), links: '' },
+            { label: 'Teacher department memberships', count: data.teachers.reduce((count, row) => count + splitValues(row.Departments).length, 0), links: '' },
             { label: 'Department head assignments', count: data.teachers.reduce((count, row) => count + splitValues(row.HeadDepartments).length, 0), links: '' },
             { label: 'Phase Head assignments', count: data.phases.filter(row => row.Lead).length, links: '' },
         ],
@@ -206,7 +207,7 @@ export function sharedActiveSetup(metadata: SetupMetadata, record: Setup2027, sh
             ...data,
             teachers: data.teachers.map(row => ({
                 Code: row.Code, Name: row.Name, Position: row.Position, Status: row.Status,
-                Phases: row.Phases, TeachingSubjects: row.TeachingSubjects, HeadDepartments: row.HeadDepartments,
+                Phases: row.Phases, TeachingSubjects: row.TeachingSubjects, HeadDepartments: row.HeadDepartments, Departments: row.Departments,
                 MaxLearners: row.MaxLearners, MaxPeriods: row.MaxPeriods,
             })),
         },

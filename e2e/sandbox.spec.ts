@@ -126,12 +126,12 @@ test('imports individual CSVs into academic setup', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const steps = page.getByRole('navigation', { name: '2027 setup steps' });
-  await expect(steps.getByRole('button')).toHaveCount(10);
+  await expect(steps.getByRole('button')).toHaveCount(9);
   await expect(steps.getByRole('button', { name: /Programmes/ })).toBeDisabled();
   await expect(page.getByRole('button', { name: /Next · Programmes/ })).toBeDisabled();
   await page.getByRole('button', { name: 'Setup guide', exact: true }).click();
   const guide = page.getByRole('dialog', { name: 'Complete Academic Setup' });
-  await expect(guide.getByText(/Every scheduled subject needs a teacher/)).toBeVisible();
+  await expect(guide.getByText(/Select any subject departments they belong to/)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(guide).toBeHidden();
   await importSetupTables(page, {
@@ -144,7 +144,7 @@ test('imports individual CSVs into academic setup', async ({ page }) => {
   });
   await expect(steps.getByRole('button', { name: /Summary & Audit/ })).toBeDisabled();
   await expect(steps.getByRole('button', { name: /Groups/ })).toBeEnabled();
-  await expect(page.getByText('4 of 9 steps complete')).toBeVisible();
+  await expect(page.getByText('4 of 8 steps complete')).toBeVisible();
   const upload = async (section: string, content: string) => {
     await steps.getByRole('button', { name: new RegExp(section) }).click();
     await selectCsv(page.getByLabel(['Groups', 'Hierarchy'].includes(section) ? `Import ${section} CSV` : `Import AI Studio ${section} CSV`, { exact: true }), {
@@ -200,18 +200,10 @@ test('imports individual CSVs into academic setup', async ({ page }) => {
   const teacher = page.getByRole('region', { name: 'Teachers table' }).getByRole('row', { name: /Demo Teacher/ });
   await expect(teacher).toContainText('Live: 4');
   await expect(teacher).toContainText('PH1');
-  await expect(steps.getByRole('button', { name: /Allocations/ })).toBeDisabled();
-  await page.getByRole('combobox', { name: 'Senior Phase', exact: true }).selectOption('T1');
-  await expect(steps.getByRole('button', { name: /Allocations/ })).toBeEnabled();
-  await steps.getByRole('button', { name: /Allocations/ }).click();
-  await page.getByRole('button', { name: 'Auto-Allocate', exact: true }).click();
-  await expect(page.getByText('1 open slots filled · 0 need linked teachers · 3 exceed capacity.')).toBeVisible();
+  await expect(steps.getByRole('button', { name: /Allocations/ })).toHaveCount(0);
   await expect(steps.getByRole('button', { name: /Summary & Audit/ })).toBeDisabled();
-
-  await upload('Teachers', 'Full Name,Employee Code,Position,Programmes,Max Learners,Max Periods By Mode\nSecond Teacher,T2,Teacher,P1,500+,Live:24');
-  await steps.getByRole('button', { name: /Allocations/ }).click();
-  await page.getByRole('button', { name: 'Auto-Allocate', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Allocations table' }).getByRole('row')).toHaveCount(5);
+  await page.getByRole('combobox', { name: 'Senior Phase', exact: true }).selectOption('T1');
+  await expect(steps.getByRole('button', { name: /Summary & Audit/ })).toBeEnabled();
   await steps.getByRole('button', { name: /Summary & Audit/ }).click();
   await page.getByRole('button', { name: 'Complete Setup', exact: true }).click();
   await expect(page.getByText('2027 academic setup completed.')).toBeVisible();
@@ -221,7 +213,7 @@ test('imports individual CSVs into academic setup', async ({ page }) => {
   await deleteSubjects.click();
   const confirmation = page.getByRole('dialog');
   await expect(confirmation).toContainText('every subject (2), including any hidden by filters');
-  await expect(confirmation).toContainText('subject allocations (4)');
+  await expect(confirmation).toContainText('subject allocations (0)');
   await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByRole('cell', { name: 'Mathematics', exact: true })).toBeVisible();
   await deleteSubjects.click();
@@ -475,6 +467,8 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await steps.getByRole('button', { name: /Subjects/ }).click();
   await importTable('Subjects', 'CourseCode,CourseSubjectName,Curricula,Grades,Periods\nPE,Physical Education,CAPS,5,\nBIC-MTH,International Math,British International,5,');
   await expect(page.getByText('2 imported.', { exact: true })).toBeVisible();
+  await steps.getByRole('button', { name: /Subject Departments/ }).click();
+  await importTable('Subject Departments', 'Code,Name,Subjects\nPE-DEPT,Sport,PE');
   await steps.getByRole('button', { name: /Groups/ }).click();
   await button('Add entry').click();
   await expect(page.locator('form').getByRole('combobox', { name: 'Delivery mode', exact: true })).toBeDisabled();
@@ -550,7 +544,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(teacherPreview.getByRole('button', { name: 'Confirm import' })).toBeDisabled();
   await teacherPreview.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByRole('cell', { name: 'Valid Example', exact: true })).toHaveCount(0);
-  await importTable('AI Studio Teachers', 'Code,Name,Position\nT2,Ordinary Teacher,AST-01');
+  await importTable('AI Studio Teachers', 'Code,Name,Position,Subject departments\nT2,Ordinary Teacher,AST-01,MATH');
   await expect(page.getByText('Enable Can head phases for a position in Hierarchy, then assign that position to a teacher.')).toBeVisible();
   const phaseHead = page.getByRole('combobox', { name: 'Example Phase', exact: true });
   await expect(phaseHead).toHaveCount(0);
@@ -614,9 +608,8 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(teacherRow).toContainText('Part Time');
   await expect(teacherRow).toContainText('2027-01-11');
   await phaseHead.selectOption('T1');
-  await currentStep(/Allocations/);
-  await button('Auto-Allocate').click();
-  await expect(page.getByText('0 open slots filled · 0 need linked teachers · 1 exceed capacity.')).toBeVisible();
+  await currentStep(/Summary & Audit/);
+  await expect(steps.getByRole('button', { name: /Allocations/ })).toHaveCount(0);
   await steps.getByRole('button', { name: /Teachers/ }).click();
   await importTable('AI Studio Teachers', 'Staff code,Teacher name,Position code,Join date\nT1,Example Teacher,TEACH-01,2027-01-11');
   await expect(page.getByText('1 imported.', { exact: true })).toBeVisible();
@@ -628,6 +621,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(page.getByRole('region', { name: 'Teachers table' }).getByRole('columnheader', { name: 'Phase code', exact: true })).toBeVisible();
   expect(teacherHeaders).toContain('"Gender","Date of birth","Teaching subjects (optional)","Max number of learners"');
   expect(teacherHeaders).toContain('"Joined date"');
+  expect(teacherHeaders).toContain('"Subject departments"');
   await button('Edit T1').click();
   const learnerLimit = teacherForm.getByRole('combobox', { name: 'Max number of learners', exact: true });
   await expect(learnerLimit.getByRole('option')).toHaveText([
@@ -635,6 +629,10 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   ]);
   await learnerLimit.selectOption('0-100');
   await teacherForm.getByRole('button', { name: 'Remove MTH · Math', exact: true }).click();
+  await teacherForm.getByRole('button', { name: 'Subject departments', exact: true }).click();
+  const membershipChoices = teacherForm.getByRole('group', { name: 'Subject departments options' });
+  await membershipChoices.getByRole('checkbox', { name: 'MATH · Mathematics', exact: true }).check();
+  await membershipChoices.getByRole('checkbox', { name: 'PE-DEPT · Sport', exact: true }).check();
   await teacherForm.getByRole('spinbutton', { name: 'Weekly period limit for Live', exact: true }).fill('10');
   await expect(teacherForm.getByRole('spinbutton', { name: 'Weekly period limit for Flipped Morning', exact: true })).toHaveValue('');
   await button('Apply entry').click();
@@ -643,7 +641,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await button('Export CSV').click();
   const teacherCsv = await readFile((await (await teacherDownload).path())!, 'utf8');
   expect(teacherCsv).toContain('"Teaching subjects (optional)"');
-  expect(teacherCsv).toContain('"PH1","Female","1990-05-17","","0-100","Part Time","2027-01-11","Live:10","MATH"');
+  expect(teacherCsv).toContain('"PH1","Female","1990-05-17","","0-100","Part Time","2027-01-11","Live:10","MATH","MATH;PE-DEPT"');
   expect(teacherCsv).not.toContain('"Programmes"');
   expect(teacherCsv).toContain('"Example Teacher","teacher@example.com","TEACH-01"');
   await importTable('AI Studio Teachers', teacherCsv.replace('teacher@example.com', 'updated@example.com'));
@@ -658,22 +656,19 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(teacherRow.getByRole('cell', { name: '1990-05-17', exact: true })).toBeVisible();
   await expect(teacherRow.getByRole('cell', { name: 'MATH', exact: true })).toBeVisible();
   await expect(teacherRow).toContainText('Live: 10');
+  await expect(teacherRow.getByRole('cell', { name: 'Mathematics, Sport', exact: true })).toBeVisible();
+  await expect(page.getByRole('row', { name: /Classroom Teacher/ }).getByRole('cell', { name: 'Mathematics', exact: true })).toBeVisible();
   await expect(teacherRow.getByRole('cell', { name: 'MTH', exact: true })).toHaveCount(0);
   await expect(teacherRow.getByRole('cell', { name: '0-100', exact: true })).toBeVisible();
   await button('Edit T2').click();
   await expect(birthDate).toHaveValue('');
   await expect(joinedDate).toHaveValue('');
   await button('Cancel').click();
-  await steps.getByRole('button', { name: /Allocations/ }).click();
-  await button('Auto-Allocate').click();
-  await expect(page.getByText('0 open slots filled · 0 need linked teachers · 1 exceed capacity.')).toBeVisible();
-  await steps.getByRole('button', { name: /Teachers/ }).click();
   await button('Edit T1').click();
   await learnerLimit.selectOption('100-150');
   await button('Apply entry').click();
   await expect(teacherRow.getByRole('cell', { name: '100-150', exact: true })).toBeVisible();
-  await steps.getByRole('button', { name: /Allocations/ }).click();
-  await button('Auto-Allocate').click();
+  await steps.getByRole('button', { name: /Summary & Audit/ }).click();
   await currentStep(/Summary & Audit/);
   await button('Complete Setup').click();
   await expect(page.getByText('2027 academic setup completed.')).toBeVisible();
@@ -715,15 +710,13 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(subject.getByText('Flipped Morning: 2', { exact: true })).toBeVisible();
   await steps.getByRole('button', { name: /Phases/ }).click();
   await expect(page.getByRole('region', { name: 'Phases table' }).getByRole('row', { name: /Example Phase/ })).toContainText('CAPS-5-Y27');
-  await steps.getByRole('button', { name: /Allocations/ }).click();
-  await expect(page.getByRole('region', { name: 'Allocations table' }).getByRole('row', { name: /CAPS Class A/ })).toContainText('Example Teacher');
   await steps.getByRole('button', { name: /Groups/ }).click();
   const deleteGroups = button('Delete all groups');
   const confirmation = page.getByRole('dialog');
   await page.getByRole('searchbox', { name: 'Search' }).fill('never matches');
   await deleteGroups.click();
   await expect(confirmation).toContainText('every group (2), including any hidden by filters');
-  await expect(confirmation).toContainText('allocations (1)');
+  await expect(confirmation).toContainText('allocations (0)');
   await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
   await button('Clear filters').click();
   await expect(page.getByRole('cell', { name: 'CAPS Class A', exact: true })).toBeVisible();
@@ -734,11 +727,6 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await steps.getByRole('button', { name: /Groups/ }).click();
   await expect(deleteGroups).toBeDisabled();
   await importTable('Groups', 'Programme,Mode,GroupName,Learners\nCAPS-5-Y27,Live,CAPS Class B,22');
-  await steps.getByRole('button', { name: /Allocations/ }).click();
-  await expect(page.getByRole('region', { name: 'Allocations table' }).getByRole('row')).toHaveCount(2);
-  await expect(page.getByRole('cell', { name: /No entries yet/ })).toBeVisible();
-  await button('Auto-Allocate').click();
-  await expect(page.getByText('1 open slots filled · 0 need linked teachers · 0 exceed capacity.')).toBeVisible();
   await steps.getByRole('button', { name: /Subject Departments/ }).click();
   await button('Edit MATH').click();
   const departmentHead = page.locator('form').getByRole('combobox', { name: 'Department head', exact: true });
@@ -780,7 +768,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await page.getByRole('searchbox', { name: 'Search' }).fill('never matches');
   await deleteTeachers.click();
   await expect(confirmation).toContainText('every teacher (2), including any hidden by filters');
-  await expect(confirmation).toContainText('allocations (1)');
+  await expect(confirmation).toContainText('allocations (0)');
   await expect(confirmation).toContainText('Phase Head assignments (1)');
   await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
   await button('Clear filters').click();
@@ -794,8 +782,6 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await importTable('AI Studio Teachers', 'Code,Name,Position,Phase code\nT1,Example Teacher,TEACH-02,PH1');
   await expect(phaseHead).toHaveValue('');
   await phaseHead.selectOption('T1');
-  await steps.getByRole('button', { name: /Allocations/ }).click();
-  await expect(page.getByRole('region', { name: 'Allocations table' }).getByText(/No entries yet/)).toBeVisible();
   await steps.getByRole('button', { name: /Groups/ }).click();
   await expect(page.getByRole('cell', { name: 'CAPS Class B', exact: true })).toBeVisible();
   await steps.getByRole('button', { name: /Hierarchy/ }).click();

@@ -75,6 +75,7 @@ export function importAiStudioSetup(step: ImportStep, header: string[], rows: st
             const existing = data.teachers.find(teacher => normalized(teacher.Name) === normalized(row.fullname));
             const teachingSubjects = row.teachingsubjectsoptional ?? row.teachingsubjects;
             const phaseCodes = row.phasecode ?? row.phases;
+            const departmentCodes = row.subjectdepartments ?? row.departments;
             return capture({
                 Code: row.employeecode || existing?.Code || normalized(row.fullname).replace(/[^a-z0-9]+/g, '-'),
                 Name: row.fullname,
@@ -86,6 +87,8 @@ export function importAiStudioSetup(step: ImportStep, header: string[], rows: st
                     matchCode(programme, data.programmes, ['Code', 'ProgramName', 'SourceCode'], 'Code', 'programme', csvRow, csvColumns(columns, ['programmes']))).filter(Boolean).join(';'),
                 TeachingSubjects: teachingSubjects === undefined ? existing?.TeachingSubjects ?? '' : splitValues(teachingSubjects).map(subject =>
                     matchCode(subject, data.subjects, ['CourseCode', 'CourseSubjectName'], 'CourseCode', 'subject', csvRow, csvColumns(columns, ['teachingsubjects', 'teachingsubjectsoptional']))).filter(Boolean).join(';'),
+                Departments: departmentCodes === undefined ? existing?.Departments ?? '' : splitValues(departmentCodes).map(department =>
+                    matchCode(department, data.departments, ['Code', 'Name'], 'Code', 'subject department', csvRow, csvColumns(columns, ['subjectdepartments', 'departments']))).filter(Boolean).join(';'),
                 LeadSubjects: row.leadsubjects === undefined ? existing?.LeadSubjects ?? '' : splitValues(row.leadsubjects).map(subject =>
                     matchCode(subject, data.subjects, ['CourseCode', 'CourseSubjectName'], 'CourseCode', 'subject', csvRow, csvColumns(columns, ['leadsubjects']))).filter(Boolean).join(';'),
                 PreferredGrades: row.preferredgrades ?? '', MaxLearners: row.maxnumberoflearners ?? row.maxlearners ?? row.learnercapacity ?? existing?.MaxLearners ?? '',
@@ -98,7 +101,7 @@ export function importAiStudioSetup(step: ImportStep, header: string[], rows: st
                 teachingsubjects: 'TeachingSubjects', teachingsubjectsoptional: 'TeachingSubjects', leadsubjects: 'LeadSubjects',
                 maxnumberoflearners: 'MaxLearners', maxlearners: 'MaxLearners', learnercapacity: 'MaxLearners',
                 maxperiodsbymode: 'MaxPeriods', employmentstatus: 'Status', joineddate: 'JoinDate', joindate: 'JoinDate',
-                phasecode: 'Phases', phases: 'Phases',
+                phasecode: 'Phases', phases: 'Phases', subjectdepartments: 'Departments', departments: 'Departments',
             });
         });
         return { count: updates.length, skipped: 0, data: { ...data, teachers: mergeRows(data.teachers, updates, row => row.Code) } };

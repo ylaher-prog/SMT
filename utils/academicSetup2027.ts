@@ -30,7 +30,7 @@ export const setupCollections = {
         Code: 'Staff code', Name: 'Teacher name', Email: 'Email address', Position: 'Position code', Phases: 'Phase code',
         Gender: 'Gender', DateOfBirth: 'Date of birth', TeachingSubjects: 'Teaching subjects (optional)', MaxLearners: 'Max number of learners', Status: 'Employment status', JoinDate: 'Joined date',
         MaxPeriods: 'Weekly period limits by mode (Live:24)',
-        HeadDepartments: 'Department head for', Programmes: 'Programmes', LeadSubjects: 'Subjects led', PreferredGrades: 'Preferred grades',
+        Departments: 'Subject departments', HeadDepartments: 'Department head for', Programmes: 'Programmes', LeadSubjects: 'Subjects led', PreferredGrades: 'Preferred grades',
     }, 'Code'),
     phases: collection({ Code: 'Phase code', Name: 'Phase', Curricula: 'Curricula', Programmes: 'Programmes', Grades: 'Grades', Lead: 'Phase Head (staff code)' }, 'Code'),
     allocations: collection({ Class: 'Class code', Subject: 'Subject code', Teacher: 'Staff code' }, 'Class'),
@@ -93,8 +93,7 @@ export const setupSteps: { title: string; collections: CollectionName[]; descrip
     { title: 'Groups', collections: ['groups'], description: 'Create groups from your programmes.', guide: 'Choose a programme and an allowed delivery mode. Review its subjects, then enter the group name and learner count. The CSV template uses programme codes, and subjects are inherited.' },
     { title: 'Hierarchy', collections: ['positions'], description: 'Set up staff positions and who they report to.', guide: 'Enter a position code and name. Once saved, the position can be selected in Reports to for other positions. Leave Reports to blank in the CSV for positions that report directly to SMT.' },
     { title: 'Phases', collections: ['phases'], description: 'Create phases from curricula and programmes.', guide: 'Select the curricula first, then choose the programmes in each phase. Assign Phase Heads after adding staff in Teachers.' },
-    { title: 'Teachers', collections: ['teachers'], description: 'Set each teacher’s position, phases and weekly period limits. Programmes follow the selected phases.', guide: 'Add or import teachers, choose their positions and phases, set period limits for the modes they teach, and assign Phase Heads.' },
-    { title: 'Allocations', collections: ['allocations'], description: 'Assign teachers to scheduled subjects.', guide: 'Run Auto-Allocate and review capacity and missing links. Every scheduled subject needs a teacher before you continue.' },
+    { title: 'Teachers', collections: ['teachers'], description: 'Set each teacher’s position, phases, subject departments and weekly period limits. Programmes follow the selected phases.', guide: 'Add or import teachers and choose their positions and phases. Select any subject departments they belong to. In CSV files, separate department codes with semicolons.' },
     { title: 'Summary & Audit', collections: [], description: 'Check what is still outstanding and complete the setup.', guide: 'Review the save history and choose Complete Setup to save the verified academic configuration.' },
 ];
 
@@ -111,7 +110,7 @@ export function teacherLearnerLimit(value = '') {
     return teacherLearnerRanges.get(value);
 }
 
-export const teacherFields = ['Code', 'Name', 'Email', 'Position', 'Phases', 'Gender', 'DateOfBirth', 'TeachingSubjects', 'MaxLearners', 'Status', 'JoinDate', 'MaxPeriods', 'HeadDepartments'] as const;
+export const teacherFields = ['Code', 'Name', 'Email', 'Position', 'Phases', 'Gender', 'DateOfBirth', 'TeachingSubjects', 'MaxLearners', 'Status', 'JoinDate', 'MaxPeriods', 'HeadDepartments', 'Departments'] as const;
 
 export const isTeacherAvailable = (row: SetupRow) => !/^(on leave|exited|inactive)$/i.test(row.Status?.trim() ?? '');
 
@@ -420,10 +419,6 @@ export function invalidPeriodEntries(value: string | undefined, modes?: Readonly
     });
 }
 
-function setupKey(name: CollectionName, row: SetupRow) {
-    return name === 'allocations' ? JSON.stringify([row.Class, row.Subject]) : row[setupCollections[name].primary];
-}
-
 export type SetupIssueReporter = (collection: CollectionName, row: SetupRow, fields: string[], message: string, values?: Record<string, string[]>) => void;
 
 export function checkSetup(data: SetupData, requireRecords: boolean, report?: SetupIssueReporter) {
@@ -449,7 +444,6 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
         const fields = Object.keys(entries).filter(field => entries[field].length);
         if (fields.length) addIssue(name, row, fields, message, entries);
     }
-    const allocatedSlots = new Set(data.allocations.map(row => setupKey('allocations', row)));
     const positionParents = new Map(data.positions.map(position => [position.Code, position.Manager]));
 
     const requiredFields: Record<CollectionName, string[]> = {
@@ -464,7 +458,7 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
         const keys = new Set<string>();
         const fields = setupCollections[name].fields as Record<string, string>;
         for (const row of data[name] ?? []) {
-            const key = name === 'allocations' ? JSON.stringify([row.Class, row.Subject, row.Teacher]) : setupKey(name, row);
+            const key = name === 'allocations' ? JSON.stringify([row.Class, row.Subject, row.Teacher]) : row[setupCollections[name].primary];
             const missing = requiredFields[name].filter(field => !row[field]?.trim());
             const unknown = Object.keys(row).filter(field => !Object.hasOwn(fields, field));
             if (missing.length || unknown.length) {
@@ -555,9 +549,6 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
         if (requireRecords) {
             const scheduled = scheduledGroupSubjects(row, programme, subjectPeriods);
             if (scheduled.length) programmesWithScheduledSubjects.add(row.Programme);
-            const unassigned = scheduled.map(item => item.code).filter(code =>
-                !allocatedSlots.has(setupKey('allocations', { Class: row.Code, Subject: code })));
-            if (unassigned.length) issues.allocations.push(`${row.Code} has ${unassigned.length} unassigned subjects.`);
         }
     }
     const departments = new Map((data.departments ?? []).map(row => [row.Code, row]));
@@ -577,6 +568,9 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
     }
     for (const row of data.teachers) {
         if (!positions.has(row.Position)) addIssue('teachers', row, ['Position'], `Choose a position for ${row.Code}.`);
+        checkEntries('teachers', row, `Check the subject departments for ${row.Code}.`, {
+            Departments: splitValues(row.Departments).filter(code => !departments.has(code)),
+        });
         for (const code of new Set(splitValues(row.HeadDepartments))) {
             if (positions.get(row.Position)?.CanHeadDepartment !== 'Yes') {
                 addIssue('teachers', row, ['Position', 'HeadDepartments'], `The position for ${row.Code} cannot head subject departments.`);
@@ -652,9 +646,6 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
         if (!classSubjects(group, programmes.get(group?.Programme ?? '')).includes(row.Subject)) invalidFields.push(group ? 'Subject' : 'Class');
         if (invalidFields.length) {
             addIssue('allocations', row, invalidFields, `Check the class, subject, and teacher for ${row.Class} / ${row.Subject}.`);
-        } else if (requireRecords && group && usesScheduledPeriods(group.Mode) && (subjectPeriods.get(row.Subject)?.get(group.Mode) ?? 0) > 0 &&
-            (!teacher || !isTeacherAvailable(teacher) || !teacherProgrammeCodes(teacher, data).includes(group.Programme))) {
-            issues.allocations.push(`Use an available teacher linked to the programme for ${row.Class} / ${row.Subject}.`);
         }
     }
     return issues;

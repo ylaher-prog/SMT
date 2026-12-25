@@ -65,6 +65,7 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
                 derived('CanHeadPhase', setupCollections.positions.fields.CanHeadPhase, row => canHeadPhase(row) ? 'Yes' : '', { filter: true })];
         }
         case 'teachers': {
+            const departmentNames = new Map(data.departments.map(row => [row.Code, row.Name]));
             const phasesByHead = new Map<string, string[]>();
             for (const phase of data.phases) {
                 if (!phase.Lead) continue;
@@ -74,6 +75,8 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
             }
             return [field('Code'), field('Name'), field('Email'), field('Position', true), field('Phases', true, true), field('Gender', true), field('DateOfBirth'), field('TeachingSubjects', true, true),
                 field('MaxLearners'), derived('HeadPhases', 'Phase head for', row => phasesByHead.get(row.Code)?.join(', ') ?? ''),
+                derived('Departments', setupCollections.teachers.fields.Departments, row => splitValues(row.Departments)
+                    .map(code => departmentNames.get(code) || code).join(';'), { list: true, filter: true }),
                 field('HeadDepartments', true, true), field('Status', true), field('JoinDate'),
                 derived('MaxPeriods', 'Weekly period limits', row => row.MaxPeriods ?? '')];
         }
