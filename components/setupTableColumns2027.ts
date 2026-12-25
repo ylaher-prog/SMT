@@ -1,4 +1,4 @@
-import { canHeadPhase, classSubjects, phaseCurricula, programmeModes, programmeRuleStatus, setupCollections, splitValues, type CollectionName, type SetupData, type SetupRow } from '../utils/academicSetup2027';
+import { canHeadPhase, classSubjects, phaseCurricula, programmeModes, programmeRuleStatus, setupCollections, splitValues, teacherAge, type CollectionName, type SetupData, type SetupRow } from '../utils/academicSetup2027';
 import { hierarchyRoot, reportingPositionLabels } from '../utils/hierarchy2027';
 
 interface ViewColumn {
@@ -73,10 +73,12 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
                 phases.push(phase.Name || phase.Code);
                 phasesByHead.set(phase.Lead, phases);
             }
-            return [field('Code'), field('Name'), field('Email'), field('Position', true), field('Phases', true, true), field('Gender', true), field('DateOfBirth'), field('TeachingSubjects', true, true),
-                field('MaxLearners'), derived('HeadPhases', 'Phase head for', row => phasesByHead.get(row.Code)?.join(', ') ?? ''),
+            return [field('Name'), field('Position', true), field('Phases', true, true),
                 derived('Departments', setupCollections.teachers.fields.Departments, row => splitValues(row.Departments)
                     .map(code => departmentNames.get(code) || code).join(';'), { list: true, filter: true }),
+                field('Code'), field('Email'), field('Gender', true), field('DateOfBirth'),
+                derived('Age', 'Age', row => String(teacherAge(row.DateOfBirth) ?? ''), { numeric: true }), field('TeachingSubjects', true, true),
+                field('MaxLearners'), derived('HeadPhases', 'Phase head for', row => phasesByHead.get(row.Code)?.join(', ') ?? ''),
                 field('HeadDepartments', true, true), field('Status', true), field('JoinDate'),
                 derived('MaxPeriods', 'Weekly period limits', row => row.MaxPeriods ?? '')];
         }

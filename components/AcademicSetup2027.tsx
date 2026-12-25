@@ -14,13 +14,15 @@ import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-    baseItemRemovalBlockers, canHeadPhase, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, defaultTeacherLearnerLimit, employmentStatuses, gradeReferences, nextSetupCode, phaseCurricula, phaseHeadTeachers, phaseTeachingSubjectCodes, removeCurriculum, removeGrade, initialSetup2027, normalizeAcademicSetup, setup2027Path, setupCollections, setupSteps, configuredSetupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherLearnerRanges, validReportingLine,
+    baseItemRemovalBlockers, canHeadPhase, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, defaultTeacherLearnerLimit, employmentStatuses, gradeReferences, nextSetupCode, phaseCurricula, phaseHeadTeachers, phaseTeachingSubjectCodes, removeCurriculum, removeGrade, initialSetup2027, normalizeAcademicSetup, setup2027Path, setupCollections, setupSteps, configuredSetupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherAge, teacherLearnerRanges, validReportingLine, validTeacherEmail,
     type BaseItemCollection, type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
 import { linkSetupRecords, subjectMatchesProgramme, updateSetupLinks } from '../utils/allocation2027';
 import { importSetupTableCsv, nativeImportLabel, writeSetupTableCsv } from '../utils/setupTableCsv2027';
 import { hierarchyRoot, reportingPositionLabels, updateHierarchyPosition } from '../utils/hierarchy2027';
 import { setupViewColumns } from './setupTableColumns2027';
+import SettingsActions from './SettingsActions';
+import { CheckIcon } from './Icons';
 
 const button = 'rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
 const primary = 'rounded-md bg-brand-navy px-3 py-2 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-brand-primary';
@@ -48,6 +50,7 @@ const teacherFormSections = [
 const pageSize = 12;
 const baseItemColumns = new Intl.Collator(undefined, { numeric: true });
 const compactButton = 'inline-flex items-center rounded-md border border-slate-300 px-2.5 py-1.5 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
+const menuButton = 'rounded-md px-3 py-2 text-left text-sm hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800';
 const tableInput = 'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-900';
 
 type SaveResult = { ok: true } | { ok: false; message: string };
@@ -98,6 +101,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
     const removeAllLabel = deletesRecords ? `Delete all ${name}` : 'Remove all';
     const title = isBaseItem(name) ? collectionLabels[name] : setupSteps.find(step => step.collections.includes(name))?.title ?? name;
     const [filters, setFilters] = useState<Record<string, string>>({});
+    const [showFilters, setShowFilters] = useState(false);
     const [sort, setSort] = useState<{ key: string; direction: 'ascending' | 'descending' }>();
     const filterColumns = viewColumns.filter(column => column.filter);
     const options = useMemo(() => Object.fromEntries(filterColumns.map(column => [column.key, [...new Set(
@@ -128,6 +132,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
     const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
     const currentPage = Math.min(page, pageCount - 1);
     const filtering = Boolean(term) || Object.values(filters).some(Boolean);
+    const activeFilters = Object.values(filters).filter(Boolean).length;
     const importControl = useRef<HTMLInputElement>(null);
     const importRequest = useRef(0);
     const [preview, setPreview] = useState<{ filename: string; csv: string; rows: string[][]; lineNumbers: number[]; issues: CsvIssue[] }>();
@@ -144,6 +149,14 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
         }
     }, [preview, validateImport]);
     const editorHeading = useRef<HTMLHeadingElement>(null);
+    const addDialog = useRef<HTMLDialogElement>(null);
+    const adding = Boolean(editor && editor.index < 0);
+    useEffect(() => {
+        if (!adding) return;
+        const dialog = addDialog.current;
+        if (dialog && !dialog.open) dialog.showModal();
+        return () => dialog?.close();
+    }, [adding]);
     const editing = Boolean(editor);
     const editedGrade = name === 'grades' && editor && editor.index >= 0 ? data.grades[editor.index]?.Grade : undefined;
     const gradeLinks = editedGrade ? gradeReferences(data, editedGrade) : [];
@@ -183,6 +196,14 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
         event.preventDefault();
         if (!editor) return;
         const row = Object.fromEntries(columns.map(([key]) => [key, (editor.row[key] ?? '').trim()]));
+        if (name === 'teachers' && row.Email && !validTeacherEmail(row.Email)) {
+            setEntryRemoval({ ok: false, message: 'Enter a valid email address.' });
+            return;
+        }
+        if (name === 'teachers' && row.DateOfBirth && teacherAge(row.DateOfBirth) === undefined) {
+            setEntryRemoval({ ok: false, message: 'Enter a valid date of birth on or before today.' });
+            return;
+        }
         if (name === 'groups' && editor.index < 0) row.Code = nextSetupCode(row.Name, data.groups, 'group');
         if (name === 'positions') {
             setEntryRemoval(undefined);
@@ -321,6 +342,11 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                 {employmentStatuses.map(status => <option key={status} value={status}>{status}</option>)}
             </select>
         </label>;
+        if (name === 'teachers' && key === 'Gender') return <label key={key} className="text-sm font-medium">{label}
+            <select className={fieldStyle} value={value === 'Male' || value === 'Female' ? value : ''} onChange={event => update(event.target.value)}>
+                <option value="">Select gender</option><option>Male</option><option>Female</option>
+            </select>
+        </label>;
         if (name === 'teachers' && key === 'Email') return <label key={key} className="text-sm font-medium">{label}
             <input type="email" className={fieldStyle} value={value} maxLength={254} onChange={event => update(event.target.value)} />
         </label>;
@@ -330,6 +356,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                     onChange={event => update(event.target.value)} />
             </label>
             <p id={`teacher-${key}-format`} className="mt-1 text-xs text-slate-600 dark:text-slate-300">Optional · YYYY-MM-DD</p>
+            {key === 'DateOfBirth' && <p aria-live="polite" className="mt-1 text-sm font-medium">Age {teacherAge(value) ?? '—'}</p>}
         </div>;
         if (name === 'teachers' && key === 'TeachingSubjects') {
             const phases = editor.row.Phases ?? '';
@@ -382,8 +409,87 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
     const weeklyPeriodFields = periodField && <SubjectPeriodsFields modes={data.modes.map(row => row.Mode)}
         entries={weeklyPeriods} onChange={setWeeklyPeriods} teacherLimits={name === 'teachers'} />;
 
+    const editorForm = editor && (
+        <form onSubmit={saveRow} className={adding ? 'p-5 sm:p-6' : 'border-y border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/60'}>
+            <h5 id="setup-entry-title" ref={editorHeading} tabIndex={-1} className="mb-4 text-lg font-semibold">{editor.index < 0 ? 'New' : 'Edit'} {name === 'teachers' ? 'teacher' : 'entry'}</h5>
+            {name === 'groups' && <GroupFields2027 data={data} row={editor.row} onChange={row => setEditor({ ...editor, row })} />}
+            {name === 'teachers' && <div className="space-y-5">
+                {teacherFormSections.map(({ title, fields }) => <fieldset key={title} className="min-w-0 border-t border-slate-200 pt-3 dark:border-slate-700">
+                    <legend className="pr-2 text-sm font-semibold">{title}</legend>
+                    <div className="grid gap-3 md:grid-cols-2">
+                        {fields.map(key => renderEditorField(editor, key, setupCollections.teachers.fields[key]))}
+                    </div>
+                    {title === 'Employment' && editor.row.Position && !departmentHeadPositions.has(editor.row.Position) &&
+                        <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">To make this position eligible to head a department, enable Can head subject departments in Hierarchy.</p>}
+                    {title === 'Workload' && <div className="mt-3">{weeklyPeriodFields}</div>}
+                </fieldset>)}
+            </div>}
+            {name !== 'teachers' && name !== 'groups' && <div className={`grid gap-3 ${adding && isBaseItem(name) ? '' : 'md:grid-cols-2'}`}>
+                {columns.filter(([key]) => key !== 'SubjectNames' && key !== 'SourceCode' &&
+                    (name !== 'phases' || key !== 'Grades') &&
+                    (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Periods'].includes(key)))
+                    .map(([key, label]) => renderEditorField(editor, key, label))}
+            </div>}
+            {name === 'subjects' && <div className="mt-4">{weeklyPeriodFields}</div>}
+            {name === 'subjects' && <div className="mt-4">
+                <section aria-label="Programme links" className="space-y-2 rounded-md border border-slate-200 p-3 text-sm dark:border-slate-700">
+                    <h6 className="font-semibold">Programme links on save</h6>
+                    {subjectProgrammes.length ? <ul className="flex max-h-32 flex-wrap gap-2 overflow-auto">
+                        {subjectProgrammes.map(programme => <li key={programme.Code} className="rounded bg-slate-100 px-2 py-1 dark:bg-slate-800">
+                            {programme.ProgramName || programme.Code}
+                        </li>)}
+                    </ul> : <p>{editor.row.Curricula && editor.row.Grades
+                        ? 'No generated programme matches these selections.'
+                        : 'Select a curriculum and grade to see matching programmes.'}</p>}
+                </section>
+            </div>}
+            {gradeLinks.length > 0 && <div className="mt-4 space-y-2">
+                <p className="text-sm">This grade is used in {gradeLinks.join(', ')}. Choose a replacement to move the links and remove the old grade.</p>
+                <label className="block max-w-sm text-sm font-medium">Replacement grade
+                    <select className={fieldStyle} value={replacementGrade} onChange={event => {
+                        setReplacementGrade(event.target.value);
+                        setEntryRemoval(undefined);
+                    }}>
+                        <option value="">Choose a grade</option>
+                        {data.grades.filter(row => row.Grade !== editedGrade).map(row => <option key={row.Grade}>{row.Grade}</option>)}
+                    </select>
+                </label>
+            </div>}
+            {removingGrade && <p role="status" className="mt-3 text-sm">Saving grade change…</p>}
+            {entryRemoval?.ok === false && <div className="mt-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+                <p role="alert">{entryRemoval.message}</p>
+            </div>}
+            <div className="mt-4 flex flex-wrap gap-2">
+                <button className={primary} type="submit" disabled={gradeLinks.length > 0 || Boolean(phaseNeedsSelections)}>{name === 'positions' ? 'Save position' : 'Apply entry'}</button>
+                <button className={button} type="button" onClick={() => { setEditor(undefined); setEntryRemoval(undefined); }}>Cancel</button>
+                {editor.index >= 0 && !managed && <button className={button} type="button"
+                    disabled={removingGrade || (gradeLinks.length > 0 && !replacementGrade)} onClick={async () => {
+                        if (editedGrade) {
+                            setEntryRemoval(undefined);
+                            setRemovingGrade(true);
+                            try {
+                                const result = await onRemoveGrade(editedGrade, replacementGrade || undefined);
+                                setEntryRemoval(result);
+                                if (result.ok) setEditor(undefined);
+                            } finally {
+                                setRemovingGrade(false);
+                            }
+                            return;
+                        }
+                        if (name === 'curricula') {
+                            setEntryRemoval(undefined);
+                            setCurriculumToRemove(data.curricula[editor.index]);
+                            return;
+                        }
+                        onChange(data[name].filter((_, index) => index !== editor.index));
+                        setEditor(undefined);
+                    }}>{gradeLinks.length ? 'Replace and remove grade' : 'Remove entry'}</button>}
+            </div>
+        </form>
+    );
+
     return (
-        <section aria-label={title} className="min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+        <section aria-label={title} className="min-w-0 rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                 {isBaseItem(name)
                     ? <h4 className="font-semibold">{title}</h4>
@@ -396,15 +502,17 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                             event.currentTarget.value = '';
                             if (upload) void openImportPreview(upload);
                         }} />
-                    <button type="button" className={compactButton} onClick={() => importControl.current?.click()}>Import CSV</button>
-                    <button type="button" className={compactButton} disabled={!rows.length} onClick={() => downloadCsv(`${name}-${data.academicYear ? configuredSetupYear(data).replace(/[^a-z0-9-]+/gi, '-').toLowerCase() : '2027'}.csv`, writeSetupTableCsv(name, rows.map(item => item.row), data))}>
-                        {filtering ? 'Export filtered CSV' : 'Export CSV'}
-                    </button>
-                    <button type="button" className={compactButton} onClick={() => downloadCsv(`${name}-template.csv`, writeSetupTableCsv(name, []))}>Template</button>
+                    <SettingsActions label="CSV">
+                        <button type="button" className={menuButton} onClick={() => importControl.current?.click()}>Import CSV</button>
+                        <button type="button" className={menuButton} disabled={!rows.length} onClick={() => downloadCsv(`${name}-${data.academicYear ? configuredSetupYear(data).replace(/[^a-z0-9-]+/gi, '-').toLowerCase() : '2027'}.csv`, writeSetupTableCsv(name, rows.map(item => item.row), data))}>
+                            {filtering ? 'Export filtered CSV' : 'Export CSV'}
+                        </button>
+                        <button type="button" className={menuButton} onClick={() => downloadCsv(`${name}-template.csv`, writeSetupTableCsv(name, []))}>Template</button>
+                    </SettingsActions>
                     {!automated && <button type="button" className={primary} onClick={() => {
                         setRemovalResult(undefined);
                         openEditor(-1, {});
-                    }}>{name === 'positions' ? 'Add position' : 'Add entry'}</button>}
+                    }} aria-haspopup="dialog">{name === 'positions' ? 'Add position' : name === 'teachers' ? 'Add teacher' : 'Add entry'}</button>}
                     {canRemoveAll && <button type="button" className={`${compactButton} text-red-700 dark:text-red-300`}
                         disabled={!data[name].length || editing} onClick={() => {
                             setRemovalResult(undefined);
@@ -457,6 +565,12 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                     <input type="search" placeholder={`Search ${title.toLowerCase()}`} className={`mt-1 ${tableInput}`}
                         value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} />
                 </label>
+                {filterColumns.length > 0 && <button type="button" className={button} aria-expanded={showFilters}
+                    onClick={() => setShowFilters(value => !value)}>Filters{activeFilters > 0 && ` (${activeFilters})`}</button>}
+                {filtering && <button type="button" className={compactButton}
+                    onClick={() => { setFilters({}); setQuery(''); setPage(0); }}>Clear filters</button>}
+            </div>
+            {showFilters && <div aria-label="Table filters" className="flex flex-wrap items-end gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-700">
                 {filterColumns.map(column => (
                     <label key={column.key} className="min-w-28 grow basis-28 text-xs font-medium">
                         {column.label}
@@ -467,96 +581,21 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                         </select>
                     </label>
                 ))}
-                {filtering && <button type="button" className={compactButton}
-                    onClick={() => { setFilters({}); setQuery(''); setPage(0); }}>Clear filters</button>}
-            </div>
+            </div>}
             {actions && <div className="border-b border-slate-200 px-4 py-3 dark:border-slate-700">{actions}</div>}
-            {editor && (
-                <form onSubmit={saveRow} className="border-y border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/60">
-                    <h5 ref={editorHeading} tabIndex={-1} className="mb-3 text-sm font-semibold">{editor.index < 0 ? 'New' : 'Edit'} {name === 'teachers' ? 'teacher' : 'entry'}</h5>
-                    {name === 'groups' && <GroupFields2027 data={data} row={editor.row} onChange={row => setEditor({ ...editor, row })} />}
-                    {name === 'teachers' && <div className="space-y-5">
-                        {teacherFormSections.map(({ title, fields }) => <fieldset key={title} className="min-w-0 border-t border-slate-200 pt-3 dark:border-slate-700">
-                            <legend className="pr-2 text-sm font-semibold">{title}</legend>
-                            <div className="grid gap-3 md:grid-cols-2">
-                                {fields.map(key => renderEditorField(editor, key, setupCollections.teachers.fields[key]))}
-                            </div>
-                            {title === 'Employment' && editor.row.Position && !departmentHeadPositions.has(editor.row.Position) &&
-                                <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">To make this position eligible to head a department, enable Can head subject departments in Hierarchy.</p>}
-                            {title === 'Workload' && <div className="mt-3">{weeklyPeriodFields}</div>}
-                        </fieldset>)}
-                    </div>}
-                    {name !== 'teachers' && name !== 'groups' && <div className="grid gap-3 md:grid-cols-2">
-                        {columns.filter(([key]) => key !== 'SubjectNames' && key !== 'SourceCode' &&
-                            (name !== 'phases' || key !== 'Grades') &&
-                            (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Periods'].includes(key)))
-                            .map(([key, label]) => renderEditorField(editor, key, label))}
-                    </div>}
-                    {name === 'subjects' && <div className="mt-4">{weeklyPeriodFields}</div>}
-                    {name === 'subjects' && <div className="mt-4">
-                        <section aria-label="Programme links" className="space-y-2 rounded-md border border-slate-200 p-3 text-sm dark:border-slate-700">
-                            <h6 className="font-semibold">Programme links on save</h6>
-                            {subjectProgrammes.length ? <ul className="flex max-h-32 flex-wrap gap-2 overflow-auto">
-                                {subjectProgrammes.map(programme => <li key={programme.Code} className="rounded bg-slate-100 px-2 py-1 dark:bg-slate-800">
-                                    {programme.ProgramName || programme.Code}
-                                </li>)}
-                            </ul> : <p>{editor.row.Curricula && editor.row.Grades
-                                ? 'No generated programme matches these selections.'
-                                : 'Select a curriculum and grade to see matching programmes.'}</p>}
-                        </section>
-                    </div>}
-                    {gradeLinks.length > 0 && <div className="mt-4 space-y-2">
-                        <p className="text-sm">This grade is used in {gradeLinks.join(', ')}. Choose a replacement to move the links and remove the old grade.</p>
-                        <label className="block max-w-sm text-sm font-medium">Replacement grade
-                            <select className={fieldStyle} value={replacementGrade} onChange={event => {
-                                setReplacementGrade(event.target.value);
-                                setEntryRemoval(undefined);
-                            }}>
-                                <option value="">Choose a grade</option>
-                                {data.grades.filter(row => row.Grade !== editedGrade).map(row => <option key={row.Grade}>{row.Grade}</option>)}
-                            </select>
-                        </label>
-                    </div>}
-                    {removingGrade && <p role="status" className="mt-3 text-sm">Saving grade change…</p>}
-                    {entryRemoval?.ok === false && <div className="mt-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
-                        <p role="alert">{entryRemoval.message}</p>
-                    </div>}
-                    <div className="mt-4 flex flex-wrap gap-2">
-                        <button className={primary} type="submit" disabled={gradeLinks.length > 0 || Boolean(phaseNeedsSelections)}>{name === 'positions' ? 'Save position' : 'Apply entry'}</button>
-                        <button className={button} type="button" onClick={() => { setEditor(undefined); setEntryRemoval(undefined); }}>Cancel</button>
-                        {editor.index >= 0 && !managed && <button className={button} type="button"
-                            disabled={removingGrade || (gradeLinks.length > 0 && !replacementGrade)} onClick={async () => {
-                                if (editedGrade) {
-                                    setEntryRemoval(undefined);
-                                    setRemovingGrade(true);
-                                    try {
-                                        const result = await onRemoveGrade(editedGrade, replacementGrade || undefined);
-                                        setEntryRemoval(result);
-                                        if (result.ok) setEditor(undefined);
-                                    } finally {
-                                        setRemovingGrade(false);
-                                    }
-                                    return;
-                                }
-                                if (name === 'curricula') {
-                                    setEntryRemoval(undefined);
-                                    setCurriculumToRemove(data.curricula[editor.index]);
-                                    return;
-                                }
-                                onChange(data[name].filter((_, index) => index !== editor.index));
-                                setEditor(undefined);
-                            }}>{gradeLinks.length ? 'Replace and remove grade' : 'Remove entry'}</button>}
-                    </div>
-                </form>
-            )}
+            {adding ? <dialog ref={addDialog} aria-labelledby="setup-entry-title"
+                className={`m-auto max-h-[88dvh] w-[calc(100%-2rem)] overflow-auto rounded-xl border border-slate-200 bg-white p-0 text-slate-900 backdrop:bg-slate-950/45 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 ${isBaseItem(name) ? 'max-w-lg' : 'max-w-3xl'}`}
+                onCancel={event => { event.preventDefault(); setEditor(undefined); setEntryRemoval(undefined); }}>
+                {editorForm}
+            </dialog> : editorForm}
             {entryRemoval?.ok && entryRemoval.confirmation && <p role="status" className="border-b border-slate-200 px-4 py-3 text-sm dark:border-slate-700">{entryRemoval.confirmation}</p>}
             <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${title} table`}>
-                <table className="w-full text-left text-sm">
+                <table className="w-full text-left text-[0.925rem]">
                     <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                         <tr>
                             {viewColumns.map((column, index) => {
                                 const direction = activeSort?.key === column.key ? activeSort.direction : undefined;
-                                return <th key={column.key} scope="col" className="whitespace-nowrap px-3 py-2.5"
+                                return <th key={column.key} scope="col" className="whitespace-nowrap px-4 py-3"
                                     aria-sort={direction}>
                                     <button type="button" className="inline-flex items-center gap-1.5 rounded text-left font-semibold hover:underline focus-visible:outline focus-visible:outline-2"
                                         title={`Sort ${column.label.toLowerCase()} ${direction === 'ascending' ? 'descending' : 'ascending'}`}
@@ -572,17 +611,17 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                                     </button>
                                 </th>;
                             })}
-                            <th scope="col" className="px-3 py-2.5 text-right font-semibold">Actions</th>
+                            <th scope="col" className="sticky right-0 whitespace-nowrap border-l border-slate-200 bg-slate-50 px-4 py-3 text-right font-semibold dark:border-slate-700 dark:bg-slate-800">Actions</th>
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {rows.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(({ row, index }) => (
-                            <tr key={index} className="align-top hover:bg-slate-50/80 dark:hover:bg-slate-800/50">
+                            <tr key={index} className="group align-top hover:bg-slate-50/80 dark:hover:bg-slate-800/50">
                                 {viewColumns.map((column, columnIndex) => {
                                     const value = column.value(row);
                                     const contents = column.list ? splitValues(value).join(', ') : value;
                                     const periods = (column.key === 'Periods' || column.key === 'MaxPeriods') ? [...periodLimits(value)] : [];
-                                    return <td key={column.key} className={`max-w-64 px-3 py-2.5 ${column.numeric ? 'tabular-nums' : ''} ${columnIndex < 2 ? 'font-medium' : 'text-slate-700 dark:text-slate-300'}`}>
+                                    return <td key={column.key} className={`max-w-64 px-4 py-3.5 ${column.numeric ? 'tabular-nums' : ''} ${columnIndex < 2 ? 'font-medium' : 'text-slate-700 dark:text-slate-300'}`}>
                                         {periods.length ? <span className="inline-flex flex-wrap gap-1 tabular-nums">
                                             {periods.map(([mode, count]) => <span key={mode} className="whitespace-nowrap">
                                                 <AcademicColourLabel kind="mode" value={mode}>{`${mode}: ${count}`}</AcademicColourLabel>
@@ -600,11 +639,11 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                                             : contents || '—'}
                                     </td>;
                                 })}
-                                <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                                <td className="sticky right-0 whitespace-nowrap border-l border-slate-100 bg-white px-4 py-3 text-right group-hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:group-hover:bg-slate-800">
                                     {name === 'curricula' && <AcademicColourPicker kind="curriculum" value={row.ID} label={row.CurriculumName} />}
                                     {name === 'modes' && <AcademicColourPicker kind="mode" value={row.Mode} label={row.Mode} />}
                                     {name === 'phases' && <AcademicColourPicker kind="phase" value={row.Code} label={row.Name} />}
-                                    <button type="button" className="rounded px-2 py-0.5 font-medium text-brand-primary hover:bg-slate-100 dark:text-rose-300 dark:hover:bg-slate-800"
+                                    <button type="button" className="rounded-md border border-slate-300 px-3 py-1.5 font-medium text-brand-primary hover:bg-slate-100 dark:border-slate-600 dark:text-rose-300 dark:hover:bg-slate-800"
                                         aria-label={`Edit ${row[primaryField]}`}
                                         onClick={() => openEditor(index, row)}>Edit</button>
                                 </td>
@@ -879,11 +918,15 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
                 const added = result.data.grades.filter(row => !existing.has(row.Grade)).map(row => row.Grade);
                 const present = result.count - added.length;
                 if (added.length && !(await save(false, result.data, data)).ok) return;
-                setStepNotice(`${added.length} ${added.length === 1 ? 'grade' : 'grades'} added${present ? ` · ${present} already present` : ''}.`);
+                const message = `${added.length} ${added.length === 1 ? 'grade' : 'grades'} added${present ? ` · ${present} already present` : ''}.`;
+                setStepNotice(message);
+                announceSave('Academic Setup', 'saved', `CSV import complete. ${message}`);
                 return added;
             }
             if (!(await save(false, result.data, data)).ok) return;
-            setStepNotice(`${result.count} imported${result.skipped ? ` · ${result.skipped} rows skipped` : ''}.`);
+            const message = `${result.count} imported${result.skipped ? ` · ${result.skipped} rows skipped` : ''}.`;
+            setStepNotice(message);
+            announceSave('Academic Setup', 'saved', `CSV import complete. ${message}`);
         } catch (cause) {
             const message = cause instanceof Error ? cause.message : 'The CSV could not be imported.';
             setError(message);
@@ -919,11 +962,9 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
     }
 
     return (
-        <div className="max-w-7xl overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+        <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
             <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-5 dark:border-slate-700">
                 <div>
-                    <p className="text-sm font-medium text-slate-600 dark:text-slate-300">{metadata.name}</p>
-                    <h2 className="mt-1 text-xl font-semibold">Academic Setup</h2>
                     <p className="mt-1 text-sm text-slate-600 dark:text-slate-300" role="status">
                         {busy ? (saved ? 'Saving setup…' : 'Opening setup…') : changed ? (saveError ? 'Changes need attention' : 'Saving changes…') : notice || (completed ? 'Setup complete' : saved?.version ? `Saved version ${saved.version}` : (saved ? hosted ? 'No changes have been saved in this setup.' : 'No changes have been saved in this browser.' : 'Saved setup unavailable'))}
                     </p>
@@ -958,9 +999,12 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
             </dialog>
             {saveError && <p className="border-b border-red-200 bg-red-50 px-5 py-3 text-sm text-red-800" role="alert">{saveError}</p>}
             {error && <p className="border-b border-red-200 bg-red-50 px-5 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200" role="alert">{error}</p>}
-            <div className="grid md:grid-cols-[14rem_minmax(0,1fr)]">
-                <nav aria-label={stepsLabel} className="border-b border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/40 md:border-b-0 md:border-r">
-                    <p className="px-2 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">{lastUnlocked} of {lastStep} steps complete</p>
+            <div className="grid md:grid-cols-[13.5rem_minmax(0,1fr)]">
+                <nav aria-label={stepsLabel} className="rounded-b-xl border-b border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/40 md:rounded-r-none md:border-b-0 md:border-r">
+                    <p className="px-2 pt-2 text-base font-semibold">Setup checklist</p>
+                    <p className="px-2 pb-2 text-sm text-slate-600 dark:text-slate-300">{lastUnlocked} of {lastStep} steps complete</p>
+                    <progress className="mx-2 mb-3 block h-1.5 w-[calc(100%-1rem)] accent-emerald-600"
+                        aria-label="Academic setup progress" value={lastUnlocked} max={lastStep} />
                     <label className="block px-2 text-sm font-medium md:hidden">Setup step
                         <select className={fieldStyle} value={stepIndex} onChange={event => selectStep(Number(event.target.value))}>
                             {setupSteps.map((item, index) => <option key={item.title} value={index} disabled={index > lastUnlocked}>{index + 1}. {item.title}{index > lastUnlocked ? ' (locked)' : ''}</option>)}
@@ -970,10 +1014,12 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
                         {setupSteps.map((item, index) => (
                             <li key={item.title}>
                                 <button type="button" aria-current={index === stepIndex ? 'step' : undefined} disabled={index > lastUnlocked} onClick={() => selectStep(index)}
-                                    className={`flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-50 ${index === stepIndex
-                                        ? 'bg-white font-semibold text-brand-navy shadow-sm ring-1 ring-slate-200 dark:bg-slate-700 dark:text-white dark:ring-slate-600'
+                                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-2.5 text-left text-sm disabled:cursor-not-allowed disabled:opacity-50 ${index === stepIndex
+                                        ? 'bg-brand-primary font-semibold text-white'
                                         : 'hover:bg-slate-100 dark:hover:bg-slate-700'}`}>
-                                    <span className="w-5 shrink-0 text-xs tabular-nums text-slate-500 dark:text-slate-300">{index + 1}</span>
+                                    <span aria-hidden="true" className="grid h-5 w-5 shrink-0 place-items-center">
+                                        {index < lastUnlocked ? <CheckIcon className={`h-4 w-4 ${index === stepIndex ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'}`} /> : <span className="h-2 w-2 rounded-full border border-current" />}
+                                    </span>
                                     <span>{item.title}</span>
                                     {index > lastUnlocked && <span className="ml-auto text-xs text-slate-500 dark:text-slate-400">Locked</span>}
                                 </button>
@@ -983,7 +1029,7 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
                 </nav>
                 <section className="min-w-0 space-y-4 p-4 sm:p-5">
                     <div>
-                        <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold">{step.title}</h3>
+                        <h3 ref={heading} tabIndex={-1} className="text-2xl font-semibold tracking-tight">{step.title}</h3>
                         <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{step.description}</p>
                     </div>
                     {saved && <fieldset disabled={busy} className="min-w-0 space-y-4">

@@ -11,6 +11,8 @@ interface HeaderProps {
     currentUser: Teacher;
     sandboxProfile?: { name: string; role?: string };
     showAcademicFilters: boolean;
+    settings?: boolean;
+    saveLabel?: string;
     setTeachers: React.Dispatch<React.SetStateAction<Teacher[]>>;
     isDarkMode: boolean;
     setIsDarkMode: React.Dispatch<React.SetStateAction<boolean>>;
@@ -64,8 +66,11 @@ const Header: React.FC<HeaderProps> = (props) => {
     <>
       <header className="shrink-0 border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-900 sm:px-6">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold tracking-tight text-brand-text-dark dark:text-white">{pageTitle}</h1>
+          <h1 className={`${props.settings ? 'text-3xl' : 'text-2xl'} font-bold tracking-tight text-brand-text-dark dark:text-white`}>{pageTitle}</h1>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+            {props.saveLabel && <span className="hidden items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-200 md:inline-flex">
+              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500" />{props.saveLabel}
+            </span>}
             <button
               type="button"
               aria-label={isDarkMode ? 'Use light theme' : 'Use dark theme'}
@@ -103,7 +108,7 @@ const Header: React.FC<HeaderProps> = (props) => {
             </div>
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap gap-x-3 gap-y-2">
+        {!props.settings && <div className="mt-3 flex flex-wrap gap-x-3 gap-y-2">
           {availableTenants.length > 1 && (
             <label className="grid gap-1 text-xs font-medium text-brand-text-light dark:text-slate-300">
               School
@@ -143,7 +148,7 @@ const Header: React.FC<HeaderProps> = (props) => {
               </label>
             </>
           )}
-        </div>
+        </div>}
       </header>
       {isEditProfileOpen && <EditProfileModal isOpen onClose={() => setEditProfileOpen(false)} currentUser={currentUser} setTeachers={setTeachers} />}
       {isNotificationCenterOpen && (

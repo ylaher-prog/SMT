@@ -127,6 +127,14 @@ test('imports individual CSVs into academic setup', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const steps = page.getByRole('navigation', { name: '2027 setup steps' });
   await expect(steps.getByRole('button')).toHaveCount(9);
+  const pageHeader = page.getByRole('banner');
+  await expect(pageHeader.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  await expect(pageHeader.getByRole('combobox', { name: 'School', exact: true })).toHaveCount(0);
+  await expect(pageHeader.getByRole('combobox', { name: 'Academic Year', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Expand sidebar' }).click();
+  await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await expect(page.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute('aria-expanded', 'false');
   await expect(steps.getByRole('button', { name: /Programmes/ })).toBeDisabled();
   await expect(page.getByRole('button', { name: /Next · Programmes/ })).toBeDisabled();
   await page.getByRole('button', { name: 'Setup guide', exact: true }).click();
@@ -157,11 +165,17 @@ test('imports individual CSVs into academic setup', async ({ page }) => {
     'Class B,P1,Live,18,,2027 SH Jan-Dec,true',
     'Old class,P1,Live,20,,2026,true',
   ].join('\n'));
-  await expect(page.getByText('2 imported · 1 rows skipped.')).toBeVisible();
+  await expect(page.getByText('2 imported · 1 rows skipped.', { exact: true })).toBeVisible();
+  const saveNotifications = page.getByRole('status', { name: 'Save notifications' });
+  await expect(saveNotifications).toContainText('CSV import complete. 2 imported');
+  const content = await page.getByRole('main').boundingBox();
+  const notificationDock = await saveNotifications.boundingBox();
+  expect(content!.y + content!.height).toBeLessThanOrEqual(notificationDock!.y);
   const groupTable = page.getByRole('region', { name: 'Groups table' });
   await expect(groupTable.getByRole('columnheader', { name: 'Learners' })).toBeVisible();
   await expect(groupTable.getByRole('row', { name: /Class A/ })).toContainText('Mathematics, Science');
   await expect(groupTable.getByRole('cell', { name: '18', exact: true })).toHaveCount(2);
+  await page.getByRole('region', { name: 'Groups', exact: true }).getByRole('button', { name: 'Filters', exact: true }).click();
   await page.getByRole('region', { name: 'Groups', exact: true }).getByRole('combobox', { name: 'Delivery mode', exact: true }).selectOption('Live');
   await expect(page.getByRole('button', { name: 'Clear filters', exact: true })).toBeVisible();
   await expect(groupTable.getByRole('cell', { name: 'Class A', exact: true })).toBeVisible();
@@ -170,6 +184,7 @@ test('imports individual CSVs into academic setup', async ({ page }) => {
   await expect(groupTable.getByRole('cell', { name: 'Class B', exact: true })).toBeVisible();
   await expect(groupTable.getByRole('cell', { name: 'Class A', exact: true })).toHaveCount(0);
   const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'CSV', exact: true }).click();
   await page.getByRole('button', { name: 'Export filtered CSV', exact: true }).click();
   const exported = await download;
   expect(exported.suggestedFilename()).toBe('groups-2027.csv');
@@ -180,6 +195,7 @@ test('imports individual CSVs into academic setup', async ({ page }) => {
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
   await expect(groupTable.getByRole('cell', { name: 'Class A', exact: true })).toBeVisible();
   const template = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'CSV', exact: true }).click();
   await page.getByRole('button', { name: 'Template', exact: true }).click();
   const groupTemplate = await template;
   expect(groupTemplate.suggestedFilename()).toBe('groups-template.csv');
@@ -334,6 +350,7 @@ test('generates programmes from curriculum grades and protects existing class li
   await expect(subjects.getByText('Live: 5', { exact: true })).toBeVisible();
   await expect(subjects.getByText('Flipped Morning: 4', { exact: true })).toBeVisible();
   const templateDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'CSV', exact: true }).click();
   await button('Template').click();
   const subjectHeader = '"CourseCode","CourseSubjectName","Type","Curricula","Grades","Periods"';
   expect(await readFile((await (await templateDownload).path())!, 'utf8')).toBe(subjectHeader);
@@ -390,6 +407,7 @@ test('generates programmes from curriculum grades and protects existing class li
   await expect(subjects.getByRole('columnheader', { name: /^Team/ })).toHaveCount(0);
   await expect(subjects.getByRole('cell', { name: 'Alex Morgan', exact: true })).toHaveCount(0);
   const exportDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'CSV', exact: true }).click();
   await button('Export CSV').click();
   const exported = await readFile((await (await exportDownload).path())!, 'utf8');
   expect(exported.split('\r\n')).toEqual([
@@ -433,7 +451,9 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await currentStep(/Subjects/);
   await expect(steps.getByRole('button', { name: /Groups/ })).toBeDisabled();
   await button('Add entry').click();
-  const subjectEditor = page.locator('form').filter({ has: page.getByRole('heading', { name: 'New entry' }) });
+  const addEntryDialog = page.getByRole('dialog', { name: 'New entry' });
+  await expect(addEntryDialog).toBeVisible();
+  const subjectEditor = addEntryDialog.locator('form');
   await subjectEditor.getByRole('textbox', { name: 'Subject code', exact: true }).fill('MTH');
   await subjectEditor.getByRole('textbox', { name: 'Subject', exact: true }).fill('Math');
   await subjectEditor.getByRole('button', { name: 'Curricula', exact: true }).click();
@@ -513,10 +533,12 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(manager.locator('option[value="AST-01"]')).toHaveCount(0);
   await button('Cancel').click();
   const templateDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'CSV', exact: true }).click();
   await button('Template').click();
   const headers = '"Position code","Position","Reports to","Can head subject departments","Can head phases"';
   expect(await readFile((await (await templateDownload).path())!, 'utf8')).toBe(headers);
   const hierarchyDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'CSV', exact: true }).click();
   await button('Export CSV').click();
   const hierarchyCsv = await readFile((await (await hierarchyDownload).path())!, 'utf8');
   expect(hierarchyCsv.split('\r\n')).toEqual([headers, '"TEACH-01","Phase Head","SMT","Yes","Yes"', '"AST-01","Assistant","Phase Head","",""']);
@@ -594,9 +616,18 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   const employment = teacherForm.getByRole('combobox', { name: 'Employment status', exact: true });
   await expect(employment.getByRole('option')).toHaveText(['Select employment status', 'Permanent', 'Part Time', 'Locum', 'Contract']);
   await employment.selectOption('Part Time');
-  await teacherForm.getByRole('textbox', { name: 'Email address', exact: true }).fill('teacher@example.com');
-  await teacherForm.getByRole('textbox', { name: 'Gender', exact: true }).fill('Female');
+  const teacherEmail = teacherForm.getByRole('textbox', { name: 'Email address', exact: true });
+  await teacherEmail.fill('teacher@example');
+  await button('Apply entry').click();
+  await expect(teacherForm.getByRole('alert')).toContainText('Enter a valid email address.');
+  await teacherEmail.fill('teacher@example.com');
+  const gender = teacherForm.getByRole('combobox', { name: 'Gender', exact: true });
+  await expect(gender.getByRole('option')).toHaveText(['Select gender', 'Male', 'Female']);
+  await gender.selectOption('Female');
   await teacherForm.getByLabel('Date of birth', { exact: true }).fill('1990-05-17');
+  const today = new Date();
+  const birthdayPassed = today.getMonth() > 4 || (today.getMonth() === 4 && today.getDate() >= 17);
+  await expect(teacherForm.getByText(`Age ${today.getFullYear() - 1990 - Number(!birthdayPassed)}`, { exact: true })).toBeVisible();
   await teacherForm.getByLabel('Joined date', { exact: true }).fill('2027-01-11');
   await expect(teacherForm.getByRole('button', { name: 'Programmes', exact: true })).toHaveCount(0);
   await expect(teacherForm.getByRole('button', { name: 'Subjects led', exact: true })).toHaveCount(0);
@@ -615,6 +646,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(page.getByText('1 imported.', { exact: true })).toBeVisible();
   await expect(teacherRow.getByRole('cell', { name: 'MTH', exact: true })).toBeVisible();
   const teacherTemplate = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'CSV', exact: true }).click();
   await button('Template').click();
   const teacherHeaders = await readFile((await (await teacherTemplate).path())!, 'utf8');
   expect(teacherHeaders).toContain('"Teacher name","Email address","Position code","Phase code"');
@@ -638,6 +670,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await button('Apply entry').click();
   await expect(teacherRow).toContainText('Live: 10');
   const teacherDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'CSV', exact: true }).click();
   await button('Export CSV').click();
   const teacherCsv = await readFile((await (await teacherDownload).path())!, 'utf8');
   expect(teacherCsv).toContain('"Teaching subjects (optional)"');
@@ -695,6 +728,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(capsProgramme).toContainText('Live');
   await expect(capsProgramme).toContainText('Self-Paced');
   const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'CSV', exact: true }).click();
   await button('Export CSV').click();
   const programmeCsv = await readFile((await (await download).path())!, 'utf8');
   expect(programmeCsv).toContain('"Programme","Grade","Delivery modes","Curriculum","Programme code","Academic year","Programme rules","Subjects"');
@@ -854,7 +888,8 @@ test('selects multiple curricula and filters programmes when creating a phase', 
   await steps.getByRole('button', { name: /Phases/ }).click();
   await expect(phase.locator('[data-academic-colour="#195F94"]')).toHaveText('Middle School');
   await steps.getByRole('button', { name: /Teachers/ }).click();
-  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+  await page.getByRole('button', { name: 'Add teacher', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'New teacher' })).toBeVisible();
   await form.getByRole('button', { name: 'Phase code', exact: true }).click();
   const phaseOptions = form.getByRole('group', { name: 'Phase code options' });
   await expect(phaseOptions.locator('[data-academic-colour="#195F94"]')).toHaveText('MID · Middle School');
@@ -875,6 +910,7 @@ test('copies selected setup parts, switches the active setup and confirms deleti
   await expect(setups.locator('option:checked')).toHaveText('2027 SH Jan-Dec · 🟢 Active');
   await expect(button('2026 Senior Phase')).toHaveCount(0);
   await expect(page.getByText('Active setup', { exact: true })).toBeVisible();
+  await button('Setup actions').click();
   await button('Delete setup').click();
   const activeReview = page.getByRole('dialog', { name: 'Delete 2027 SH Jan-Dec?' });
   await expect(activeReview.getByRole('alert')).toContainText('Make another academic setup active');
@@ -910,7 +946,7 @@ test('copies selected setup parts, switches the active setup and confirms deleti
   await expect(form.getByRole('checkbox', { name: 'Allocations', exact: true })).not.toBeChecked();
   await button('Create setup').click();
   await expect(setups.locator('option:checked')).toHaveText('2028 Pilot');
-  await expect(page.getByRole('combobox', { name: 'Academic Year' })).toHaveValue('2027 SH Jan-Dec');
+  await expect(page.getByRole('combobox', { name: 'Academic Year' })).toHaveCount(0);
   const pilotSteps = page.getByRole('navigation', { name: 'Academic setup steps' });
   await pilotSteps.getByRole('button', { name: /Programmes/ }).click();
   const copied = page.getByRole('region', { name: 'Programmes table' }).getByRole('row', { name: /Current Grade 5/ });
@@ -923,7 +959,7 @@ test('copies selected setup parts, switches the active setup and confirms deleti
     name: 'groups.csv', mimeType: 'text/csv', buffer: Buffer.from('Programme,Mode,GroupName,Learners\nP5,Live,Pilot class,28'),
   });
   await button('Make active').click();
-  await expect(page.getByRole('combobox', { name: 'Academic Year' })).toHaveValue('2028 Pilot');
+  await expect(setups.locator('option:checked')).toHaveText('2028 Pilot · 🟢 Active');
   await page.getByRole('button', { name: 'Allocations', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Pilot class' })).toBeVisible();
   await page.reload();
@@ -931,6 +967,7 @@ test('copies selected setup parts, switches the active setup and confirms deleti
   await button('Settings').click();
   await expect(setups.locator('option:checked')).toHaveText('2028 Pilot · 🟢 Active');
   await expect(page.getByText('2028-01-01 to 2028-12-31 · 1 term', { exact: true })).toBeVisible();
+  await button('Setup actions').click();
   await button('Rename setup').click();
   const rename = page.getByRole('form', { name: 'Rename academic setup' });
   await rename.getByLabel('Setup name').fill('2027 SH Jan-Dec');
@@ -939,9 +976,7 @@ test('copies selected setup parts, switches the active setup and confirms deleti
   await rename.getByLabel('Setup name').fill('2028 Review');
   await rename.getByRole('button', { name: 'Save name' }).click();
   await expect(setups.locator('option:checked')).toHaveText('2028 Review · 🟢 Active');
-  const academicYear = page.getByRole('combobox', { name: 'Academic Year' });
-  await expect(academicYear.locator('option:checked')).toHaveText('2028 Review');
-  await expect(academicYear).toHaveValue('2028 Pilot');
+  await expect(page.getByRole('combobox', { name: 'Academic Year' })).toHaveCount(0);
   await expect(button('Reload saved setup')).toHaveCount(0);
   await pilotSteps.getByRole('button', { name: /Groups/ }).click();
   await expect(page.getByRole('cell', { name: 'Pilot class', exact: true })).toBeVisible();
@@ -951,10 +986,11 @@ test('copies selected setup parts, switches the active setup and confirms deleti
   await expect(copied).toContainText('2027 SH Jan-Dec');
   await original.getByRole('button', { name: /Groups/ }).click();
   await expect(page.getByRole('cell', { name: 'Pilot class', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('combobox', { name: 'Academic Year' })).toHaveValue('2028 Pilot');
+  await expect(page.getByRole('combobox', { name: 'Academic Year' })).toHaveCount(0);
   await button('Make active').click();
   await expect(setups.locator('option:checked')).toHaveText('2027 SH Jan-Dec · 🟢 Active');
   await setups.selectOption({ label: '2028 Review' });
+  await button('Setup actions').click();
   await button('Delete setup').click();
   const deletion = page.getByRole('dialog', { name: 'Delete 2028 Review?' });
   await expect(deletion.getByText('Subject departments (1)', { exact: true })).toBeVisible();
@@ -966,10 +1002,11 @@ test('copies selected setup parts, switches the active setup and confirms deleti
   await expect(permanently).toBeEnabled();
   await deletion.getByRole('button', { name: 'Cancel' }).click();
   await expect(setups.locator('option:checked')).toHaveText('2028 Review');
+  await button('Setup actions').click();
   await button('Delete setup').click();
   await deletion.getByRole('textbox', { name: 'Type the setup name to confirm' }).fill('2028 Review');
   await permanently.click();
-  await expect(page.getByText('Academic setup deleted.')).toBeVisible();
+  await expect(page.getByText('Academic setup deleted.', { exact: true })).toBeVisible();
   await page.reload();
   await expect(setups.getByRole('option', { name: '2028 Review', exact: true })).toHaveCount(0);
   await expect(setups.locator('option:checked')).toHaveText('2027 SH Jan-Dec · 🟢 Active');

@@ -33,12 +33,11 @@ const PermissionsManager: React.FC<PermissionsManagerProps> = ({ academicStructu
                 p.id === selectedPositionId ? { ...p, permissions: localPermissions } : p
             )
         }));
-        alert(`Permissions for "${positions.find(p => p.id === selectedPositionId)?.name}" have been saved.`);
     };
 
     return (
-        <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl shadow-sm">
-            <h3 className="text-lg font-semibold text-brand-text-dark dark:text-white">Role Permissions</h3>
+        <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900 sm:p-6">
+            <h3 className="text-2xl font-semibold tracking-tight text-brand-text-dark dark:text-white">Role Permissions</h3>
             <p className="text-sm text-brand-text-light dark:text-gray-400 mt-1">
                 Assign specific permissions to each position. Users will inherit the permissions of their assigned position.
             </p>

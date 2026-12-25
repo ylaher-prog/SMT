@@ -49,6 +49,7 @@ export const emptySetup = Object.fromEntries(collectionNames.map(name => [name, 
 
 const row = z.record(z.string().max(2400));
 const teacherEmail = z.string().email().max(254);
+export const validTeacherEmail = (value: string) => teacherEmail.safeParse(value).success;
 const lists = Object.fromEntries(collectionNames.map(name => [name, z.array(row).max(1000)])) as
     Record<CollectionName, z.ZodArray<typeof row>>;
 
@@ -111,6 +112,21 @@ export function teacherLearnerLimit(value = '') {
 }
 
 export const teacherFields = ['Code', 'Name', 'Email', 'Position', 'Phases', 'Gender', 'DateOfBirth', 'TeachingSubjects', 'MaxLearners', 'Status', 'JoinDate', 'MaxPeriods', 'HeadDepartments', 'Departments'] as const;
+
+function academicDate(value: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+    const date = new Date(`${value}T00:00:00Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? date : undefined;
+}
+
+export function teacherAge(value = '', today = new Date()) {
+    const birth = academicDate(value);
+    if (!birth) return undefined;
+    const age = today.getFullYear() - birth.getUTCFullYear() - Number(
+        today.getMonth() < birth.getUTCMonth() || (today.getMonth() === birth.getUTCMonth() && today.getDate() < birth.getUTCDate()),
+    );
+    return age < 0 ? undefined : age;
+}
 
 export const isTeacherAvailable = (row: SetupRow) => !/^(on leave|exited|inactive)$/i.test(row.Status?.trim() ?? '');
 
@@ -580,7 +596,7 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
             if (departmentHeads.has(code)) addIssue('teachers', row, ['HeadDepartments'], `Choose one head for department ${code}.`, { HeadDepartments: [code] });
             departmentHeads.add(code);
         }
-        if (row.Email && !teacherEmail.safeParse(row.Email).success) {
+        if (row.Email && !validTeacherEmail(row.Email)) {
             addIssue('teachers', row, ['Email'], `Enter a valid email address for ${row.Code}.`);
         }
         checkEntries('teachers', row, `Check the phase and programme links for ${row.Code}.`, {
@@ -593,10 +609,11 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
         for (const field of ['DateOfBirth', 'JoinDate']) {
             const value = row[field];
             if (!value) continue;
-            const date = new Date(`${value}T00:00:00Z`);
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+            if (!academicDate(value)) {
                 const label = setupCollections.teachers.fields[field].toLowerCase();
                 addIssue('teachers', row, [field], `Enter a valid ${label} for ${row.Code} in YYYY-MM-DD format.`);
+            } else if (field === 'DateOfBirth' && teacherAge(value) === undefined) {
+                addIssue('teachers', row, [field], `Date of birth for ${row.Code} cannot be in the future.`);
             }
         }
         if (teacherLearnerLimit(row.MaxLearners) === undefined) {

@@ -187,11 +187,11 @@ const Settings: React.FC<SettingsProps> = (props) => {
   [permissions]);
 
   return (
-    <div className="space-y-6">
-      <nav aria-label="Settings sections" className="p-1.5 bg-gray-100 dark:bg-slate-800/50 rounded-lg flex flex-wrap gap-1 self-start">
-        {canViewAcademicSetup && <TabButton tabId="academicSetup" label="Academic Setup" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
-        {hasPermission(permissions, 'edit:settings-permissions') && <TabButton tabId="permissions" label="Permissions" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
-        {hasPermission(permissions, 'edit:settings-general') && <TabButton tabId="general" label="System settings" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
+    <div className="mx-auto max-w-[100rem] space-y-5">
+      <nav aria-label="Settings sections" className="flex flex-wrap gap-x-3 border-b border-slate-200 dark:border-slate-700">
+        {canViewAcademicSetup && <TabButton underline tabId="academicSetup" label="Academic Setup" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
+        {hasPermission(permissions, 'edit:settings-permissions') && <TabButton underline tabId="permissions" label="Permissions" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
+        {hasPermission(permissions, 'edit:settings-general') && <TabButton underline tabId="general" label="System settings" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
       </nav>
 
       <div hidden={activeTab !== 'academicSetup' || setupYear !== '2027'}>
@@ -226,15 +226,15 @@ const Settings: React.FC<SettingsProps> = (props) => {
             )}
             <fieldset disabled={Boolean(sharedSetup && (sharedSetup.busy || !sharedSetup.saved))} className="space-y-4">
             <nav aria-label="Academic setup sections" className="p-1.5 bg-gray-100 dark:bg-slate-800/50 rounded-lg flex flex-wrap gap-1 self-start">
-                {hasPermission(permissions, 'edit:settings-base') && <TabButton tabId="baseItems" label="Years & curriculum" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
-                {hasPermission(permissions, 'edit:settings-subjects') && <TabButton tabId="subjects" label="Subjects" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
-                {hasPermission(permissions, 'edit:settings-base') && <TabButton tabId="cpdCourses" label="CPD Courses" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
-                {hasPermission(permissions, 'edit:settings-classgroups') && <TabButton tabId="classGroups" label="Class Groups" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
-                {hasPermission(permissions, 'edit:settings-phases') && <TabButton tabId="phases" label="Phases & hierarchy" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
-                {hasPermission(permissions, 'edit:settings-base') && <TabButton tabId="capacity" label="Teacher capacity" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
-                {hasPermission(permissions, 'edit:settings-general') && <TabButton tabId="allocations" label="Allocation rules" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
-                {hasPermission(permissions, 'view:organogram') && <TabButton tabId="organogram" label="Organogram" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
-                {(hasPermission(permissions, 'add:teacher') || hasPermission(permissions, 'import:teachers')) && <TabButton tabId="teachers" label="Teachers" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
+                {hasPermission(permissions, 'edit:settings-base') && <TabButton underline tabId="baseItems" label="Years & curriculum" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
+                {hasPermission(permissions, 'edit:settings-subjects') && <TabButton underline tabId="subjects" label="Subjects" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
+                {hasPermission(permissions, 'edit:settings-base') && <TabButton underline tabId="cpdCourses" label="CPD Courses" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
+                {hasPermission(permissions, 'edit:settings-classgroups') && <TabButton underline tabId="classGroups" label="Class Groups" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
+                {hasPermission(permissions, 'edit:settings-phases') && <TabButton underline tabId="phases" label="Phases & hierarchy" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
+                {hasPermission(permissions, 'edit:settings-base') && <TabButton underline tabId="capacity" label="Teacher capacity" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
+                {hasPermission(permissions, 'edit:settings-general') && <TabButton underline tabId="allocations" label="Allocation rules" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
+                {hasPermission(permissions, 'view:organogram') && <TabButton underline tabId="organogram" label="Organogram" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
+                {(hasPermission(permissions, 'add:teacher') || hasPermission(permissions, 'import:teachers')) && <TabButton underline tabId="teachers" label="Teachers" activeTab={activeAcademicTab} setActiveTab={setActiveAcademicTab as (tabId: string) => void} />}
             </nav>
 
             {activeAcademicTab === 'baseItems' && hasPermission(permissions, 'edit:settings-base') && (
@@ -365,11 +365,11 @@ const Settings: React.FC<SettingsProps> = (props) => {
 
       {activeTab === 'general' && hasPermission(permissions, 'edit:settings-general') && (
         <div className="space-y-6">
-            <div className="p-1.5 bg-gray-200 dark:bg-slate-700 rounded-lg flex flex-wrap gap-1 self-start">
-                <TabButton tabId="email" label="Email" activeTab={activeGeneralTab} setActiveTab={setActiveGeneralTab as (tabId: string) => void} />
-                <TabButton tabId="notifications" label="Notifications" activeTab={activeGeneralTab} setActiveTab={setActiveGeneralTab as (tabId: string) => void} />
-                {hasPermission(permissions, 'view:audit-log') && <TabButton tabId="system" label="System" activeTab={activeGeneralTab} setActiveTab={setActiveGeneralTab as (tabId: string) => void} />}
-            </div>
+            <nav aria-label="System settings sections" className="flex flex-wrap gap-x-3 border-b border-slate-200 dark:border-slate-700">
+                <TabButton underline tabId="email" label="Email" activeTab={activeGeneralTab} setActiveTab={setActiveGeneralTab as (tabId: string) => void} />
+                <TabButton underline tabId="notifications" label="Notifications" activeTab={activeGeneralTab} setActiveTab={setActiveGeneralTab as (tabId: string) => void} />
+                {hasPermission(permissions, 'view:audit-log') && <TabButton underline tabId="system" label="System" activeTab={activeGeneralTab} setActiveTab={setActiveGeneralTab as (tabId: string) => void} />}
+            </nav>
             {activeGeneralTab === 'email' && <EmailSettingsManager generalSettings={generalSettings} setGeneralSettings={setGeneralSettings} />}
             {activeGeneralTab === 'notifications' && <NotificationSettingsManager currentUser={currentUser!} setTeachers={setTeachers} />}
             {activeGeneralTab === 'system' && hasPermission(permissions, 'view:audit-log') && (

@@ -8,14 +8,18 @@ import {
 } from '../utils/setupCatalogue';
 import AcademicSetup2027 from './AcademicSetup2027';
 import SetupDeletionDialog from './SetupDeletionDialog';
+import SettingsActions from './SettingsActions';
+import { useSaveFeedback } from './SaveFeedback';
 
 const field = 'mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800';
 const button = 'rounded-md border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50 dark:border-slate-600';
 const primary = 'rounded-md bg-brand-navy px-3 py-2 text-sm font-semibold text-white disabled:opacity-50 dark:bg-brand-primary';
+const menuButton = 'rounded-md px-3 py-2 text-left text-sm hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800';
 const url = `${setup2027Path}?view=catalogue`;
 const blankCalendar: SetupCalendar = { startDate: '', endDate: '', terms: [] };
 
 export default function AcademicSetupCatalogue() {
+    const announceSave = useSaveFeedback();
     const hosted = import.meta.env.PROD;
     const [catalogue, setCatalogue] = useState<SetupCatalogue>(initialCatalogue);
     const [selected, setSelected] = useState('');
@@ -79,10 +83,15 @@ export default function AcademicSetupCatalogue() {
 
     async function apply(change: CatalogueChange) {
         const input = catalogueChangeSchema.safeParse(change);
-        if (!input.success) { setError(input.error.issues[0].message); return; }
+        if (!input.success) {
+            setError(input.error.issues[0].message);
+            announceSave('Setup catalogue', 'error', input.error.issues[0].message);
+            return;
+        }
         setBusy(true);
         setError('');
         setNotice('');
+        announceSave('Setup catalogue', 'saving', 'Saving academic setup details.');
         try {
             let result: { catalogue: SetupCatalogue; created?: SetupMetadata };
             if (hosted) {
@@ -113,11 +122,15 @@ export default function AcademicSetupCatalogue() {
                 setReview(undefined);
             }
             setForm(undefined);
-            setNotice(change.action === 'activate' ? 'The active academic setup was updated.' :
-                change.action === 'create' ? 'Academic setup created.' : change.action === 'delete' ? 'Academic setup deleted.' : change.action === 'rename' ? 'Academic setup renamed.' : 'Calendar saved.');
+            const message = change.action === 'activate' ? 'The active academic setup was updated.' :
+                change.action === 'create' ? 'Academic setup created.' : change.action === 'delete' ? 'Academic setup deleted.' : change.action === 'rename' ? 'Academic setup renamed.' : 'Calendar saved.';
+            setNotice(message);
+            announceSave('Setup catalogue', 'saved', message);
             window.dispatchEvent(new Event(academicSetupChanged));
         } catch (cause) {
-            setError(cause instanceof Error ? cause.message : 'Academic setups could not be saved.');
+            const message = cause instanceof Error ? cause.message : 'Academic setups could not be saved.';
+            setError(message);
+            announceSave('Setup catalogue', 'error', message);
         } finally {
             setBusy(false);
         }
@@ -130,9 +143,9 @@ export default function AcademicSetupCatalogue() {
     }
 
     return <div className="space-y-4">
-        <section aria-label="Academic setups" className="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-700">
-            {ready && <div className="flex flex-wrap items-end gap-2">
-                <label className="w-full max-w-sm text-sm font-medium">Saved academic setups
+        <section aria-label="Academic setups" className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
+            {ready && <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+                <label className="w-full max-w-xs text-sm font-medium">Saved academic setups
                     <select className={field} value={setup.id} disabled={busy || editorPending} onChange={event => {
                         setSelected(event.target.value);
                         setForm(undefined);
@@ -144,21 +157,27 @@ export default function AcademicSetupCatalogue() {
                         </option>)}
                     </select>
                 </label>
-                <button type="button" className={primary} disabled={busy || editorPending} onClick={() => open('create')}>Create academic setup</button>
-                <button type="button" className={button} disabled={busy || editorPending} onClick={() => open('calendar')}>Edit calendar</button>
-                <button type="button" className={button} disabled={busy || editorPending} onClick={() => open('rename')}>Rename setup</button>
-                {setup.id !== catalogue.activeId && <button type="button" className={button} disabled={busy || editorPending}
-                    onClick={() => void apply({ action: 'activate', id: setup.id })}>Make active</button>}
-                <button type="button" className={button + ' text-red-700 dark:text-red-300'} disabled={busy || editorPending}
-                    onClick={() => void openDeletion()}>Delete setup</button>
+                <div className="flex min-h-10 flex-1 flex-wrap items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+                    {setup.id === catalogue.activeId && <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                        <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-600 dark:bg-emerald-400" />Active setup
+                    </span>}
+                    <span>{setup.startDate} to {setup.endDate}{setup.terms.length ? ` · ${setup.terms.length} ${setup.terms.length === 1 ? 'term' : 'terms'}` : ''}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" className={`${primary} min-h-10`} disabled={busy || editorPending} onClick={() => open('create')}>Create academic setup</button>
+                    {setup.id !== catalogue.activeId && <button type="button" className={`${button} min-h-10`} disabled={busy || editorPending}
+                        onClick={() => void apply({ action: 'activate', id: setup.id })}>Make active</button>}
+                    <SettingsActions label="Setup actions">
+                        <button type="button" className={menuButton} disabled={busy || editorPending} onClick={() => open('calendar')}>Edit calendar</button>
+                        <button type="button" className={menuButton} disabled={busy || editorPending} onClick={() => open('rename')}>Rename setup</button>
+                        <button type="button" className={`${menuButton} text-red-700 dark:text-red-300`} disabled={busy || editorPending}
+                            onClick={() => void openDeletion()}>Delete setup</button>
+                    </SettingsActions>
+                </div>
             </div>}
-            {ready && setup.id === catalogue.activeId && <p className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
-                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-600 dark:bg-emerald-400" />Active setup
-            </p>}
             {review && <SetupDeletionDialog impact={review} busy={busy} error={error}
                 onClose={() => { setReview(undefined); setError(''); }}
                 onConfirm={confirmation => void apply({ action: 'delete', id: review.setup.id, confirmation, reviewed: review.reviewed })} />}
-            {ready && <p className="text-sm text-slate-600 dark:text-slate-300">{setup.startDate} to {setup.endDate}{setup.terms.length ? ` · ${setup.terms.length} ${setup.terms.length === 1 ? 'term' : 'terms'}` : ''}</p>}
             {!ready && !error && <p role="status">Opening academic setups…</p>}
             {error && !review && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
             {!ready && error && <button type="button" className={button} onClick={() => void load()}>Try again</button>}

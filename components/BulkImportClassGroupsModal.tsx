@@ -173,7 +173,6 @@ const BulkImportClassGroupsModal: React.FC<BulkImportClassGroupsModalProps> = ({
             return [...updatedExisting, ...newClassGroups];
         });
 
-        alert(`${importStats.toCreate} groups created, ${importStats.toUpdate} groups updated.`);
         onClose();
     };
 

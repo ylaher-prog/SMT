@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import Sidebar, { pageTitles } from './Sidebar';
 import { Bars3Icon, XMarkIcon } from './Icons';
 import Header from './Header';
+import { SaveNotifications } from './SaveFeedback';
 // FIX: Import Notification type
 import type { Page, Teacher, AcademicStructure, Notification, PhaseStructure, Tenant } from '../types';
 import type { Permission } from '../permissions';
@@ -45,6 +46,7 @@ interface LayoutProps {
 const Layout: React.FC<LayoutProps> = (props) => {
   const { children, activePage, setActivePage, currentUser, setTeachers, isDarkMode, setIsDarkMode, academicStructure, phaseStructures, currentAcademicYear, activeSetupName, setCurrentAcademicYear, permissions, notifications, onUpdateNotifications, selectedPhaseId, setSelectedPhaseId, selectedCurriculum, setSelectedCurriculum, selectedMode, setSelectedMode, tenants, currentTenantId, setCurrentTenantId } = props;
   const [navigationOpen, setNavigationOpen] = useState(false);
+  const settings = activePage === 'settings';
 
   return (
     <div className="flex h-dvh flex-col bg-brand-bg font-sans text-brand-text-dark dark:bg-brand-navy dark:text-gray-300 lg:flex-row">
@@ -75,6 +77,9 @@ const Layout: React.FC<LayoutProps> = (props) => {
           pageTitle={pageTitles[activePage]}
           currentUser={currentUser}
           sandboxProfile={props.sandboxProfile}
+          settings={settings}
+          saveLabel={settings && props.workspaceSave?.status === 'ready'
+            ? (props.workspaceSave.cloud ? 'Workspace synced to Cloudflare' : 'Workspace saved in this browser') : undefined}
           showAcademicFilters={activePage === 'dashboard'}
           setTeachers={setTeachers}
           isDarkMode={isDarkMode}
@@ -97,9 +102,8 @@ const Layout: React.FC<LayoutProps> = (props) => {
           currentTenantId={currentTenantId}
           setCurrentTenantId={setCurrentTenantId}
         />
-        <div className="border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100 sm:px-6">
+        {(!settings || props.workspaceSave?.status === 'conflict') && <div className="border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100 sm:px-6">
           <strong className="mr-2 font-semibold">Sandbox</strong><span>{activePage === 'learner-analytics' ? 'Learner Analytics access' :
-            props.sharedSchool && activePage === 'settings' ? 'Academic setup' :
             props.sharedSchool && (activePage === 'allocations' || activePage === 'dashboard') ? '2026 Senior Phase workspace' : 'Sample data.'}</span>
           {props.workspaceSave && <span aria-live="polite" className="ml-3">
             {props.workspaceSave.status === 'saving' ? (props.workspaceSave.cloud ? 'Syncing workspace…' : 'Saving to this browser…') :
@@ -116,10 +120,11 @@ const Layout: React.FC<LayoutProps> = (props) => {
               if (window.confirm('Replace the conflicting Cloudflare versions with the edits from this browser?')) void props.workspaceSave?.resolveConflict(true);
             }}>Keep this browser’s edits</button>
           </div>}
-        </div>
-        <main className="flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-6 lg:p-8">
+        </div>}
+        <main className={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-6 lg:p-8 ${settings ? 'dark:bg-slate-950 lg:pt-4' : ''}`}>
           {children}
         </main>
+        <SaveNotifications />
       </div>
     </div>
   );

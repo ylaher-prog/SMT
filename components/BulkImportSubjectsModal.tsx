@@ -172,7 +172,6 @@ const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpe
         );
 
         onUpdateSubjects([...updatedOldSubjects, ...newSubjects]);
-        alert(`${importStats.toCreate} subjects created, ${importStats.toUpdate} subjects updated.`);
         onClose();
     };
 
