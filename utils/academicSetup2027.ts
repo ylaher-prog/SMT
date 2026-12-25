@@ -25,7 +25,7 @@ export const setupCollections = {
         Code: 'Class code', Name: 'Class name', Programme: 'Programme code', Mode: 'Delivery mode', Learners: 'Learners',
         Subjects: 'Class subject codes (blank uses programme subjects)',
     }, 'Code'),
-    positions: collection({ Code: 'Position code', Name: 'Position', Manager: 'Reports to (position code)', CanHeadDepartment: 'Can head subject departments' }, 'Code'),
+    positions: collection({ Code: 'Position code', Name: 'Position', Manager: 'Reports to (position code)', CanHeadDepartment: 'Can head subject departments', CanHeadPhase: 'Can head phases' }, 'Code'),
     teachers: collection({
         Code: 'Staff code', Name: 'Teacher name', Email: 'Email address', Position: 'Position code', Phases: 'Phase code',
         Gender: 'Gender', DateOfBirth: 'Date of birth', TeachingSubjects: 'Teaching subjects (optional)', MaxLearners: 'Max number of learners', Status: 'Employment status', JoinDate: 'Joined date',
@@ -325,13 +325,17 @@ export function phaseCurricula(phase: SetupRow, programmes: SetupRow[]) {
     return [...new Set(programmes.filter(row => codes.has(row.Code)).map(row => row.Curriculum))];
 }
 
+export function canHeadPhase(position: SetupRow) {
+    // Preserve the eligibility of positions created before the checkbox was added.
+    if (position.CanHeadPhase !== undefined) return position.CanHeadPhase === 'Yes';
+    return [position.Name, position.Code].some(value => {
+        const words = (value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        return /\b(?:phase heads?|heads? of phase)\b/.test(words) && !/\b(?:deputy|assistant)\b/.test(words);
+    });
+}
+
 export function phaseHeadTeachers(data: Pick<SetupData, 'positions' | 'teachers'>) {
-    const headPositions = new Set(data.positions.filter(position =>
-        [position.Name, position.Code].some(value => {
-            const words = (value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-            return /\b(?:phase heads?|heads? of phase)\b/.test(words) && !/\b(?:deputy|assistant)\b/.test(words);
-        }),
-    ).map(position => position.Code));
+    const headPositions = new Set(data.positions.filter(canHeadPhase).map(position => position.Code));
     return data.teachers.filter(teacher => headPositions.has(teacher.Position) && isTeacherAvailable(teacher));
 }
 
@@ -404,18 +408,30 @@ export function periodLimits(value = '') {
     }));
 }
 
+export function invalidPeriodEntries(value: string | undefined, modes?: ReadonlySet<string>, modeKey = (mode: string) => mode) {
+    const seen = new Set<string>();
+    return splitValues(value).filter(entry => {
+        const mode = periodLimits(entry).keys().next().value;
+        if (mode === undefined) return true;
+        const key = modeKey(mode);
+        if (seen.has(key) || (modes && !modes.has(key))) return true;
+        seen.add(key);
+        return false;
+    });
+}
+
 function setupKey(name: CollectionName, row: SetupRow) {
     return name === 'allocations' ? JSON.stringify([row.Class, row.Subject]) : row[setupCollections[name].primary];
 }
 
-export type SetupIssueReporter = (collection: CollectionName, row: SetupRow, fields: string[], message: string) => void;
+export type SetupIssueReporter = (collection: CollectionName, row: SetupRow, fields: string[], message: string, values?: Record<string, string[]>) => void;
 
 export function checkSetup(data: SetupData, requireRecords: boolean, report?: SetupIssueReporter) {
     const year = configuredSetupYear(data);
     const issues = Object.fromEntries(collectionNames.map(name => [name, []])) as unknown as Record<CollectionName, string[]>;
-    function addIssue(name: CollectionName, row: SetupRow, fields: string[], message: string) {
+    function addIssue(name: CollectionName, row: SetupRow, fields: string[], message: string, values?: Record<string, string[]>) {
         issues[name].push(message);
-        report?.(name, row, fields, message);
+        report?.(name, row, fields, message, values);
     }
     const lookup = (name: CollectionName, key: string) => new Map(data[name].map(row => [row[key], row]));
     const years = lookup('years', 'Year');
@@ -429,7 +445,10 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
     const positions = lookup('positions', 'Code');
     const teachers = lookup('teachers', 'Code');
     const phases = lookup('phases', 'Code');
-    const validPeriods = (value = '') => !value || periodLimits(value).size === splitValues(value).length;
+    function checkEntries(name: CollectionName, row: SetupRow, message: string, entries: Record<string, string[]>) {
+        const fields = Object.keys(entries).filter(field => entries[field].length);
+        if (fields.length) addIssue(name, row, fields, message, entries);
+    }
     const allocatedSlots = new Set(data.allocations.map(row => setupKey('allocations', row)));
     const positionParents = new Map(data.positions.map(position => [position.Code, position.Manager]));
 
@@ -508,15 +527,16 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
         }
     }
     for (const row of data.subjects) {
-        const invalidFields = [];
-        if (splitValues(row.Curricula).some(name => !curricula.has(name))) invalidFields.push('Curricula');
-        if (splitValues(row.Grades).some(grade => !grades.has(grade))) invalidFields.push('Grades');
-        if (invalidFields.length) addIssue('subjects', row, invalidFields, `Check the curricula and grades for ${row.CourseCode}.`);
+        checkEntries('subjects', row, `Check the curricula and grades for ${row.CourseCode}.`, {
+            Curricula: splitValues(row.Curricula).filter(name => !curricula.has(name)),
+            Grades: splitValues(row.Grades).filter(grade => !grades.has(grade)),
+        });
     }
+    const subjectPeriodModes = requireRecords ? new Set(modes.keys()) : undefined;
     for (const row of data.subjects) {
-        if (!validPeriods(row.Periods) || (requireRecords && [...(subjectPeriods.get(row.CourseCode)?.keys() ?? [])].some(mode => !modes.has(mode)))) {
-            addIssue('subjects', row, ['Periods'], `Check the weekly periods and delivery modes for ${row.CourseCode}.`);
-        }
+        checkEntries('subjects', row, `Check the weekly periods and delivery modes for ${row.CourseCode}.`, {
+            Periods: invalidPeriodEntries(row.Periods, subjectPeriodModes),
+        });
     }
     for (const row of data.groups) {
         const programme = programmes.get(row.Programme);
@@ -530,7 +550,7 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
             addIssue('groups', row, ['Mode'], `${row.Name || row.Code} uses ${row.Mode || 'a delivery mode'} outside the rules for ${row.Programme}. Update the programme rules or change the class first.`);
         }
         const courses = classSubjects(row, programme);
-        if (courses.some(code => !subjects.has(code))) addIssue('groups', row, ['Subjects'], `Check the subjects for ${row.Code}.`);
+        checkEntries('groups', row, `Check the subjects for ${row.Code}.`, { Subjects: courses.filter(code => !subjects.has(code)) });
         if (requireRecords && !courses.length) issues.groups.push(`Link subjects to ${row.Code}.`);
         if (requireRecords) {
             const scheduled = scheduledGroupSubjects(row, programme, subjectPeriods);
@@ -544,13 +564,14 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
     const subjectDepartments = new Set<string>();
     for (const row of departments.values()) {
         for (const code of new Set(splitValues(row.Subjects))) {
-            if (!subjects.has(code)) addIssue('departments', row, ['Subjects'], `Choose an existing subject for ${row.Name}: ${code}.`);
-            if (subjectDepartments.has(code)) addIssue('departments', row, ['Subjects'], `Assign ${code} to one department.`);
+            if (!subjects.has(code)) addIssue('departments', row, ['Subjects'], `Choose an existing subject for ${row.Name}: ${code}.`, { Subjects: [code] });
+            if (subjectDepartments.has(code)) addIssue('departments', row, ['Subjects'], `Assign ${code} to one department.`, { Subjects: [code] });
             subjectDepartments.add(code);
         }
     }
     const departmentHeads = new Set<string>();
     for (const row of data.positions) {
+        if (row.CanHeadPhase && row.CanHeadPhase !== 'Yes') addIssue('positions', row, ['CanHeadPhase'], 'Use Yes or leave the phase-head permission blank.');
         if (row.CanHeadDepartment && row.CanHeadDepartment !== 'Yes') addIssue('positions', row, ['CanHeadDepartment'], 'Use Yes or leave the department-head permission blank.');
         if (!validReportingLine(positionParents, row.Code, row.Manager)) addIssue('positions', row, ['Manager'], `Check the reporting line for ${row.Code}.`);
     }
@@ -561,20 +582,20 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
                 addIssue('teachers', row, ['Position', 'HeadDepartments'], `The position for ${row.Code} cannot head subject departments.`);
                 break;
             }
-            if (!departments.has(code)) addIssue('teachers', row, ['HeadDepartments'], `Choose an existing department for ${row.Code}: ${code}.`);
-            if (departmentHeads.has(code)) addIssue('teachers', row, ['HeadDepartments'], `Choose one head for department ${code}.`);
+            if (!departments.has(code)) addIssue('teachers', row, ['HeadDepartments'], `Choose an existing department for ${row.Code}: ${code}.`, { HeadDepartments: [code] });
+            if (departmentHeads.has(code)) addIssue('teachers', row, ['HeadDepartments'], `Choose one head for department ${code}.`, { HeadDepartments: [code] });
             departmentHeads.add(code);
         }
         if (row.Email && !teacherEmail.safeParse(row.Email).success) {
             addIssue('teachers', row, ['Email'], `Enter a valid email address for ${row.Code}.`);
         }
-        const invalidLinks = [];
-        if (splitValues(row.Phases).some(code => !phases.has(code))) invalidLinks.push('Phases');
-        if (teacherProgrammeCodes(row, data).some(code => !programmes.has(code))) invalidLinks.push('Programmes');
-        if (invalidLinks.length) addIssue('teachers', row, invalidLinks, `Check the phase and programme links for ${row.Code}.`);
-        if (splitValues(row.TeachingSubjects).some(code => !subjects.has(code))) {
-            addIssue('teachers', row, ['TeachingSubjects'], `Check the teaching subjects for ${row.Code}.`);
-        }
+        checkEntries('teachers', row, `Check the phase and programme links for ${row.Code}.`, {
+            Phases: splitValues(row.Phases).filter(code => !phases.has(code)),
+            Programmes: teacherProgrammeCodes(row, data).filter(code => !programmes.has(code)),
+        });
+        checkEntries('teachers', row, `Check the teaching subjects for ${row.Code}.`, {
+            TeachingSubjects: splitValues(row.TeachingSubjects).filter(code => !subjects.has(code)),
+        });
         for (const field of ['DateOfBirth', 'JoinDate']) {
             const value = row[field];
             if (!value) continue;
@@ -587,7 +608,7 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
         if (teacherLearnerLimit(row.MaxLearners) === undefined) {
             addIssue('teachers', row, ['MaxLearners'], `Choose a valid learner capacity range for ${row.Code}.`);
         }
-        if (!validPeriods(row.MaxPeriods)) addIssue('teachers', row, ['MaxPeriods'], `Check the period limits for ${row.Code}.`);
+        checkEntries('teachers', row, `Check the period limits for ${row.Code}.`, { MaxPeriods: invalidPeriodEntries(row.MaxPeriods) });
     }
     for (const [code, team] of subjectTeams(data)) {
         if (team.leads.length > 1) issues.teachers.push(`Choose one subject team leader for ${code}.`);
@@ -605,14 +626,15 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
         if (requireRecords && !selectedProgrammes.length && (selectedCurricula.length || !splitValues(row.Grades).length)) {
             issues.phases.push(`Assign programmes to phase ${row.Code}.`);
         }
-        const invalidLinks = [];
-        if (splitValues(row.Grades).some(grade => !grades.has(grade))) invalidLinks.push('Grades');
-        if (selectedProgrammes.some(code => !programmes.has(code))) invalidLinks.push('Programmes');
-        if (invalidLinks.length) addIssue('phases', row, invalidLinks, `Check the grades and programmes for ${row.Code}.`);
-        if (selectedCurricula.some(name => !curricula.has(name)) || (selectedCurricula.length &&
-            selectedProgrammes.some(code => !selectedCurricula.includes(programmes.get(code)?.Curriculum ?? '')))) {
-            addIssue('phases', row, ['Curricula'], `Check the curricula for phase ${row.Code}.`);
-        }
+        checkEntries('phases', row, `Check the grades and programmes for ${row.Code}.`, {
+            Grades: splitValues(row.Grades).filter(grade => !grades.has(grade)),
+            Programmes: selectedProgrammes.filter(code => !programmes.has(code)),
+        });
+        checkEntries('phases', row, `Check the curricula for ${row.Code}.`, {
+            Curricula: selectedCurricula.filter(name => !curricula.has(name)),
+            Programmes: selectedCurricula.length ? selectedProgrammes.filter(code =>
+                !selectedCurricula.includes(programmes.get(code)?.Curriculum ?? '')) : [],
+        });
         if (row.Lead && !teachers.has(row.Lead)) issues.teachers.push(`Check the Phase Head for ${row.Name || row.Code}.`);
         else if (requireRecords && !phaseHeadCodes.has(row.Lead)) issues.teachers.push(`Choose an available Phase Head for ${row.Name || row.Code}.`);
     }

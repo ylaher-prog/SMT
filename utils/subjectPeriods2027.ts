@@ -1,15 +1,17 @@
-import { CsvImportError } from './csvIssues';
-import { periodLimits, splitValues, type SetupData } from './academicSetup2027';
+import { csvInvalidValues, CsvImportError } from './csvIssues';
+import { invalidPeriodEntries, periodLimits, type SetupData } from './academicSetup2027';
 
 export function writeCsvRows(rows: string[][]) {
     return rows.map(row => row.map(value => `"${value.replace(/"/g, '""')}"`).join(',')).join('\r\n');
 }
 
-export function combinedSubjectPeriodRows(code: string, value: string) {
+export function combinedSubjectPeriodRows(code: string, value: string, modes: ReadonlySet<string>, row: number, columns: number[]) {
+    const invalid = invalidPeriodEntries(value, modes, mode => mode.toLowerCase());
+    if (invalid.length) throw new CsvImportError(
+        `Check Periods for ${code}. Use each configured mode once, for example Live:4;Flipped Morning:2.`,
+        row, columns, csvInvalidValues(columns, invalid),
+    );
     const periods = periodLimits(value);
-    if (periods.size !== splitValues(value).length) {
-        throw new Error(`Check Periods for ${code}. Enter each mode once, for example Live:4;Flipped Morning:2.`);
-    }
     return periods.size ? [...periods].map(([mode, count]) => [code, mode, String(count)]) : [[code, '', '']];
 }
 

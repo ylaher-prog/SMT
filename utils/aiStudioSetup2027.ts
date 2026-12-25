@@ -1,4 +1,4 @@
-import { checkCsvHeader, checkCsvRowWidth, csvColumns, CsvImportError } from './csvIssues';
+import { checkCsvHeader, checkCsvRowWidth, csvColumns, csvInvalidValues, CsvImportError } from './csvIssues';
 import type { SetupCsvSource } from './setupCsvSource';
 import { normalized, programmeCandidates } from './allocation2027';
 import { configuredSetupYear, splitValues, type SetupData, type SetupRow } from './academicSetup2027';
@@ -11,7 +11,7 @@ const fieldKey = (label: string) => normalized(label).replace(/[^a-z0-9]/g, '');
 function matchCode(value: string, rows: SetupRow[], keys: string[], result: string, label: string, csvRow: number, columns: number[]) {
     const query = normalized(value);
     const matches = rows.filter(row => keys.some(key => normalized(row[key]) === query));
-    if (matches.length !== 1) throw new CsvImportError(`Check ${label} “${value || '(blank)'}”. It needs one matching record in Setup.`, csvRow, columns);
+    if (matches.length !== 1) throw new CsvImportError(`Check ${label} “${value || '(blank)'}”. It needs one matching record in Setup.`, csvRow, columns, csvInvalidValues(columns, [value]));
     return matches[0][result];
 }
 

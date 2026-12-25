@@ -14,7 +14,7 @@ import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, defaultTeacherLearnerLimit, employmentStatuses, gradeReferences, isTeacherAvailable, nextSetupCode, phaseCurricula, phaseHeadTeachers, phaseTeachingSubjectCodes, removeCurriculum, removeGrade, initialSetup2027, normalizeAcademicSetup, setup2027Path, setupCollections, setupSteps, configuredSetupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherLearnerRanges, teacherProgrammeCodes, usesScheduledPeriods, validReportingLine,
+    baseItemRemovalBlockers, canHeadPhase, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, defaultTeacherLearnerLimit, employmentStatuses, gradeReferences, isTeacherAvailable, nextSetupCode, phaseCurricula, phaseHeadTeachers, phaseTeachingSubjectCodes, removeCurriculum, removeGrade, initialSetup2027, normalizeAcademicSetup, setup2027Path, setupCollections, setupSteps, configuredSetupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherLearnerRanges, teacherProgrammeCodes, usesScheduledPeriods, validReportingLine,
     type BaseItemCollection, type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
 import { allocateProgrammes, linkSetupRecords, subjectMatchesProgramme, updateSetupLinks } from '../utils/allocation2027';
@@ -217,7 +217,9 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
         if (periodField) setWeeklyPeriods([...periodLimits(row[periodField])].map(([mode, periods]) => ({ mode, periods: String(periods) })));
         setReplacementGrade('');
         setEntryRemoval(undefined);
-        setEditor({ index, row: name === 'phases' ? { ...row, Curricula: phaseCurricula(row, data.programmes).join(';') } : row,
+        const fields = name === 'positions' ? { ...row, CanHeadPhase: index >= 0 && canHeadPhase(row) ? 'Yes' : '' } :
+            name === 'phases' ? { ...row, Curricula: phaseCurricula(row, data.programmes).join(';') } : row;
+        setEditor({ index, row: fields,
             departmentHead: eligibleDepartmentHeads.find(teacher => splitValues(teacher.HeadDepartments).includes(row.Code))?.Code });
     }
 
@@ -275,7 +277,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                 <PhaseHeadSelect teachers={phaseHeads} value={value} onChange={update} />
             </label>
             {!phaseHeads.length && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                Assign a Phase Head position code to a teacher first.
+                Enable Can head phases for a position in Hierarchy, then assign that position to a teacher.
             </p>}
         </div>;
         const source = reference && data[reference[0]];
@@ -297,7 +299,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
             const display = row.Name ?? row.ProgramName ?? row.CourseSubjectName ?? row[listReference?.[2] ?? ''];
             return display && display !== code ? `${code} · ${display}` : code;
         };
-        if (name === 'positions' && key === 'CanHeadDepartment') return <label key={key} className="flex items-center gap-2 self-end py-2 text-sm font-medium">
+        if (name === 'positions' && (key === 'CanHeadDepartment' || key === 'CanHeadPhase')) return <label key={key} className="flex items-center gap-2 self-end py-2 text-sm font-medium">
             <input type="checkbox" checked={value === 'Yes'} onChange={event => update(event.target.checked ? 'Yes' : '')} />
             {label}
         </label>;
@@ -871,9 +873,9 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
             : 'The CSV has no entries that match this academic setup.');
         const next = updateSetupLinks(synchronizeProgrammes(result.data), saved?.data ?? data);
         const located = new Map<string, CsvIssue[]>();
-        const validation = checkSetup(next, false, (collection, record, fields, message) => {
+        const validation = checkSetup(next, false, (collection, record, fields, message, values) => {
             if (collection !== name) return;
-            const issue = source.locate(record, fields, message);
+            const issue = source.locate(record, fields, message, values);
             if (issue) located.set(message, [...(located.get(message) ?? []), issue]);
         });
         const issues = [...new Set(Object.values(validation).flat())].flatMap(message => located.get(message) ?? [{ message }]);
@@ -1056,7 +1058,7 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
                                                         <PhaseHeadSelect teachers={phaseHeads} value={phase.Lead} onChange={code => setPhaseHead(phase.Code, code)} />
                                                     </label>)}
                                                 </fieldset> : <p className="text-sm text-slate-600 dark:text-slate-300">
-                                                    Create a Phase Head position in Hierarchy, then assign it to a teacher to select Phase Heads.
+                                                    Enable Can head phases for a position in Hierarchy, then assign that position to a teacher.
                                                 </p>
                                             )}
                                         </div>

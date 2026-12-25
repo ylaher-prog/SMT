@@ -40,8 +40,9 @@ export default function CsvPreviewTable({ header, rows, issues = [], lineNumbers
             cell?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         });
     }
-    const problemAt = (row: number, column: number) =>
-        issuesByRow.get(row)?.find(item => item.columns?.includes(column));
+    const problemsAt = (row: number, column: number) =>
+        issuesByRow.get(row)?.filter(item => item.columns?.includes(column)) ?? [];
+    const issueRow = issue?.row === undefined ? undefined : issue.row === 0 ? header : rows[issue.row - 1];
 
     return <section aria-label="CSV file preview" className="space-y-2">
         {issue && <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-100">
@@ -51,6 +52,12 @@ export default function CsvPreviewTable({ header, rows, issues = [], lineNumbers
                     {issue.columns?.length ? ` · ${issue.columns.map(column => columns[column]).join(', ')}` : ''}.{' '}
                 </strong>}
                 {issue.message}
+                {issue.columns?.map(column => <span key={column} className="mt-1 block break-words">
+                    <span className="font-medium">{columns[column]} · </span>
+                    {(issue.values?.[column] ?? [issueRow?.[column] ?? '']).map((value, index) => <span key={index}>
+                        {index > 0 && ', '}<code>{value ? `“${value}”` : '(blank)'}</code>
+                    </span>)}
+                </span>)}
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
                 {issues.length > 1 && <>
@@ -79,7 +86,7 @@ export default function CsvPreviewTable({ header, rows, issues = [], lineNumbers
                     <tr>
                         <th scope="col" className={`px-3 py-2 ${issuesByRow.has(0) ? highlight : ''}`}>CSV row</th>
                         {columns.map((column, index) => {
-                            const problem = problemAt(0, index);
+                            const [problem] = problemsAt(0, index);
                             return <th key={index} scope="col" data-csv-issue={problem ? 'true' : undefined}
                                 className={`min-w-28 px-3 py-2 ${problem ? highlight : ''}`} title={problem?.message}>{column}</th>;
                         })}
@@ -94,10 +101,18 @@ export default function CsvPreviewTable({ header, rows, issues = [], lineNumbers
                                 {getLine(rowIndex)}{rowIssues && <span className="sr-only"> · Has issues</span>}
                             </th>
                             {columns.map((_, cell) => {
-                                const problem = problemAt(rowIndex, cell);
+                                const problems = problemsAt(rowIndex, cell);
+                                const [problem] = problems;
+                                const value = row[cell] ?? '';
+                                const parts = value.split(';');
+                                const invalid = new Set(problems.flatMap(item => item.values?.[cell] ?? []));
+                                const markEntries = parts.length > 1 && problems.every(item => item.values?.[cell]?.length) &&
+                                    parts.some(part => invalid.has(part.trim()));
                                 return <td key={cell} data-csv-issue={problem ? 'true' : undefined}
-                                    className={`max-w-xs whitespace-pre-wrap break-words px-3 py-2 ${problem ? highlight : ''}`}
-                                    title={problem?.message}>{row[cell] ?? ''}</td>;
+                                    className={`max-w-xs whitespace-pre-wrap break-words px-3 py-2 ${problem && !markEntries ? highlight : ''}`}
+                                    title={problem?.message}>{markEntries ? parts.map((part, index) => <span key={index}>
+                                        {index > 0 && ';'}{invalid.has(part.trim()) ? <mark className={`rounded ${highlight}`}>{part}</mark> : part}
+                                    </span>) : value}</td>;
                             })}
                         </tr>;
                     })}

@@ -1,4 +1,4 @@
-import { csvRowError, csvRowIssues, type CsvIssue } from '../utils/csvIssues';
+import { csvRowError, csvRowIssues, csvRowValueError, type CsvIssue } from '../utils/csvIssues';
 import { AcademicColourLabel } from './AcademicColours';
 
 import React, { useState, useMemo, useEffect } from 'react';
@@ -97,21 +97,16 @@ const BulkImportClassGroupsModal: React.FC<BulkImportClassGroupsModalProps> = ({
             
             const subjectNames = subjectsStr.split(';').map(s => s.trim());
             const subjectIds: string[] = [];
-            let subjectError = '';
 
             for (const subName of subjectNames) {
                 if(!subName) continue;
                 const id = subjectNameMap.get(subName.toLowerCase());
                 if (!id) {
-                    subjectError = `Subject "${subName}" not found.`;
-                    break;
+                    return csvRowValueError(`Subject "${subName}" not found.`, index + 1, h.subjects, subName);
                 }
                 subjectIds.push(id);
             }
             
-            if (subjectError) {
-                 return csvRowError(`${subjectError}`, index + 1, h.subjects);
-            }
             
             const addToTimetable = ['yes', 'true', '1'].includes(addToTimetableStr.toLowerCase());
             

@@ -189,7 +189,7 @@ test('imports individual CSVs into academic setup', async ({ page }) => {
     buffer: Buffer.from('Programme,Mode,GroupName,Learners\nP1,Live,Class B,501'),
   });
   await expect(groupTable.getByRole('cell', { name: '501', exact: true })).toBeVisible();
-  await upload('Hierarchy', 'ID,PositionName,ReportsTo,Permissions\ninst,Phase Head,None,\nregular,Teacher,None,');
+  await upload('Hierarchy', 'ID,PositionName,ReportsTo,Permissions,Can head phases\ninst,Phase Head,None,,Yes\nregular,Teacher,None,,');
   await expect(page.getByText('2 imported.', { exact: true })).toBeVisible();
   await expect(steps.getByRole('button', { name: /Teachers/ })).toBeDisabled();
   await steps.getByRole('button', { name: /Phases/ }).click();
@@ -491,6 +491,9 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await positionCode.fill('TEACH-01');
   await positionForm.getByRole('textbox', { name: 'Position', exact: true }).fill('Phase Head');
   await positionForm.getByRole('checkbox', { name: 'Can head subject departments' }).check();
+  const canHeadPhases = positionForm.getByRole('checkbox', { name: 'Can head phases' });
+  await expect(canHeadPhases).not.toBeChecked();
+  await canHeadPhases.check();
   await button('Save position').click();
   await currentStep(/Phases/);
   await steps.getByRole('button', { name: /Hierarchy/ }).click();
@@ -507,12 +510,12 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await button('Cancel').click();
   const templateDownload = page.waitForEvent('download');
   await button('Template').click();
-  const headers = '"Position code","Position","Reports to","Can head subject departments"';
+  const headers = '"Position code","Position","Reports to","Can head subject departments","Can head phases"';
   expect(await readFile((await (await templateDownload).path())!, 'utf8')).toBe(headers);
   const hierarchyDownload = page.waitForEvent('download');
   await button('Export CSV').click();
   const hierarchyCsv = await readFile((await (await hierarchyDownload).path())!, 'utf8');
-  expect(hierarchyCsv.split('\r\n')).toEqual([headers, '"TEACH-01","Phase Head","SMT","Yes"', '"AST-01","Assistant","Phase Head",""']);
+  expect(hierarchyCsv.split('\r\n')).toEqual([headers, '"TEACH-01","Phase Head","SMT","Yes","Yes"', '"AST-01","Assistant","Phase Head","",""']);
   await importTable('Hierarchy', hierarchyCsv);
   await expect(page.getByText('2 imported.', { exact: true })).toBeVisible();
   await expect(steps.getByRole('button', { name: /Teachers/ })).toBeDisabled();
@@ -521,11 +524,17 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await currentStep(/Teachers/);
   await selectCsv(page.getByLabel('Import AI Studio Teachers CSV'), {
     name: 'invalid-teachers.csv', mimeType: 'text/csv',
-    buffer: Buffer.from('Code,Name,Position,Email address,Joined date\nEX1,Valid Example,AST-01,,\n\nEX2,Invalid Example,AST-01,bad-email,2027-02-30'),
+    buffer: Buffer.from('Code,Name,Position,Email address,Joined date,Teaching subjects (optional)\nEX1,Valid Example,AST-01,,,\n\nEX2,Invalid Example,AST-01,bad-email,2027-02-30,MTH;UNKNOWN-1;UNKNOWN-2'),
   }, false);
   const teacherPreview = page.getByRole('dialog', { name: 'Review CSV import' });
   await expect(teacherPreview.getByRole('alert')).toContainText('Row 4 · Email address');
   await expect(teacherPreview.getByRole('cell', { name: 'bad-email', exact: true })).toHaveAttribute('data-csv-issue', 'true');
+  await expect(teacherPreview.getByRole('alert')).toContainText('“bad-email”');
+  await teacherPreview.getByRole('button', { name: 'Next issue' }).click();
+  const subjectCell = teacherPreview.getByRole('cell', { name: 'MTH;UNKNOWN-1;UNKNOWN-2', exact: true });
+  await expect(subjectCell.locator('mark')).toHaveText(['UNKNOWN-1', 'UNKNOWN-2']);
+  await expect(teacherPreview.getByRole('alert')).toContainText('“UNKNOWN-1”, “UNKNOWN-2”');
+  await expect(teacherPreview.getByRole('alert')).not.toContainText('“MTH”');
   await teacherPreview.getByRole('button', { name: 'Next issue' }).click();
   await expect(teacherPreview.getByRole('alert')).toContainText('Row 4 · Joined date');
   await expect(teacherPreview.getByRole('cell', { name: '2027-02-30', exact: true })).toHaveAttribute('data-csv-issue', 'true');
@@ -533,7 +542,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await teacherPreview.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByRole('cell', { name: 'Valid Example', exact: true })).toHaveCount(0);
   await importTable('AI Studio Teachers', 'Code,Name,Position\nT2,Ordinary Teacher,AST-01');
-  await expect(page.getByText('Create a Phase Head position in Hierarchy, then assign it to a teacher to select Phase Heads.')).toBeVisible();
+  await expect(page.getByText('Enable Can head phases for a position in Hierarchy, then assign that position to a teacher.')).toBeVisible();
   const phaseHead = page.getByRole('combobox', { name: 'Example Phase', exact: true });
   await expect(phaseHead).toHaveCount(0);
   await importTable('AI Studio Teachers', 'Code,Name,Position,TeachingSubjects\nT1,Example Teacher,TEACH-01,MTH');
@@ -662,6 +671,8 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await steps.getByRole('button', { name: /Hierarchy/ }).click();
   await button('Edit TEACH-01').click();
   await positionCode.fill('TEACH-02');
+  await positionForm.getByRole('textbox', { name: 'Position', exact: true }).fill('Academic Coordinator');
+  await expect(canHeadPhases).toBeChecked();
   await button('Save position').click();
   await expect(hierarchy.getByRole('cell', { name: 'TEACH-02', exact: true })).toBeVisible();
   await page.reload();
@@ -778,6 +789,17 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(page.getByRole('region', { name: 'Allocations table' }).getByText(/No entries yet/)).toBeVisible();
   await steps.getByRole('button', { name: /Groups/ }).click();
   await expect(page.getByRole('cell', { name: 'CAPS Class B', exact: true })).toBeVisible();
+  await steps.getByRole('button', { name: /Hierarchy/ }).click();
+  await button('Edit TEACH-02').click();
+  await canHeadPhases.uncheck();
+  await button('Save position').click();
+  await expect(button('Save position')).toHaveCount(0);
+  await page.reload();
+  await steps.getByRole('button', { name: /Phases/ }).click();
+  await expect(phaseRow.getByRole('cell', { name: 'Example Teacher', exact: true })).toHaveCount(0);
+  await button('Edit PH1').click();
+  await expect(phaseHeadEditor).toBeDisabled();
+  await expect(phaseHeadEditor).toHaveValue('');
 });
 
 test('selects multiple curricula and filters programmes when creating a phase', async ({ page }) => {

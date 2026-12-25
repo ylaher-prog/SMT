@@ -1,6 +1,6 @@
 import { checkCsvHeader, checkCsvRowWidth, csvColumns, CsvImportError } from './csvIssues';
 import type { SetupCsvSource } from './setupCsvSource';
-import { nextSetupCode, validReportingLine, splitValues, type SetupData, type SetupRow } from './academicSetup2027';
+import { canHeadPhase, nextSetupCode, validReportingLine, splitValues, type SetupData, type SetupRow } from './academicSetup2027';
 
 export const hierarchyHeaders = ['Position code', 'Position', 'Reports to'];
 export const hierarchyRoot = 'SMT';
@@ -22,13 +22,22 @@ export function reportingPositionLabels(positions: SetupRow[]) {
     }));
 }
 
+function clearRevokedPhaseHeads(previous: SetupData, next: SetupData): SetupData {
+    const before = new Set(previous.positions.filter(canHeadPhase).map(position => position.Code));
+    const after = new Set(next.positions.filter(canHeadPhase).map(position => position.Code));
+    const eligible = new Set(next.teachers.filter(teacher => after.has(teacher.Position)).map(teacher => teacher.Code));
+    const revoked = new Set(previous.teachers.filter(teacher => before.has(teacher.Position) && !eligible.has(teacher.Code)).map(teacher => teacher.Code));
+    if (!revoked.size) return next;
+    return { ...next, phases: next.phases.map(phase => revoked.has(phase.Lead) ? { ...phase, Lead: '' } : phase) };
+}
+
 export function updateHierarchyPosition(data: SetupData, row: SetupRow, previousCode?: string): SetupData {
     if (!row.Code || !row.Name) throw new Error('Enter a position code and position name.');
     if (data.positions.some(position => position.Code !== previousCode && normalized(position.Code) === normalized(row.Code))) {
         throw new Error(`Position code ${row.Code} is already in use.`);
     }
     if (!previousCode) return { ...data, positions: [...data.positions, row] };
-    return {
+    return clearRevokedPhaseHeads(data, {
         ...data,
         positions: data.positions.map(position => position.Code === previousCode ? row :
             previousCode !== row.Code && position.Manager === previousCode ? { ...position, Manager: row.Code } : position),
@@ -36,14 +45,14 @@ export function updateHierarchyPosition(data: SetupData, row: SetupRow, previous
             ? { ...teacher, Position: row.Code, ...(row.CanHeadDepartment === 'Yes' || !splitValues(teacher.HeadDepartments).length
                 ? {} : { HeadDepartments: '' }) }
             : teacher),
-    };
+    });
 }
 
 const positionColumns = {
     positioncode: 'Code', code: 'Code', id: 'Code',
     position: 'Name', positionname: 'Name', name: 'Name',
     reportsto: 'Manager', reportstopositioncode: 'Manager', manager: 'Manager',
-    permissions: 'Permissions', canheadsubjectdepartments: 'CanHeadDepartment', canheaddepartment: 'CanHeadDepartment',
+    permissions: 'Permissions', canheadsubjectdepartments: 'CanHeadDepartment', canheaddepartment: 'CanHeadDepartment', canheadphases: 'CanHeadPhase', canheadphase: 'CanHeadPhase',
 } as const;
 
 export function importHierarchy(header: string[], rows: string[][], data: SetupData, track?: SetupCsvSource) {
@@ -63,6 +72,7 @@ export function importHierarchy(header: string[], rows: string[][], data: SetupD
         const key = normalized(code);
         if (updates.has(key)) throw new CsvImportError(`Position ${code} appears more than once.`, index + 1, csvColumns(columns, [row.Code ? 'Code' : 'Name']));
         positions.set(key, { ...prior, Code: code, Name: name, Manager: prior?.Manager ?? '',
+            CanHeadPhase: row.CanHeadPhase ?? (prior && canHeadPhase(prior) ? 'Yes' : ''),
             ...(row.CanHeadDepartment !== undefined ? { CanHeadDepartment: row.CanHeadDepartment } : {}) });
         updates.set(key, { manager: row.Manager, row: index + 1 });
         track?.(positions.get(key)!, index + 1, columns);
@@ -90,5 +100,5 @@ export function importHierarchy(header: string[], rows: string[][], data: SetupD
         if (!validReportingLine(parents, row.Code, row.Manager)) throw new CsvImportError(`Check the reporting line for ${row.Name}. It must lead to SMT without a cycle.`,
             updates.get(normalized(row.Code))?.row, csvColumns(columns, ['Manager']));
     }
-    return { data: { ...data, positions: all }, count: rows.length, skipped: 0 };
+    return { data: clearRevokedPhaseHeads(data, { ...data, positions: all }), count: rows.length, skipped: 0 };
 }

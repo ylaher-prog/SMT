@@ -1,4 +1,4 @@
-import { csvRowError, csvRowIssues, type CsvIssue } from '../utils/csvIssues';
+import { csvRowError, csvRowIssues, csvRowValueError, type CsvIssue } from '../utils/csvIssues';
 
 import React, { useState, useMemo, useEffect } from 'react';
 import Modal from './Modal';
@@ -107,7 +107,7 @@ const BulkImportModal: React.FC<BulkImportModalProps> = ({ isOpen, onClose, setT
             const maxLearners = Number(maxLearnersStr || '250');
             if (isNaN(maxLearners)) return csvRowError(`Enter a valid max learners value.`, index + 1, headerMap.maxlearners);
             const preferredGrades = preferredGradesStr ? preferredGradesStr.split(';').map(s => s.trim()) : [];
-            for (const grade of preferredGrades) if (grade && !academicStructure.grades.includes(grade)) return csvRowError(`Invalid preferred grade "${grade}".`, index + 1, headerMap.preferredgrades);
+            for (const grade of preferredGrades) if (grade && !academicStructure.grades.includes(grade)) return csvRowValueError(`Invalid preferred grade "${grade}".`, index + 1, headerMap.preferredgrades, grade);
             
             const maxPeriodsByMode: { [mode: string]: number } = {};
             if (maxPeriodsByModeStr) {

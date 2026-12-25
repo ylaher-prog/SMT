@@ -1,4 +1,4 @@
-import { classSubjects, phaseCurricula, programmeModes, programmeRuleStatus, setupCollections, splitValues, type CollectionName, type SetupData, type SetupRow } from '../utils/academicSetup2027';
+import { canHeadPhase, classSubjects, phaseCurricula, programmeModes, programmeRuleStatus, setupCollections, splitValues, type CollectionName, type SetupData, type SetupRow } from '../utils/academicSetup2027';
 import { hierarchyRoot, reportingPositionLabels } from '../utils/hierarchy2027';
 
 interface ViewColumn {
@@ -61,7 +61,8 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
                 field('Learners', false, false, true)];
         case 'positions': {
             const labels = reportingPositionLabels(data.positions);
-            return [field('Code'), field('Name'), derived('Manager', 'Reports to', row => row.Manager ? labels.get(row.Manager) ?? row.Manager : hierarchyRoot, { filter: true }), field('CanHeadDepartment', true)];
+            return [field('Code'), field('Name'), derived('Manager', 'Reports to', row => row.Manager ? labels.get(row.Manager) ?? row.Manager : hierarchyRoot, { filter: true }), field('CanHeadDepartment', true),
+                derived('CanHeadPhase', setupCollections.positions.fields.CanHeadPhase, row => canHeadPhase(row) ? 'Yes' : '', { filter: true })];
         }
         case 'teachers': {
             const phasesByHead = new Map<string, string[]>();

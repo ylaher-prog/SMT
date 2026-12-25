@@ -3,10 +3,12 @@ export interface CsvIssue {
     /** Index in the parsed file, with the header at index 0. */
     row?: number;
     columns?: number[];
+    /** Offending entries within a column, when only part of a cell is invalid. */
+    values?: Record<number, string[]>;
 }
 
 export class CsvImportError extends Error implements CsvIssue {
-    constructor(message: string, readonly row?: number, readonly columns?: number[]) {
+    constructor(message: string, readonly row?: number, readonly columns?: number[], readonly values?: CsvIssue['values']) {
         super(message);
     }
 }
@@ -40,6 +42,15 @@ export function checkCsvRowWidth(values: string[], width: number, row: number) {
 
 export function csvRowError(message: string, row: number, ...columns: number[]) {
     return { error: message, csvIssue: { message, row, columns: columns.filter(column => column >= 0) } };
+}
+
+export function csvInvalidValues(columns: number[], values: string[]) {
+    return Object.fromEntries(columns.map(column => [column, values]));
+}
+
+export function csvRowValueError(message: string, row: number, column: number, value: string) {
+    const result = csvRowError(message, row, column);
+    return { ...result, csvIssue: { ...result.csvIssue, values: { [column]: [value] } } };
 }
 
 export function csvRowIssues(rows: { csvIssue?: CsvIssue }[]) {
