@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import type { AcademicStructure, Position, Permission } from '../types';
+import type { AcademicStructure, Position, Teacher } from '../types';
 import { PlusIcon, PencilIcon, TrashIcon } from './Icons';
-import ConfirmationModal from './ConfirmationModal';
+import SettingsDeleteDialog from './SettingsDeleteDialog';
 import SettingsDialog from './SettingsDialog';
 import { FormInput, FormSelect, PrimaryButton } from './FormControls';
 
@@ -9,9 +9,10 @@ interface PositionManagerProps {
     academicStructure: AcademicStructure;
     setAcademicStructure: React.Dispatch<React.SetStateAction<AcademicStructure>>;
     currentTenantId: string;
+    teachers: Teacher[];
 }
 
-const PositionManager: React.FC<PositionManagerProps> = ({ academicStructure, setAcademicStructure, currentTenantId }) => {
+const PositionManager: React.FC<PositionManagerProps> = ({ academicStructure, setAcademicStructure, currentTenantId, teachers }) => {
     const { positions } = academicStructure;
 
     const [editor, setEditor] = useState<Position>();
@@ -62,7 +63,7 @@ const PositionManager: React.FC<PositionManagerProps> = ({ academicStructure, se
                                 </p>
                             </div>
                             <button onClick={() => openEditor(pos)} aria-label={`Edit ${pos.name}`} aria-haspopup="dialog" className="text-brand-accent hover:text-amber-700 p-1"><PencilIcon className="w-4 h-4"/></button>
-                            <button onClick={() => setPositionToDelete(pos)} className="text-red-500 hover:text-red-700 p-1"><TrashIcon className="w-4 h-4"/></button>
+                            <button onClick={() => setPositionToDelete(pos)} aria-label={`Delete ${pos.name}`} aria-haspopup="dialog" className="text-red-500 hover:text-red-700 p-1"><TrashIcon className="w-4 h-4"/></button>
                         </div>
                     ))}
                 </div>
@@ -89,12 +90,15 @@ const PositionManager: React.FC<PositionManagerProps> = ({ academicStructure, se
                 </form>
             </SettingsDialog>}
             {positionToDelete && (
-                <ConfirmationModal
-                    isOpen={!!positionToDelete}
+                <SettingsDeleteDialog
                     onClose={() => setPositionToDelete(null)}
                     onConfirm={handleDeleteConfirm}
                     title="Delete Position"
-                    message={`Are you sure you want to delete the "${positionToDelete.name}" position? Teachers assigned to this position will need to be updated.`}
+                    removed={[positionToDelete.name, 'Permissions saved on this position']}
+                    linked={[
+                        ['Teachers assigned to this position', teachers.filter(row => row.positionId === positionToDelete.id).length],
+                        ['Reporting positions', positions.filter(row => row.reportsToId === positionToDelete.id).length],
+                    ].flatMap(([label, count]) => count ? [`${label} (${count}) · records remain and their position references need review`] : [])}
                 />
             )}
         </>

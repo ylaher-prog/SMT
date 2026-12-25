@@ -4,7 +4,7 @@ import { AcademicColourLabel } from './AcademicColours';
 import React, { useState, useMemo } from 'react';
 import type { Subject, AcademicStructure } from '../types';
 import { PlusIcon, PencilIcon, TrashIcon, ArrowUpTrayIcon, ArrowDownTrayIcon } from './Icons';
-import ConfirmationModal from './ConfirmationModal';
+import SettingsDeleteDialog from './SettingsDeleteDialog';
 import { AddEditSubjectModal } from './AddEditSubjectModal';
 import BulkImportSubjectsModal from './BulkImportSubjectsModal';
 
@@ -12,9 +12,10 @@ interface SubjectManagerProps {
   academicStructure: AcademicStructure;
   onUpdateSubjects: (newSubjects: Subject[]) => void;
   currentTenantId: string;
+  linkedRecords: (subjectId: string) => string[];
 }
 
-const SubjectManager: React.FC<SubjectManagerProps> = ({ academicStructure, onUpdateSubjects, currentTenantId }) => {
+const SubjectManager: React.FC<SubjectManagerProps> = ({ academicStructure, onUpdateSubjects, currentTenantId, linkedRecords }) => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [isImportModalOpen, setIsImportModalOpen] = useState(false);
     const [subjectToEdit, setSubjectToEdit] = useState<Subject | null>(null);
@@ -171,7 +172,7 @@ const SubjectManager: React.FC<SubjectManagerProps> = ({ academicStructure, onUp
                                     <button onClick={() => openEditModal(subject)} className="text-brand-accent hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300" title="Edit Subject">
                                         <PencilIcon className="h-5 w-5" />
                                     </button>
-                                    <button onClick={() => setSubjectToDelete(subject)} className="text-red-600 hover:text-red-900 dark:text-red-400 dark:hover:text-red-300" title="Delete Subject">
+                                    <button onClick={() => setSubjectToDelete(subject)} aria-label={`Delete ${subject.name}`} aria-haspopup="dialog" className="text-red-600 hover:text-red-900 dark:text-red-400 dark:hover:text-red-300" title="Delete Subject">
                                         <TrashIcon className="h-5 w-5" />
                                     </button>
                                 </div>
@@ -204,12 +205,12 @@ const SubjectManager: React.FC<SubjectManagerProps> = ({ academicStructure, onUp
         )}
         
         {subjectToDelete && (
-            <ConfirmationModal
-                isOpen={!!subjectToDelete}
+            <SettingsDeleteDialog
                 onClose={() => setSubjectToDelete(null)}
                 onConfirm={handleDeleteSubject}
                 title="Delete Subject"
-                message={`Are you sure you want to delete "${subjectToDelete.name}"? This may affect existing class groups and teacher specialties.`}
+                removed={[subjectToDelete.name, 'Weekly periods and overrides saved on this subject']}
+                linked={linkedRecords(subjectToDelete.id)}
             />
         )}
     </div>

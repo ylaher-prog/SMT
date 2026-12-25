@@ -1,16 +1,17 @@
 import React, { useState } from 'react';
-import type { CpdCourse } from '../types';
+import type { CpdCourse, TeacherCpdRecord } from '../types';
 import { PlusIcon, PencilIcon, TrashIcon } from './Icons';
 import AddEditCpdCourseModal from './AddEditCpdCourseModal';
-import ConfirmationModal from './ConfirmationModal';
+import SettingsDeleteDialog from './SettingsDeleteDialog';
 
 interface CpdManagerProps {
     cpdCourses: CpdCourse[];
     setCpdCourses: React.Dispatch<React.SetStateAction<CpdCourse[]>>;
     currentTenantId: string;
+    teacherCpdRecords: TeacherCpdRecord[];
 }
 
-const CpdManager: React.FC<CpdManagerProps> = ({ cpdCourses, setCpdCourses, currentTenantId }) => {
+const CpdManager: React.FC<CpdManagerProps> = ({ cpdCourses, setCpdCourses, currentTenantId, teacherCpdRecords }) => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [courseToEdit, setCourseToEdit] = useState<CpdCourse | null>(null);
     const [courseToDelete, setCourseToDelete] = useState<CpdCourse | null>(null);
@@ -62,7 +63,7 @@ const CpdManager: React.FC<CpdManagerProps> = ({ cpdCourses, setCpdCourses, curr
                                     <td className="px-4 py-2">
                                         <div className="flex items-center gap-2">
                                             <button onClick={() => { setCourseToEdit(course); setIsModalOpen(true); }}><PencilIcon className="w-4 h-4 text-brand-accent"/></button>
-                                            <button onClick={() => setCourseToDelete(course)}><TrashIcon className="w-4 h-4 text-red-500"/></button>
+                                            <button onClick={() => setCourseToDelete(course)} aria-label={`Delete ${course.title}`} aria-haspopup="dialog"><TrashIcon className="w-4 h-4 text-red-500"/></button>
                                         </div>
                                     </td>
                                 </tr>
@@ -81,12 +82,13 @@ const CpdManager: React.FC<CpdManagerProps> = ({ cpdCourses, setCpdCourses, curr
                 />
             )}
             {courseToDelete && (
-                <ConfirmationModal 
-                    isOpen={!!courseToDelete}
+                <SettingsDeleteDialog
                     onClose={() => setCourseToDelete(null)}
                     onConfirm={handleDelete}
                     title="Delete CPD Course"
-                    message="Are you sure you want to delete this course? This might affect existing teacher records."
+                    removed={[courseToDelete.title]}
+                    linked={teacherCpdRecords.some(row => row.courseId === courseToDelete.id)
+                        ? [`Teacher CPD records (${teacherCpdRecords.filter(row => row.courseId === courseToDelete.id).length}) · records remain and their course references need review`] : []}
                 />
             )}
         </>

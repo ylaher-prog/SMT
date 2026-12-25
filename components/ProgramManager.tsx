@@ -3,7 +3,7 @@ import React, { useState, useMemo } from 'react';
 import type { Program, AcademicStructure } from '../types';
 import { PlusIcon, PencilIcon, TrashIcon } from './Icons';
 import AddEditProgramModal from './AddEditProgramModal';
-import ConfirmationModal from './ConfirmationModal';
+import SettingsDeleteDialog from './SettingsDeleteDialog';
 
 interface ProgramManagerProps {
     programs: Program[];
@@ -66,7 +66,7 @@ const ProgramManager: React.FC<ProgramManagerProps> = ({ programs, setPrograms, 
                                     <td className="px-4 py-2">
                                         <div className="flex items-center gap-2">
                                             <button onClick={() => { setProgramToEdit(program); setIsModalOpen(true); }}><PencilIcon className="w-4 h-4 text-brand-accent"/></button>
-                                            <button onClick={() => setProgramToDelete(program)}><TrashIcon className="w-4 h-4 text-red-500"/></button>
+                                            <button onClick={() => setProgramToDelete(program)} aria-label={`Delete ${program.name}`} aria-haspopup="dialog"><TrashIcon className="w-4 h-4 text-red-500"/></button>
                                         </div>
                                     </td>
                                 </tr>
@@ -86,12 +86,16 @@ const ProgramManager: React.FC<ProgramManagerProps> = ({ programs, setPrograms, 
                 />
             )}
             {programToDelete && (
-                <ConfirmationModal 
-                    isOpen={!!programToDelete}
+                <SettingsDeleteDialog
                     onClose={() => setProgramToDelete(null)}
                     onConfirm={handleDelete}
                     title="Delete Program"
-                    message={`Are you sure you want to delete the program "${programToDelete.name}"?`}
+                    removed={[programToDelete.name]}
+                    linked={[
+                        `Academic year: ${programToDelete.academicYear} · programme link removed`,
+                        `Curriculum: ${academicStructure.curricula.find(row => row.id === programToDelete.curriculumId)?.name ?? programToDelete.curriculumId} · programme link removed`,
+                        `Grade: ${programToDelete.grade} · programme link removed`,
+                    ]}
                 />
             )}
         </>

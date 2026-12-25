@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import type { SetupDeletionImpact } from '../utils/setupCatalogue';
+import SettingsDialog from './SettingsDialog';
 
 export default function SetupDeletionDialog({ impact, busy, error, onClose, onConfirm }: {
     impact: SetupDeletionImpact;
@@ -8,28 +9,16 @@ export default function SetupDeletionDialog({ impact, busy, error, onClose, onCo
     onClose: () => void;
     onConfirm: (confirmation: string) => void;
 }) {
-    const dialog = useRef<HTMLDialogElement>(null);
-    const heading = useRef<HTMLHeadingElement>(null);
     const [confirmation, setConfirmation] = useState('');
-    useEffect(() => {
-        dialog.current?.showModal();
-        heading.current?.focus();
-    }, []);
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (!busy && !impact.active && confirmation.trim() === impact.setup.name) onConfirm(confirmation.trim());
     }
 
-    return <dialog ref={dialog} aria-labelledby="delete-setup-title" onCancel={event => {
-        event.preventDefault();
-        if (!busy) onClose();
-    }} className="m-auto max-h-[88vh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 text-slate-900 shadow-lg backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-slate-900 dark:text-white">
+    return <SettingsDialog title={`Delete ${impact.setup.name}?`} busy={busy} onClose={onClose}>
         <form onSubmit={submit} className="space-y-4">
-            <header>
-                <h2 ref={heading} tabIndex={-1} id="delete-setup-title" className="text-lg font-semibold">Delete {impact.setup.name}?</h2>
-                <p className="mt-1 text-sm">This permanently removes this setup and its records. The school portal will no longer be able to use it.</p>
-            </header>
+            <p className="text-sm">This permanently removes this setup and its records from the school portal.</p>
             {impact.active && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
                 This is the active setup. Make another academic setup active before deleting it.
             </p>}
@@ -59,5 +48,5 @@ export default function SetupDeletionDialog({ impact, busy, error, onClose, onCo
                     className="rounded-md bg-red-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Delete permanently</button>
             </div>
         </form>
-    </dialog>;
+    </SettingsDialog>;
 }

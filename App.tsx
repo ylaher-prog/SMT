@@ -101,6 +101,13 @@ function settingsYearFromUrl() {
 
 const App: React.FC = () => {
     const announceSave = useSaveFeedback();
+    useEffect(() => {
+        try {
+            if (sessionStorage.getItem('smt.workspace-reset-completed') !== 'yes') return;
+            sessionStorage.removeItem('smt.workspace-reset-completed');
+            announceSave('Workspace reset', 'saved', 'This browser’s workspace was reset.');
+        } catch { /* Session storage may be unavailable. */ }
+    }, [announceSave]);
     const [activePage, setActivePage] = useState<Page>(() =>
         window.location.pathname.replace(/\/$/, '') === learnerAnalyticsAdminPage ? 'learner-analytics' :
             settingsYearFromUrl() ? 'settings' : 'dashboard');
@@ -471,9 +478,10 @@ const App: React.FC = () => {
             await clearBrowserWorkspace(workspaceAccount);
             localStorage.removeItem('smt.sample-allocation-plan.v1');
             if (!isHostedSandbox) localStorage.removeItem('smt.setup-2027.v1');
+            try { sessionStorage.setItem('smt.workspace-reset-completed', 'yes'); } catch { /* The reset is already complete. */ }
             window.location.reload();
         } catch {
-            window.alert('This browser could not reset the saved workspace.');
+            announceSave('Workspace reset', 'error', 'This browser could not reset the saved workspace.');
         }
     };
 
@@ -505,7 +513,7 @@ const App: React.FC = () => {
     const renderSettings = () => {
         if (!hasPermission(permissions, 'view:settings')) return <p role="status">Settings require Super Admin access.</p>;
         return <Settings initialSetupYear={settingsEntryYear} onSetupYearChange={year => { if (year === '2026' || year === '2027') setSettingsEntryYear(year); }} onOpenAllocations={isSeniorWorkspace ? () => setActivePage('allocations') : undefined} key={currentTenantId} sharedSetup={isHostedSandbox && currentTenantId === seniorPlanScope.tenantId ? academicSetup : undefined}
-                    setupDraft={setupDraft} unsavedSharedSetup={unsavedSharedSetup} teachers={settingsEntryYear === '2026' ? tenantData.teachers : teachers} setTeachers={setAllTeachers} academicStructure={settingsEntryYear === '2026' ? tenantData.academicStructure : academicStructure} setAcademicStructure={setAllAcademicStructure} phaseStructures={settingsEntryYear === '2026' ? tenantData.phaseStructures : phaseStructures} setPhaseStructures={setAllPhaseStructures} classGroups={classGroups} setClassGroups={setAllClassGroups} allocationSettings={allocationSettings} setAllocationSettings={handleSetAllocationSettings} generalSettings={generalSettings} setGeneralSettings={handleSetGeneralSettings} currentUser={currentUser} onResetState={resetStateToDefault} currentAcademicYear={currentAcademicYear} permissions={permissions} auditLog={auditLog} logAction={logAction} allocations={allocations} workloads={workloads} vacancies={vacancies} setVacancies={setAllVacancies} budgets={budgets} currentTenantId={currentTenantId} cpdCourses={cpdCourses} setCpdCourses={setAllCpdCourses} programs={programs} setAllPrograms={setAllPrograms} />;
+                    setupDraft={setupDraft} unsavedSharedSetup={unsavedSharedSetup} teachers={settingsEntryYear === '2026' ? tenantData.teachers : teachers} setTeachers={setAllTeachers} academicStructure={settingsEntryYear === '2026' ? tenantData.academicStructure : academicStructure} setAcademicStructure={setAllAcademicStructure} phaseStructures={settingsEntryYear === '2026' ? tenantData.phaseStructures : phaseStructures} setPhaseStructures={setAllPhaseStructures} classGroups={classGroups} setClassGroups={setAllClassGroups} allocationSettings={allocationSettings} setAllocationSettings={handleSetAllocationSettings} generalSettings={generalSettings} setGeneralSettings={handleSetGeneralSettings} currentUser={currentUser} onResetState={resetStateToDefault} currentAcademicYear={currentAcademicYear} permissions={permissions} auditLog={auditLog} logAction={logAction} allocations={allocations} workloads={workloads} vacancies={vacancies} setVacancies={setAllVacancies} budgets={budgets} currentTenantId={currentTenantId} cpdCourses={cpdCourses} setCpdCourses={setAllCpdCourses} teacherCpdRecords={teacherCpdRecords} programs={programs} setAllPrograms={setAllPrograms} />;
     };
 
     const setTimetableGroups: typeof setAllClassGroups = update => {

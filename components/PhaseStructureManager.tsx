@@ -5,7 +5,7 @@ import React, { useState, useMemo } from 'react';
 import type { PhaseStructure, AcademicStructure, Teacher } from '../types';
 import { PencilIcon, UsersIcon, AcademicCapIcon, ClipboardDocumentListIcon, PlusIcon, TrashIcon } from './Icons';
 import AddEditPhaseStructureModal from './AddEditPhaseStructureModal';
-import ConfirmationModal from './ConfirmationModal';
+import SettingsDeleteDialog from './SettingsDeleteDialog';
 
 interface PhaseStructureManagerProps {
   phaseStructures: PhaseStructure[];
@@ -84,7 +84,7 @@ const PhaseStructureManager: React.FC<PhaseStructureManagerProps> = ({ phaseStru
                                             <button onClick={() => handleEdit(ps)} className="flex items-center gap-1.5 text-sm text-brand-accent hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 font-semibold">
                                                 <PencilIcon className="w-4 h-4" />
                                             </button>
-                                            <button onClick={() => setPhaseToDelete(ps)} className="flex items-center gap-1.5 text-sm text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300 font-semibold">
+                                            <button onClick={() => setPhaseToDelete(ps)} aria-label={`Delete ${ps.phase}`} aria-haspopup="dialog" className="flex items-center gap-1.5 text-sm text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300 font-semibold">
                                                 <TrashIcon className="w-4 h-4" />
                                             </button>
                                         </div>
@@ -129,12 +129,14 @@ const PhaseStructureManager: React.FC<PhaseStructureManagerProps> = ({ phaseStru
                 />
             )}
             {phaseToDelete && (
-                 <ConfirmationModal
-                    isOpen={!!phaseToDelete}
+                 <SettingsDeleteDialog
                     onClose={() => setPhaseToDelete(null)}
                     onConfirm={handleDeleteConfirm}
                     title="Delete Phase"
-                    message={`Are you sure you want to delete the "${phaseToDelete.phase}" phase? This action cannot be undone.`}
+                    removed={[phaseToDelete.phase, 'Phase links to grades and curricula']}
+                    linked={phaseToDelete.phaseHeadId ? [
+                        `Phase Head: ${teachers.find(teacher => teacher.id === phaseToDelete.phaseHeadId)?.fullName ?? phaseToDelete.phaseHeadId} · assignment removed with the phase`,
+                    ] : []}
                 />
             )}
         </>

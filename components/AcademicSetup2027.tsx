@@ -7,7 +7,8 @@ import { readCsv } from '../utils/readCsv';
 import SubjectPeriodsFields, { type SubjectPeriodInput } from './SubjectPeriodsFields';
 import GroupFields2027 from './GroupFields2027';
 import MultiSelectFilter from './MultiSelectFilter';
-import ConfirmationModal from './ConfirmationModal';
+import SettingsDeleteDialog, { DeletionImpact, DeleteDialogActions } from './SettingsDeleteDialog';
+import { setupEntryRemoval } from '../utils/setupRemovalImpact';
 import { useSaveFeedback } from './SaveFeedback';
 import ProgrammeRules2027 from './ProgrammeRules2027';
 import { AcademicColourLabel } from './AcademicColours';
@@ -23,7 +24,7 @@ import { hierarchyRoot, reportingPositionLabels, updateHierarchyPosition } from 
 import { setupViewColumns } from './setupTableColumns2027';
 import SettingsActions from './SettingsActions';
 import SettingsDialog from './SettingsDialog';
-import { CheckIcon } from './Icons';
+import { CheckIcon, TrashIcon } from './Icons';
 
 const button = 'rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
 const primary = 'rounded-md bg-brand-navy px-3 py-2 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-brand-primary';
@@ -68,7 +69,7 @@ async function readSavedSetup(response: Response): Promise<Setup2027> {
     return normalizeAcademicSetup(result);
 }
 
-function SetupTable({ name, data, busy, onChange, onSavePosition, onImport, validateImport, onRemoveGrade, onRemoveCurriculum, onRemoveAll, downloadCsv, actions }: {
+function SetupTable({ name, data, busy, onChange, onSavePosition, onImport, validateImport, onRemoveEntry, onRemoveAll, downloadCsv, actions }: {
     name: CollectionName;
     data: SetupData;
     busy: boolean;
@@ -76,8 +77,7 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onImport, vali
     onSavePosition: (row: SetupRow, previousCode?: string) => Promise<SaveResult>;
     onImport: (csv: string) => Promise<string[] | undefined>;
     validateImport: (rows: string[][]) => { summary?: string; issues?: CsvIssue[] };
-    onRemoveGrade: (grade: string, replacement?: string) => Promise<EntryRemoval>;
-    onRemoveCurriculum: (id: string) => Promise<EntryRemoval>;
+    onRemoveEntry: (collection: CollectionName, row: SetupRow, replacement?: string) => Promise<EntryRemoval>;
     onRemoveAll: (collection: RemovableCollection, clearGradeLinks: boolean) => Promise<SaveResult>;
     downloadCsv: (name: string, csv: string) => void;
     actions?: ReactNode;
@@ -92,10 +92,12 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onImport, vali
     const [page, setPage] = useState(0);
     const [replacementGrade, setReplacementGrade] = useState('');
     const [entryRemoval, setEntryRemoval] = useState<EntryRemoval>();
-    const [curriculumToRemove, setCurriculumToRemove] = useState<SetupRow>();
-    const [removingGrade, setRemovingGrade] = useState(false);
+    const [entryToRemove, setEntryToRemove] = useState<SetupRow>();
+    const [removing, setRemoving] = useState(false);
     const [editor, setEditor] = useState<SetupEditor>();
     const viewColumns = useMemo(() => setupViewColumns(name, data), [name, data]);
+    const removalImpact = entryToRemove && setupEntryRemoval(data, name, entryToRemove, replacementGrade || undefined);
+    const replacingGrade = name === 'grades' && entryToRemove && gradeReferences(data, entryToRemove.Grade).length > 0;
     const gradeBlockers = confirmRemoveAll && name === 'grades' ? baseItemRemovalBlockers(data, 'grades') : [];
     const clearGradeLinks = gradeBlockers.length > 0;
     const deletesRecords = name === 'subjects' || name === 'groups' || name === 'teachers';
@@ -404,6 +406,12 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onImport, vali
         setEntryRemoval(undefined);
     }
 
+    function requestRemoval(row: SetupRow) {
+        setReplacementGrade('');
+        setEntryRemoval(undefined);
+        setEntryToRemove(row);
+    }
+
     const editorForm = editor && (
         <form onSubmit={saveRow}>
             {name === 'groups' && <GroupFields2027 data={data} row={editor.row} onChange={row => setEditor({ ...editor, row })} />}
@@ -439,45 +447,15 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onImport, vali
             </div>}
             {gradeLinks.length > 0 && <div className="mt-4 space-y-2">
                 <p className="text-sm">This grade is used in {gradeLinks.join(', ')}. Choose a replacement to move the links and remove the old grade.</p>
-                <label className="block max-w-sm text-sm font-medium">Replacement grade
-                    <select className={fieldStyle} value={replacementGrade} onChange={event => {
-                        setReplacementGrade(event.target.value);
-                        setEntryRemoval(undefined);
-                    }}>
-                        <option value="">Choose a grade</option>
-                        {data.grades.filter(row => row.Grade !== editedGrade).map(row => <option key={row.Grade}>{row.Grade}</option>)}
-                    </select>
-                </label>
             </div>}
-            {removingGrade && <p role="status" className="mt-3 text-sm">Saving grade change…</p>}
             {entryRemoval?.ok === false && <div className="mt-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
                 <p role="alert">{entryRemoval.message}</p>
             </div>}
             <div className="mt-4 flex flex-wrap gap-2">
                 <button className={primary} type="submit" disabled={gradeLinks.length > 0 || Boolean(phaseNeedsSelections)}>{name === 'positions' ? 'Save position' : 'Apply entry'}</button>
                 <button className={button} type="button" onClick={closeEditor}>Cancel</button>
-                {editor.index >= 0 && !managed && <button className={button} type="button"
-                    disabled={removingGrade || (gradeLinks.length > 0 && !replacementGrade)} onClick={async () => {
-                        if (editedGrade) {
-                            setEntryRemoval(undefined);
-                            setRemovingGrade(true);
-                            try {
-                                const result = await onRemoveGrade(editedGrade, replacementGrade || undefined);
-                                setEntryRemoval(result);
-                                if (result.ok) setEditor(undefined);
-                            } finally {
-                                setRemovingGrade(false);
-                            }
-                            return;
-                        }
-                        if (name === 'curricula') {
-                            setEntryRemoval(undefined);
-                            setCurriculumToRemove(data.curricula[editor.index]);
-                            return;
-                        }
-                        onChange(data[name].filter((_, index) => index !== editor.index));
-                        setEditor(undefined);
-                    }}>{gradeLinks.length ? 'Replace and remove grade' : 'Remove entry'}</button>}
+                {editor.index >= 0 && !managed && <button className={button} type="button" aria-haspopup="dialog"
+                    onClick={() => requestRemoval(data[name][editor.index])}>{gradeLinks.length ? 'Replace and remove grade' : 'Remove entry'}</button>}
             </div>
         </form>
     );
@@ -523,9 +501,10 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onImport, vali
             {removalResult && <p role={removalResult.ok ? 'status' : 'alert'} className={`border-b border-slate-200 px-4 py-3 text-sm dark:border-slate-700 ${removalResult.ok ? '' : 'text-red-800 dark:text-red-200'}`}>
                 {removalResult.ok ? `${title} cleared.` : removalResult.message}
             </p>}
-            {confirmRemoveAll && canRemoveAll && <ConfirmationModal isOpen onClose={() => setConfirmRemoveAll(false)}
+            {confirmRemoveAll && canRemoveAll && <SettingsDeleteDialog onClose={() => { setConfirmRemoveAll(false); setRemovalResult(undefined); }} busy={busy || removing}
+                error={removalResult?.ok === false ? removalResult.message : undefined}
                 title={deletesRecords ? `${removeAllLabel}?` : `Remove all ${title.toLowerCase()}?`}
-                message={clearGradeLinks
+                removed={[clearGradeLinks
                     ? `Remove all ${data.grades.length} grades and clear grade links in ${gradeBlockers.join(', ')}? Programmes, subjects, classes and allocations are kept. Import the corrected grades, then assign the grade links again.`
                     : name === 'subjects'
                     ? `Delete every subject (${data.subjects.length}), including any hidden by filters? This clears subject links from programmes, class groups and teachers, and deletes all subject allocations (${data.allocations.length}). The programme, class group and teacher records are kept.`
@@ -533,12 +512,31 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onImport, vali
                     ? `Delete every group (${data.groups.length}), including any hidden by filters? This also deletes their allocations (${data.allocations.length}). You can then import new groups using the Groups template.`
                     : name === 'teachers'
                     ? `Delete every teacher (${data.teachers.length}), including any hidden by filters? This deletes their allocations (${data.allocations.length}) and clears Phase Head assignments (${data.phases.filter(phase => phase.Lead).length}). The phases and groups are kept.`
-                    : `Remove all ${data[name].length} ${data[name].length === 1 ? 'entry' : 'entries'} in this table, including rows hidden by filters?`}
-                confirmButtonText={clearGradeLinks ? 'Clear grade links and remove all' : deletesRecords ? removeAllLabel : 'Remove all entries'} onConfirm={async () => {
-                    setConfirmRemoveAll(false);
+                    : `Remove all ${data[name].length} ${data[name].length === 1 ? 'entry' : 'entries'} in this table, including rows hidden by filters?`]}
+                linked={name === 'subjects' ? [
+                    `Programme subject links (${data.programmes.filter(row => row.SubjectCodes).length} programmes) · cleared`,
+                    `Group subject links (${data.groups.filter(row => row.Subjects).length} groups) · cleared`,
+                    `Teacher subject links (${data.teachers.filter(row => row.TeachingSubjects || row.LeadSubjects).length} teachers) · cleared`,
+                    `Department subject links (${data.departments.filter(row => row.Subjects).length} departments) · cleared`,
+                    `Allocations (${data.allocations.length}) · deleted`,
+                ] : name === 'groups' ? [
+                    `Programme links (${data.groups.filter(row => row.Programme).length} groups) · removed with the groups`,
+                    `Allocations (${data.allocations.length}) · deleted`,
+                ] : name === 'teachers' ? [
+                    `Department memberships and head assignments (${data.teachers.filter(row => row.Departments || row.HeadDepartments).length} teachers) · removed with the teachers`,
+                    `Phase Head assignments (${data.phases.filter(row => row.Lead).length}) · cleared`,
+                    `Allocations (${data.allocations.length}) · deleted`,
+                ]
+                    : isBaseItem(name) ? baseItemRemovalBlockers(data, name) : []}
+                blocked={isBaseItem(name) && name !== 'grades' && baseItemRemovalBlockers(data, name).length > 0
+                    ? 'Update the listed links before removing these records.' : undefined}
+                confirmLabel={clearGradeLinks ? 'Clear grade links and remove all' : deletesRecords ? removeAllLabel : 'Remove all entries'} onConfirm={async () => {
+                    setRemoving(true);
                     const result = await onRemoveAll(name, clearGradeLinks);
+                    setRemoving(false);
                     setRemovalResult(result);
                     if (result.ok) {
+                        setConfirmRemoveAll(false);
                         setQuery('');
                         setFilters({});
                         setPage(0);
@@ -568,21 +566,33 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onImport, vali
                 ))}
             </div>}
             {actions && <div className="border-b border-slate-200 px-4 py-3 dark:border-slate-700">{actions}</div>}
-            {editor && <SettingsDialog compact={isBaseItem(name)} busy={busy || removingGrade}
-                title={curriculumToRemove ? `Remove ${curriculumToRemove.CurriculumName}?` : `${editor.index < 0 ? 'New' : 'Edit'} ${name === 'teachers' ? 'teacher' : 'entry'}`}
-                onClose={curriculumToRemove ? () => setCurriculumToRemove(undefined) : closeEditor}>
-                {curriculumToRemove ? <div className="space-y-4">
-                    <p className="text-sm text-slate-700 dark:text-slate-300">This clears the curriculum from linked subjects and removes its Programme Rules. The subjects and their existing programme links are kept.</p>
-                    <div className="flex flex-wrap gap-2">
-                        <button type="button" className="rounded-md bg-red-700 px-3 py-2 text-sm font-semibold text-white hover:bg-red-800" onClick={async () => {
-                            setCurriculumToRemove(undefined);
-                            const result = await onRemoveCurriculum(curriculumToRemove.ID);
+            {(editor || entryToRemove) && <SettingsDialog compact={isBaseItem(name) || Boolean(removalImpact)} busy={busy || removing}
+                title={removalImpact ? `Remove ${removalImpact.label}?` : `${editor?.index === -1 ? 'New' : 'Edit'} ${name === 'teachers' ? 'teacher' : 'entry'}`}
+                onClose={entryToRemove ? () => setEntryToRemove(undefined) : closeEditor}>
+                {entryToRemove && removalImpact ? <>
+                    <DeletionImpact {...removalImpact} error={entryRemoval?.ok === false ? entryRemoval.message : undefined} />
+                    {replacingGrade && <label className="mt-4 block text-sm font-medium">Replacement grade
+                        <select className={fieldStyle} value={replacementGrade} onChange={event => {
+                            setReplacementGrade(event.target.value);
+                            setEntryRemoval(undefined);
+                        }}>
+                            <option value="">Choose a replacement grade</option>
+                            {data.grades.filter(row => row.Grade !== entryToRemove.Grade).map(row => <option key={row.Grade}>{row.Grade}</option>)}
+                        </select>
+                    </label>}
+                    <DeleteDialogActions busy={busy || removing} blocked={Boolean(removalImpact.blocked)}
+                        confirmLabel={name === 'curricula' ? 'Remove curriculum' : replacingGrade ? 'Confirm replacement and removal' : 'Confirm removal'}
+                        onClose={() => setEntryToRemove(undefined)} onConfirm={async () => {
+                            setRemoving(true);
+                            const result = await onRemoveEntry(name, entryToRemove, replacementGrade || undefined);
+                            setRemoving(false);
                             setEntryRemoval(result);
-                            if (result.ok) setEditor(undefined);
-                        }}>Remove curriculum</button>
-                        <button type="button" className={button} onClick={() => setCurriculumToRemove(undefined)}>Cancel</button>
-                    </div>
-                </div> : editorForm}
+                            if (result.ok) {
+                                setEntryToRemove(undefined);
+                                setEditor(undefined);
+                            }
+                        }} />
+                </> : editorForm}
             </SettingsDialog>}
             {entryRemoval?.ok && entryRemoval.confirmation && <p role="status" className="border-b border-slate-200 px-4 py-3 text-sm dark:border-slate-700">{entryRemoval.confirmation}</p>}
             <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${title} table`}>
@@ -642,6 +652,11 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onImport, vali
                                     <button type="button" className="rounded-md border border-slate-300 px-3 py-1.5 font-medium text-brand-primary hover:bg-slate-100 dark:border-slate-600 dark:text-rose-300 dark:hover:bg-slate-800"
                                         aria-label={`Edit ${row[primaryField]}`} aria-haspopup="dialog"
                                         onClick={() => openEditor(index, row)}>Edit</button>
+                                    {(!automated || programmeModes(data, row) === undefined) && <button type="button"
+                                        className="ml-1 inline-flex rounded-md p-2 align-middle text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950"
+                                        aria-label={`Delete ${row[primaryField]}`} title="Delete" aria-haspopup="dialog" onClick={() => requestRemoval(row)}>
+                                        <TrashIcon className="h-4 w-4" aria-hidden="true" />
+                                    </button>}
                                 </td>
                             </tr>
                         ))}
@@ -812,31 +827,40 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
         }
     }
 
-    async function deleteGrade(grade: string, replacement?: string): Promise<EntryRemoval> {
+    async function removeEntry(collection: CollectionName, row: SetupRow, replacement?: string): Promise<EntryRemoval> {
         setError('');
         setSaveError('');
         setStepNotice('');
         try {
-            const result = await save(false, removeGrade(data, grade, replacement), data, false);
-            return result.ok ? { ...result, confirmation: replacement ?
-                `${grade} removed. Links moved to ${replacement}.` : `${grade} removed.` } : result;
+            if (!data[collection].includes(row)) throw new Error('This entry changed. Reopen it before removing it.');
+            const impact = setupEntryRemoval(data, collection, row, replacement);
+            if (impact.blocked) throw new Error(impact.blocked);
+            let next: SetupData;
+            if (collection === 'grades') next = removeGrade(data, row.Grade, replacement);
+            else if (collection === 'curricula') next = removeCurriculum(data, row.ID);
+            else {
+                next = { ...data, [collection]: data[collection].filter(item => item !== row) };
+                if (collection === 'departments') {
+                    next.teachers = data.teachers.map(teacher => ({
+                        ...teacher,
+                        HeadDepartments: splitValues(teacher.HeadDepartments).filter(code => code !== row.Code).join(';'),
+                        Departments: splitValues(teacher.Departments).filter(code => code !== row.Code).join(';'),
+                    }));
+                }
+                if (collection === 'subjects') {
+                    next.departments = data.departments.map(department => ({
+                        ...department, Subjects: splitValues(department.Subjects).filter(code => code !== row.CourseCode).join(';'),
+                    }));
+                }
+            }
+            const result = await save(false, next, data, false);
+            if (!result.ok) return result;
+            const confirmation = replacement && collection === 'grades'
+                ? `${impact.label} removed. Links moved to ${replacement}.` : `${impact.label} removed and saved.`;
+            announceSave('Academic Setup', 'saved', confirmation);
+            return { ok: true, confirmation };
         } catch (cause) {
-            const message = cause instanceof Error ? cause.message : 'The grade could not be removed.';
-            announceSave('Academic Setup', 'error', message);
-            return { ok: false, message };
-        }
-    }
-
-    async function deleteCurriculum(id: string): Promise<EntryRemoval> {
-        setError('');
-        setSaveError('');
-        setStepNotice('');
-        try {
-            const name = data.curricula.find(row => row.ID === id)?.CurriculumName;
-            const result = await save(false, removeCurriculum(data, id), data, false);
-            return result.ok ? { ...result, confirmation: `${name} removed and saved.` } : result;
-        } catch (cause) {
-            const message = cause instanceof Error ? cause.message : 'The curriculum could not be removed.';
+            const message = cause instanceof Error ? cause.message : 'The entry could not be removed.';
             announceSave('Academic Setup', 'error', message);
             return { ok: false, message };
         }
@@ -859,22 +883,23 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
         setError('');
         setSaveError('');
         setStepNotice('');
-        if (collection === 'subjects') return save(false, clearSubjectsAndLinks(data), data, false);
-        if (collection === 'groups') return save(false, { ...data, groups: [], allocations: [] }, data, false);
-        if (collection === 'teachers') return save(false, {
-            ...data,
-            teachers: [],
-            allocations: [],
-            phases: data.phases.map(phase => phase.Lead ? { ...phase, Lead: '' } : phase),
-        }, data, false);
-        if (collection === 'grades' && clearGradeLinks) return save(false, clearGradesAndLinks(data), data, false);
-        const blockers = baseItemRemovalBlockers(data, collection);
-        if (blockers.length) {
-            const message = `Some ${collectionLabels[collection].toLowerCase()} are still linked to ${blockers.join(', ')}. Update or remove those links first.`;
+        const blockers = isBaseItem(collection) ? baseItemRemovalBlockers(data, collection) : [];
+        if (blockers.length && !(collection === 'grades' && clearGradeLinks)) {
+            const message = `Some ${collection} are still linked to ${blockers.join(', ')}. Update or remove those links first.`;
             announceSave('Academic Setup', 'error', message);
             return { ok: false, message };
         }
-        return save(false, { ...data, [collection]: [] }, data, false);
+        const next = collection === 'subjects' ? clearSubjectsAndLinks(data)
+            : collection === 'groups' ? { ...data, groups: [], allocations: [] }
+            : collection === 'teachers' ? {
+                ...data, teachers: [], allocations: [],
+                phases: data.phases.map(phase => phase.Lead ? { ...phase, Lead: '' } : phase),
+            }
+            : collection === 'grades' && clearGradeLinks ? clearGradesAndLinks(data)
+            : { ...data, [collection]: [] };
+        const result = await save(false, next, data, false);
+        if (result.ok) announceSave('Academic Setup', 'saved', `Removed ${data[collection].length} ${collection} and saved the setup.`);
+        return result;
     }
 
     function prepareImport(name: CollectionName, rows: string[][]) {
@@ -1047,7 +1072,7 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
                         {stepIndex === 0 && baseTable === 'programmeRules' && <ProgrammeRules2027 data={data}
                             onApply={(next, message) => { setSaveError(''); setData(next); setStepNotice(message); setError(''); setNotice(''); }} />}
                         {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">
-                                <SetupTable name={name} data={data} busy={busy} onSavePosition={savePosition} onRemoveGrade={deleteGrade} onRemoveCurriculum={deleteCurriculum} onRemoveAll={removeAllRows} onImport={csv => importStep(name, csv)} validateImport={rows => validateImport(name, rows)} downloadCsv={downloadCsv}
+                                <SetupTable name={name} data={data} busy={busy} onSavePosition={savePosition} onRemoveEntry={removeEntry} onRemoveAll={removeAllRows} onImport={csv => importStep(name, csv)} validateImport={rows => validateImport(name, rows)} downloadCsv={downloadCsv}
                                     actions={name === 'programmes' || name === 'phases' || name === 'teachers' ? (
                                         <div className="space-y-3">
                                             <div className="flex flex-wrap items-center gap-2">

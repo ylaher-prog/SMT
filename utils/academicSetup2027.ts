@@ -134,8 +134,8 @@ export const splitValues = (value = '') => value.split(';').map(item => item.tri
 
 export type BaseItemCollection = 'years' | 'curricula' | 'grades' | 'modes';
 
-export function baseItemRemovalBlockers(data: SetupData, collection: BaseItemCollection): string[] {
-    const selected = new Set(data[collection].map(row => row[setupCollections[collection].primary]));
+export function baseItemRemovalBlockers(data: SetupData, collection: BaseItemCollection, rows = data[collection]): string[] {
+    const selected = new Set(rows.map(row => row[setupCollections[collection].primary]));
     const hasListEntry = (value: string | undefined) => splitValues(value).some(item => selected.has(item));
     const hasPeriod = (value: string | undefined) => [...periodLimits(value).keys()].some(mode => selected.has(mode));
     const links: [string, number][] = [];
@@ -144,7 +144,7 @@ export function baseItemRemovalBlockers(data: SetupData, collection: BaseItemCol
             links.push(['programmes', data.programmes.filter(row => selected.has(row.AcademicYear)).length]);
             break;
         case 'curricula': {
-            const names = new Set(data.curricula.map(row => row.CurriculumName));
+            const names = new Set(rows.map(row => row.CurriculumName));
             links.push(['programmes', data.programmes.filter(row => names.has(row.Curriculum)).length],
                 ['subjects', data.subjects.filter(row => splitValues(row.Curricula).some(name => names.has(name))).length],
                 ['phases', data.phases.filter(row => splitValues(row.Curricula).some(name => names.has(name))).length],

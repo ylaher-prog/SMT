@@ -2,13 +2,13 @@ import { AcademicColourLabel } from './AcademicColours';
 
 
 import React, { useState, useMemo, useEffect } from 'react';
-import type { Teacher, AcademicStructure, ClassGroup, Position, PhaseStructure, Subject, AllocationSettings, GeneralSettings, Permission, AuditLog, Curriculum, Vacancy, Budget, TeacherWorkload, TeacherAllocation, CpdCourse, Program } from '../types';
+import type { Teacher, AcademicStructure, ClassGroup, Position, PhaseStructure, Subject, AllocationSettings, GeneralSettings, Permission, AuditLog, Curriculum, Vacancy, Budget, TeacherWorkload, TeacherAllocation, CpdCourse, Program, TeacherCpdRecord } from '../types';
 import { PlusIcon, ArrowUpTrayIcon, PencilIcon, TrashIcon, ArrowDownTrayIcon, CheckIcon, XMarkIcon, ArrowsUpDownIcon, ArrowUpIcon, ArrowDownIcon } from './Icons';
 import AddEditTeacherModal from './AddEditTeacherModal';
 import BulkImportModal from './BulkImportModal';
 import StructureManager from './StructureManager';
 import AddEditClassGroupModal from './AddEditClassGroupModal';
-import ConfirmationModal from './ConfirmationModal';
+import SettingsDeleteDialog from './SettingsDeleteDialog';
 import SubjectManager from './SubjectManager';
 import BulkImportClassGroupsModal from './BulkImportClassGroupsModal';
 import PhaseStructureManager from './PhaseStructureManager';
@@ -66,6 +66,7 @@ interface SettingsProps {
   budgets: Budget[];
   currentTenantId: string;
   cpdCourses: CpdCourse[];
+  teacherCpdRecords: TeacherCpdRecord[];
   setCpdCourses: React.Dispatch<React.SetStateAction<CpdCourse[]>>;
   programs: Program[];
   setAllPrograms: React.Dispatch<React.SetStateAction<Program[]>>;
@@ -128,6 +129,24 @@ const Settings: React.FC<SettingsProps> = (props) => {
   const capacityTeacherIds = new Set(initialAcademicSetup.setup.teacherCapacity.map(item => item.teacherId));
   const capacityTeachers = sharedSetup ? teachers.filter(teacher => capacityTeacherIds.has(teacher.id)) : teachers;
   const setupHasChanges = unsavedSharedSetup;
+
+  function baseItemLinks(field: 'academicYear' | 'grade' | 'mode', value: string) {
+    const counts: [string, number][] = [
+      ['Class groups', setupDraft.classGroups.filter(row => row[field] === value).length],
+    ];
+    if (field === 'academicYear') counts.push(['Programmes', props.programs.filter(row => row.academicYear === value).length]);
+    if (field === 'grade') counts.push(
+      ['Programmes', props.programs.filter(row => row.grade === value).length],
+      ['Subjects', academicStructure.subjects.filter(row => row.grades.includes(value)).length],
+      ['Phases', phaseStructures.filter(row => row.grades.includes(value)).length],
+      ['Teacher grade preferences', teachers.filter(row => row.preferredGrades?.includes(value)).length],
+    );
+    if (field === 'mode') counts.push(
+      ['Subjects', academicStructure.subjects.filter(row => row.modes.includes(value) || row.periodsByMode.some(period => period.mode === value)).length],
+      ['Teacher workload limits or preferences', teachers.filter(row => Object.hasOwn(row.maxPeriodsByMode, value) || row.preferredModes?.includes(value)).length],
+    );
+    return counts.flatMap(([label, count]) => count ? [`${label} (${count}) · records remain and their references need review`] : []);
+  }
 
   const handleDeleteClassGroup = () => {
     if (classGroupToDelete) {
@@ -240,12 +259,12 @@ const Settings: React.FC<SettingsProps> = (props) => {
             {activeAcademicTab === 'baseItems' && hasPermission(permissions, 'edit:settings-base') && (
               <>
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
-                  <StructureManager title="Academic Years" items={[...academicStructure.academicYears].sort().reverse()} onUpdateItems={(items) => handleUpdateStructure('academicYears', items)} itemNoun="academic year" />
+                  <StructureManager title="Academic Years" items={[...academicStructure.academicYears].sort().reverse()} onUpdateItems={(items) => handleUpdateStructure('academicYears', items)} itemNoun="academic year" linkedRecords={value => baseItemLinks('academicYear', value)} />
                   <CurriculumManager academicStructure={academicStructure} onUpdateCurricula={(items: Curriculum[]) => setAcademicStructure(previous => ({
                     ...previous, curricula: [...previous.curricula.filter(item => item.tenantId !== currentTenantId), ...items],
-                  }))} classGroups={setupDraft.classGroups} currentTenantId={currentTenantId}/>
-                  <StructureManager title="Grades" items={grades} onUpdateItems={(items) => handleUpdateStructure('grades', items)} itemNoun="grade" />
-                  <StructureManager title="Modes" allowModeColours items={modes} onUpdateItems={(items) => handleUpdateStructure('modes', items)} itemNoun="mode" />
+                  }))} classGroups={setupDraft.classGroups} programmes={props.programs} phases={phaseStructures} currentTenantId={currentTenantId}/>
+                  <StructureManager title="Grades" items={grades} onUpdateItems={(items) => handleUpdateStructure('grades', items)} itemNoun="grade" linkedRecords={value => baseItemLinks('grade', value)} />
+                  <StructureManager title="Modes" allowModeColours items={modes} onUpdateItems={(items) => handleUpdateStructure('modes', items)} itemNoun="mode" linkedRecords={value => baseItemLinks('mode', value)} />
                 </div>
                 <ProgramManager 
                   programs={programs} 
@@ -259,7 +278,11 @@ const Settings: React.FC<SettingsProps> = (props) => {
             {activeAcademicTab === 'subjects' && hasPermission(permissions, 'edit:settings-subjects') && (
                 <SubjectManager academicStructure={academicStructure} onUpdateSubjects={(items) => setAcademicStructure(previous => ({
                     ...previous, subjects: [...previous.subjects.filter(item => item.tenantId !== currentTenantId), ...items],
-                }))} currentTenantId={currentTenantId} />
+                }))} currentTenantId={currentTenantId} linkedRecords={id => ([
+                    ['Class groups', setupDraft.classGroups.filter(row => row.subjectIds.includes(id)).length],
+                    ['Teacher specialties', teachers.filter(row => row.specialties.includes(id)).length],
+                    ['Allocations', props.allocations.filter(row => row.subjectId === id).length],
+                ] as [string, number][]).flatMap(([label, count]) => count ? [`${label} (${count}) · records remain and their subject references need review`] : [])} />
             )}
 
             {activeAcademicTab === 'capacity' && hasPermission(permissions, 'edit:settings-base') && (
@@ -270,7 +293,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
             )}
 
             {activeAcademicTab === 'cpdCourses' && hasPermission(permissions, 'edit:settings-base') && (
-                <CpdManager cpdCourses={cpdCourses} setCpdCourses={setCpdCourses} currentTenantId={currentTenantId} />
+                <CpdManager cpdCourses={cpdCourses} setCpdCourses={setCpdCourses} teacherCpdRecords={props.teacherCpdRecords} currentTenantId={currentTenantId} />
             )}
 
             {activeAcademicTab === 'classGroups' && hasPermission(permissions, 'edit:settings-classgroups') && (
@@ -310,7 +333,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
                                         <td className="px-4 py-3 text-gray-500 dark:text-gray-400">{cg.grade} &bull; <AcademicColourLabel kind="curriculum" value={cg.curriculumId}>{curriculumMap.get(cg.curriculumId)}</AcademicColourLabel> &bull; <AcademicColourLabel kind="mode" value={cg.mode}>{cg.mode}</AcademicColourLabel></td>
                                         <td className="px-4 py-3 text-gray-500 dark:text-gray-400">{cg.learnerCount}</td>
                                         <td className="px-4 py-3 text-gray-500 dark:text-gray-400" title={cg.subjectIds.map(id => subjectMap.get(id)).join(', ')}>{cg.subjectIds.length} subjects</td>
-                                        <td className="px-4 py-3"><div className="flex items-center space-x-2"><button onClick={() => setClassGroupToEdit(cg)} className="text-brand-accent hover:text-amber-700"><PencilIcon className="h-5 w-5"/></button><button onClick={() => setClassGroupToDelete(cg)} className="text-red-600 hover:text-red-800"><TrashIcon className="h-5 w-5"/></button></div></td>
+                                        <td className="px-4 py-3"><div className="flex items-center space-x-2"><button onClick={() => setClassGroupToEdit(cg)} className="text-brand-accent hover:text-amber-700"><PencilIcon className="h-5 w-5"/></button><button onClick={() => setClassGroupToDelete(cg)} aria-label={`Delete ${cg.name}`} aria-haspopup="dialog" className="text-red-600 hover:text-red-800"><TrashIcon className="h-5 w-5"/></button></div></td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -331,6 +354,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
                     <PositionManager 
                         academicStructure={academicStructure}
                         setAcademicStructure={setAcademicStructure}
+                        teachers={teachers}
                         currentTenantId={currentTenantId}
                     />
                 </div>
@@ -412,8 +436,19 @@ const Settings: React.FC<SettingsProps> = (props) => {
       {(isAddClassGroupModalOpen || classGroupToEdit) && <AddEditClassGroupModal isOpen={true} onClose={() => { setAddClassGroupModalOpen(false); setClassGroupToEdit(null); }} setClassGroups={setClassGroups} academicStructure={academicStructure} existingGroup={classGroupToEdit} currentAcademicYear={currentAcademicYear} currentTenantId={currentTenantId} />}
       {isBulkGroupModalOpen && <BulkImportClassGroupsModal isOpen={isBulkGroupModalOpen} onClose={() => setBulkGroupModalOpen(false)} academicStructure={academicStructure} setClassGroups={setClassGroups} classGroups={classGroups} currentTenantId={currentTenantId} />}
       
-      {classGroupToDelete && <ConfirmationModal isOpen={true} onClose={() => setClassGroupToDelete(null)} onConfirm={handleDeleteClassGroup} title="Delete Class Group" message={`Are you sure you want to delete ${classGroupToDelete.name}? Review associated allocations before saving the academic setup.`} />}
-      {isResetModalOpen && <ConfirmationModal isOpen={isResetModalOpen} onClose={() => setResetModalOpen(false)} onConfirm={onResetState} title="Reset saved workspace" message="Clear the workspace saved in this browser? This action cannot be undone." confirmButtonText="Reset workspace"/>}
+      {classGroupToDelete && <SettingsDeleteDialog onClose={() => setClassGroupToDelete(null)} onConfirm={handleDeleteClassGroup}
+        title="Delete Class Group" removed={[classGroupToDelete.name, 'Subject and timetable links saved on this group']}
+        linked={[
+          `Curriculum: ${curriculumMap.get(classGroupToDelete.curriculumId) ?? classGroupToDelete.curriculumId}`,
+          ...((props.allocations.some(row => row.classGroupId === classGroupToDelete.id))
+            ? [`Allocations (${props.allocations.filter(row => row.classGroupId === classGroupToDelete.id).length}) · records remain and their group references need review`] : []),
+        ]} />}
+      {isResetModalOpen && <SettingsDeleteDialog onClose={() => setResetModalOpen(false)} onConfirm={() => {
+        setResetModalOpen(false);
+        onResetState();
+      }} title="Reset saved workspace" removed={['This browser’s saved workspace and local edits', 'The local sample allocation plan']}
+        linked={['The workspace opens again using its saved Cloudflare data or sample records.']} confirmLabel="Reset workspace" />}
+
     </div>
   );
 };

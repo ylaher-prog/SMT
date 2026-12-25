@@ -1,9 +1,9 @@
 import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
-import React, { useState, useMemo } from 'react';
-import type { Curriculum, AcademicStructure, ClassGroup } from '../types';
+import React, { useState } from 'react';
+import type { Curriculum, AcademicStructure, ClassGroup, PhaseStructure, Program } from '../types';
 import { PlusIcon, PencilIcon, TrashIcon } from './Icons';
-import ConfirmationModal from './ConfirmationModal';
+import SettingsDeleteDialog from './SettingsDeleteDialog';
 import { FormInput, PrimaryButton } from './FormControls';
 import SettingsDialog from './SettingsDialog';
 
@@ -11,24 +11,16 @@ interface CurriculumManagerProps {
   academicStructure: AcademicStructure;
   onUpdateCurricula: (newCurricula: Curriculum[]) => void;
   classGroups: ClassGroup[];
+  programmes: Program[];
+  phases: PhaseStructure[];
   currentTenantId: string;
 }
 
-const CurriculumManager: React.FC<CurriculumManagerProps> = ({ academicStructure, onUpdateCurricula, classGroups, currentTenantId }) => {
+const CurriculumManager: React.FC<CurriculumManagerProps> = ({ academicStructure, onUpdateCurricula, classGroups, programmes, phases, currentTenantId }) => {
   const { curricula, subjects } = academicStructure;
 
   const [editor, setEditor] = useState<{ id?: string; name: string }>();
   const [curriculumToDelete, setCurriculumToDelete] = useState<Curriculum | null>(null);
-
-  const isCurriculumInUse = useMemo(() => {
-    const inUseMap = new Map<string, boolean>();
-    curricula.forEach(c => {
-      const usedInSubjects = subjects.some(s => s.curriculumIds.includes(c.id));
-      const usedInClassGroups = classGroups.some(cg => cg.curriculumId === c.id);
-      inUseMap.set(c.id, usedInSubjects || usedInClassGroups);
-    });
-    return inUseMap;
-  }, [curricula, subjects, classGroups]);
 
   function openEditor(curriculum?: Curriculum) {
     setEditor({ id: curriculum?.id, name: curriculum?.name ?? '' });
@@ -70,7 +62,7 @@ const CurriculumManager: React.FC<CurriculumManagerProps> = ({ academicStructure
                     <button onClick={() => openEditor(curriculum)} aria-label={`Edit ${curriculum.name}`} aria-haspopup="dialog" className="text-brand-accent hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300">
                       <PencilIcon className="w-4 h-4"/>
                     </button>
-                    <button onClick={() => setCurriculumToDelete(curriculum)} className="text-red-600 hover:text-red-900 dark:text-red-400 dark:hover:text-red-300 ml-2">
+                    <button onClick={() => setCurriculumToDelete(curriculum)} aria-label={`Delete ${curriculum.name}`} aria-haspopup="dialog" className="text-red-600 hover:text-red-900 dark:text-red-400 dark:hover:text-red-300 ml-2">
                       <TrashIcon className="w-4 h-4"/>
                     </button>
                   </div>
@@ -92,12 +84,17 @@ const CurriculumManager: React.FC<CurriculumManagerProps> = ({ academicStructure
         </form>
       </SettingsDialog>}
       {curriculumToDelete && (
-        <ConfirmationModal
-          isOpen={!!curriculumToDelete}
+        <SettingsDeleteDialog
           onClose={() => setCurriculumToDelete(null)}
           onConfirm={handleDelete}
           title="Delete Curriculum"
-          message={`Are you sure you want to delete "${curriculumToDelete.name}"? ${isCurriculumInUse.get(curriculumToDelete.id) ? 'This curriculum is currently in use and deleting it may affect subjects and class groups.' : ''}`}
+          removed={[curriculumToDelete.name]}
+          linked={[
+            ['Subjects', subjects.filter(row => row.curriculumIds.includes(curriculumToDelete.id)).length],
+            ['Class groups', classGroups.filter(row => row.curriculumId === curriculumToDelete.id).length],
+            ['Programmes', programmes.filter(row => row.curriculumId === curriculumToDelete.id).length],
+            ['Phases', phases.filter(row => row.curriculumIds.includes(curriculumToDelete.id)).length],
+          ].flatMap(([label, count]) => count ? [`${label} (${count}) · records remain and their curriculum references need review`] : [])}
         />
       )}
     </>

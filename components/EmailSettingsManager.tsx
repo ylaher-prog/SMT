@@ -1,5 +1,6 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import type { GeneralSettings, SenderEmailAccount } from '../types';
+import SettingsDeleteDialog from './SettingsDeleteDialog';
 import { GoogleIcon, CheckCircleIcon } from './Icons';
 
 interface EmailSettingsManagerProps {
@@ -9,6 +10,7 @@ interface EmailSettingsManagerProps {
 
 const EmailSettingsManager: React.FC<EmailSettingsManagerProps> = ({ generalSettings, setGeneralSettings }) => {
     
+    const [confirmDisconnect, setConfirmDisconnect] = useState(false);
     // Derive state from props to ensure UI is always in sync with app state
     const connectedGoogleAccount = useMemo(
         () => generalSettings.senderEmails.find(acc => acc.type === 'google'),
@@ -56,6 +58,13 @@ const EmailSettingsManager: React.FC<EmailSettingsManagerProps> = ({ generalSett
             <h3 className="text-2xl font-semibold tracking-tight text-brand-text-dark dark:text-white">Email Configuration</h3>
             <p className="text-sm text-brand-text-light dark:text-gray-400 mt-1 mb-4">Connect a Google account to authorize the system to send emails on your behalf (e.g., workload reports). The connected account will be set as the default sender.</p>
 
+            {confirmDisconnect && connectedGoogleAccount && <SettingsDeleteDialog title="Disconnect Google account"
+                removed={[connectedGoogleAccount.email]}
+                linked={generalSettings.senderEmails.length > 1 ? ['The first remaining sender becomes the default.'] : ['The workspace sender list will be empty.']}
+                confirmLabel="Disconnect" onClose={() => setConfirmDisconnect(false)} onConfirm={() => {
+                    handleDisconnect();
+                    setConfirmDisconnect(false);
+                }} />}
             <div className="border-t dark:border-slate-700 pt-4">
                 {connectedGoogleAccount ? (
                     <div className="p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800/50 rounded-lg">
@@ -70,7 +79,7 @@ const EmailSettingsManager: React.FC<EmailSettingsManagerProps> = ({ generalSett
                                 </div>
                             </div>
                             <button
-                                onClick={handleDisconnect}
+                                onClick={() => setConfirmDisconnect(true)}
                                 className="px-3 py-1.5 text-sm font-semibold text-red-700 bg-white border border-red-300 rounded-md hover:bg-red-50 dark:bg-slate-700 dark:border-red-600 dark:text-red-300 dark:hover:bg-slate-600"
                             >
                                 Disconnect

@@ -2,7 +2,7 @@ import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
 import React, { useState } from 'react';
 import { PlusIcon, PencilIcon, TrashIcon } from './Icons';
-import ConfirmationModal from './ConfirmationModal';
+import SettingsDeleteDialog from './SettingsDeleteDialog';
 import { FormInput, PrimaryButton } from './FormControls';
 import SettingsDialog from './SettingsDialog';
 
@@ -12,9 +12,10 @@ interface StructureManagerProps {
   onUpdateItems: (newItems: string[]) => void;
   itemNoun?: string;
   allowModeColours?: boolean;
+  linkedRecords?: (value: string) => string[];
 }
 
-const StructureManager: React.FC<StructureManagerProps> = ({ title, items, onUpdateItems, itemNoun = 'item', allowModeColours }) => {
+const StructureManager: React.FC<StructureManagerProps> = ({ title, items, onUpdateItems, itemNoun = 'item', allowModeColours, linkedRecords }) => {
   const [editor, setEditor] = useState<{ index: number; value: string }>();
   const [itemToDelete, setItemToDelete] = useState<string | null>(null);
 
@@ -59,7 +60,7 @@ const StructureManager: React.FC<StructureManagerProps> = ({ title, items, onUpd
                                 <div className="flex items-center">
                                     {allowModeColours && <AcademicColourPicker kind="mode" value={item} label={item} />}
                                     <button onClick={() => openEditor(index, item)} aria-label={`Edit ${item}`} aria-haspopup="dialog" className="text-brand-accent hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"><PencilIcon className="w-4 h-4"/></button>
-                                    <button onClick={() => setItemToDelete(item)} className="text-red-600 hover:text-red-900 dark:text-red-400 dark:hover:text-red-300 ml-2"><TrashIcon className="w-4 h-4"/></button>
+                                    <button onClick={() => setItemToDelete(item)} aria-label={`Delete ${item}`} aria-haspopup="dialog" className="text-red-600 hover:text-red-900 dark:text-red-400 dark:hover:text-red-300 ml-2"><TrashIcon className="w-4 h-4"/></button>
                                 </div>
                             </div>
                         ))}
@@ -80,12 +81,12 @@ const StructureManager: React.FC<StructureManagerProps> = ({ title, items, onUpd
             </form>
         </SettingsDialog>}
         {itemToDelete && (
-            <ConfirmationModal
-                isOpen={!!itemToDelete}
+            <SettingsDeleteDialog
                 onClose={() => setItemToDelete(null)}
                 onConfirm={handleDelete}
                 title={`Delete ${itemNoun}`}
-                message={`Are you sure you want to delete "${itemToDelete}"? This may affect other parts of the system.`}
+                removed={[itemToDelete]}
+                linked={linkedRecords?.(itemToDelete)}
             />
         )}
     </>
