@@ -9,6 +9,7 @@ import GroupFields2027 from './GroupFields2027';
 import MultiSelectFilter from './MultiSelectFilter';
 import SettingsDeleteDialog, { DeletionImpact, DeleteDialogActions } from './SettingsDeleteDialog';
 import { setupEntryRemoval } from '../utils/setupRemovalImpact';
+import { updateProgramme } from '../utils/programmeCodes';
 import { useSaveFeedback } from './SaveFeedback';
 import ProgrammeRules2027 from './ProgrammeRules2027';
 import { AcademicColourLabel } from './AcademicColours';
@@ -69,12 +70,13 @@ async function readSavedSetup(response: Response): Promise<Setup2027> {
     return normalizeAcademicSetup(result);
 }
 
-function SetupTable({ name, data, busy, onChange, onSavePosition, onImport, validateImport, onRemoveEntry, onRemoveAll, downloadCsv, actions }: {
+function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramme, onImport, validateImport, onRemoveEntry, onRemoveAll, downloadCsv, actions }: {
     name: CollectionName;
     data: SetupData;
     busy: boolean;
     onChange: (rows: SetupRow[], head?: { department: string; teacher: string; previousCode?: string }) => void;
     onSavePosition: (row: SetupRow, previousCode?: string) => Promise<SaveResult>;
+    onSaveProgramme: (row: SetupRow, previousCode?: string) => Promise<SaveResult>;
     onImport: (csv: string) => Promise<string[] | undefined>;
     validateImport: (rows: string[][]) => { summary?: string; issues?: CsvIssue[] };
     onRemoveEntry: (collection: CollectionName, row: SetupRow, replacement?: string) => Promise<EntryRemoval>;
@@ -217,6 +219,11 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onImport, vali
         if (name === 'programmes') {
             const subjects = new Map(data.subjects.map(subject => [subject.CourseCode, subject.CourseSubjectName]));
             row.SubjectNames = splitValues(row.SubjectCodes).map(code => subjects.get(code) ?? code).join(';');
+            setEntryRemoval(undefined);
+            const result = await onSaveProgramme(row, data.programmes[editor.index]?.Code);
+            if (result.ok) setEditor(undefined);
+            else setEntryRemoval(result);
+            return;
         }
         onChange(editor.index < 0 ? [...data[name], row] : data[name].map(
             (item, index) => index === editor.index ? row : item,
@@ -266,7 +273,7 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onImport, vali
         const listReference = listReferences[key];
         const reference = key !== primaryField && references[key];
         const value = editor.row[key] ?? '';
-        const fixed = Boolean(managed && ['Code', 'AcademicYear', 'Curriculum', 'Grade'].includes(key)) ||
+        const fixed = Boolean(managed && ['AcademicYear', 'Curriculum', 'Grade'].includes(key)) ||
             (key === 'Grade' && gradeLinks.length > 0);
         const update = (next: string) => {
             const row = { ...editor.row, [key]: next };
@@ -879,6 +886,20 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
         }
     }
 
+    async function saveProgramme(row: SetupRow, previousCode?: string): Promise<SaveResult> {
+        try {
+            const result = await save(false, updateProgramme(data, row, previousCode), data, false);
+            if (result.ok && previousCode && previousCode !== row.Code) {
+                announceSave('Academic Setup', 'saved', `Programme code updated to ${row.Code}. Group, phase and teacher links were kept.`);
+            }
+            return result;
+        } catch (cause) {
+            const message = cause instanceof Error ? cause.message : 'The programme could not be saved.';
+            announceSave('Academic Setup', 'error', message);
+            return { ok: false, message };
+        }
+    }
+
     async function removeAllRows(collection: RemovableCollection, clearGradeLinks: boolean): Promise<SaveResult> {
         setError('');
         setSaveError('');
@@ -996,6 +1017,15 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
                 <div className="flex flex-wrap gap-2">
                     <button className={button} type="button" aria-haspopup="dialog" onClick={() => guide.current?.showModal()}>Setup guide</button>
                     {saveError && <button className={primary} type="button" disabled={busy || !changed} onClick={() => void save()}>Retry save</button>}
+                    {saveError && changed && saved && <button className={button} type="button" disabled={busy} onClick={() => {
+                        if (!window.confirm('Discard all unsaved changes in this academic setup and return to its last saved version?')) return;
+                        setData(saved.data);
+                        setSaveError('');
+                        setError('');
+                        setStepNotice('');
+                        setNotice(`Returned to saved version ${saved.version}.`);
+                        announceSave('Academic Setup', 'saved', 'Unsaved changes discarded. The last saved setup is open.');
+                    }}>Discard unsaved changes</button>}
                 </div>
             </header>
             <dialog ref={guide} aria-labelledby="academic-setup-guide" className="max-h-[85vh] w-[calc(100%-2rem)] max-w-xl rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/50 dark:border-slate-700 dark:bg-slate-900 dark:text-white">
@@ -1072,7 +1102,7 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
                         {stepIndex === 0 && baseTable === 'programmeRules' && <ProgrammeRules2027 data={data}
                             onApply={(next, message) => { setSaveError(''); setData(next); setStepNotice(message); setError(''); setNotice(''); }} />}
                         {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">
-                                <SetupTable name={name} data={data} busy={busy} onSavePosition={savePosition} onRemoveEntry={removeEntry} onRemoveAll={removeAllRows} onImport={csv => importStep(name, csv)} validateImport={rows => validateImport(name, rows)} downloadCsv={downloadCsv}
+                                <SetupTable name={name} data={data} busy={busy} onSavePosition={savePosition} onSaveProgramme={saveProgramme} onRemoveEntry={removeEntry} onRemoveAll={removeAllRows} onImport={csv => importStep(name, csv)} validateImport={rows => validateImport(name, rows)} downloadCsv={downloadCsv}
                                     actions={name === 'programmes' || name === 'phases' || name === 'teachers' ? (
                                         <div className="space-y-3">
                                             <div className="flex flex-wrap items-center gap-2">

@@ -418,6 +418,41 @@ test('generates programmes from curriculum grades and protects existing class li
   });
   await expect(page.getByText('1 imported.', { exact: true })).toBeVisible();
   await expect(subjects.getByText('Live: 6', { exact: true })).toBeVisible();
+
+  await steps.getByRole('button', { name: /Programmes/ }).click();
+  await button('Edit KEEP-P5').click();
+  const editor = page.getByRole('dialog', { name: 'Edit entry' });
+  const code = editor.getByLabel('Programme code', { exact: true });
+  await code.fill('CUR-6-Y27');
+  await button('Apply entry').click();
+  await expect(editor.getByRole('alert')).toContainText('Programme code CUR-6-Y27 is already in use.');
+  await code.fill('RENAMED-P5');
+  await button('Apply entry').click();
+  await expect(editor).toBeHidden();
+  await expect(page.getByRole('cell', { name: 'RENAMED-P5', exact: true })).toBeVisible();
+  const savedProgrammeLinks = () => page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('smt.setup-2027.v1')!).data;
+    return [data.groups[0].Programme, data.phases[0].Programmes, data.teachers[0].Programmes];
+  });
+  expect(await savedProgrammeLinks()).toEqual(['RENAMED-P5', 'RENAMED-P5', 'RENAMED-P5']);
+
+  const programmeUpload = page.getByLabel('Import Programmes CSV', { exact: true });
+  await selectCsv(programmeUpload, {
+    name: 'old-format-programmes.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Code,ProgramName,AcademicYear,Curriculum,Grade\nCSV-P5,Existing Grade 5,2027 SH Jan-Dec,Demo Curriculum,5'),
+  }, false);
+  const renamePreview = page.getByRole('dialog', { name: 'Review CSV import' });
+  await expect(renamePreview.getByRole('alert')).toContainText('Use Original programme code to rename it and keep its links.');
+  await renamePreview.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await selectCsv(programmeUpload, {
+    name: 'programme-rename.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Programme code,Original programme code\nCSV-P5,RENAMED-P5'),
+  });
+  await page.reload();
+  await steps.getByRole('button', { name: /Programmes/ }).click();
+  await expect(page.getByRole('cell', { name: 'CSV-P5', exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'RENAMED-P5', exact: true })).toHaveCount(0);
+  expect(await savedProgrammeLinks()).toEqual(['CSV-P5', 'CSV-P5', 'CSV-P5']);
 });
 
 test('opens each next setup step and saves automatic programme links', async ({ page }) => {
