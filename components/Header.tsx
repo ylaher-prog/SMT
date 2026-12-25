@@ -12,6 +12,7 @@ interface HeaderProps {
     sandboxProfile?: { name: string; role?: string };
     showAcademicFilters: boolean;
     settings?: boolean;
+    hideAcademicYear?: boolean;
     saveLabel?: string;
     setTeachers: React.Dispatch<React.SetStateAction<Teacher[]>>;
     isDarkMode: boolean;
@@ -64,8 +65,8 @@ const Header: React.FC<HeaderProps> = (props) => {
 
   return (
     <>
-      <header className="shrink-0 border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-900 sm:px-6">
-        <div className="flex items-center justify-between gap-3">
+      <header className={`shrink-0 border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-900 sm:px-6 ${props.hideAcademicYear ? 'sm:flex sm:items-center sm:justify-between sm:gap-4' : ''}`}>
+        <div className="flex grow items-center justify-between gap-3">
           <h1 className={`${props.settings ? 'text-3xl' : 'text-2xl'} font-bold tracking-tight text-brand-text-dark dark:text-white`}>{pageTitle}</h1>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             {props.saveLabel && <span className="hidden items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-200 md:inline-flex">
@@ -108,21 +109,21 @@ const Header: React.FC<HeaderProps> = (props) => {
             </div>
           </div>
         </div>
-        {!props.settings && <div className="mt-3 flex flex-wrap gap-x-3 gap-y-2">
+        {!props.settings && (!props.hideAcademicYear || availableTenants.length > 1) && <div className={`mt-3 flex flex-wrap gap-x-3 gap-y-2 ${props.hideAcademicYear ? 'sm:mt-0' : ''}`}>
           {availableTenants.length > 1 && (
-            <label className="grid gap-1 text-xs font-medium text-brand-text-light dark:text-slate-300">
+            <label className={`${props.hideAcademicYear ? 'flex items-center gap-2' : 'grid gap-1'} text-xs font-medium text-brand-text-light dark:text-slate-300`}>
               School
               <select className={fieldClass} value={currentTenantId ?? ''} onChange={event => setCurrentTenantId(event.target.value)}>
                 {availableTenants.map(tenant => <option key={tenant.id} value={tenant.id}>{tenant.name}</option>)}
               </select>
             </label>
           )}
-          <label className="grid gap-1 text-xs font-medium text-brand-text-light dark:text-slate-300">
+          {!props.hideAcademicYear && <label className="grid gap-1 text-xs font-medium text-brand-text-light dark:text-slate-300">
             Academic Year
             <select className={fieldClass} value={currentAcademicYear} onChange={event => setCurrentAcademicYear(event.target.value)}>
               {[...academicStructure.academicYears].sort().reverse().map(year => <option key={year} value={year}>{year === currentAcademicYear ? activeSetupName ?? year : year}</option>)}
             </select>
-          </label>
+          </label>}
           {showAcademicFilters && hasPermission(permissions, 'view:header-phase-filter') && (
             <>
               <label className="grid gap-1 text-xs font-medium text-brand-text-light dark:text-slate-300">

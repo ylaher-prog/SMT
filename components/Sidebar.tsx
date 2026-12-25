@@ -69,7 +69,7 @@ const Sidebar = ({ activePage, setActivePage, permissions, mobileOpen }: Sidebar
   const [operationsOpen, setOperationsOpen] = useState(operationsActive);
   const [wideViewport, setWideViewport] = useState(() => window.matchMedia('(min-width: 1280px)').matches);
   const [expanded, setExpanded] = useState<boolean>();
-  const collapsed = !(expanded ?? (wideViewport && activePage !== 'settings'));
+  const collapsed = !(expanded ?? (wideViewport && activePage !== 'settings' && activePage !== 'allocations'));
   const labelClass = collapsed ? 'lg:sr-only' : '';
   const railButton = collapsed ? 'lg:justify-center lg:px-0' : '';
 

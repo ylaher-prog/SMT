@@ -27,7 +27,7 @@ interface LayoutProps {
   academicStructure: AcademicStructure;
   phaseStructures: PhaseStructure[];
   currentAcademicYear: string;
-    activeSetupName?: string;
+  activeSetupName?: string;
   setCurrentAcademicYear: (year: string) => void;
   permissions: Permission[];
   notifications: Notification[];
@@ -47,6 +47,7 @@ const Layout: React.FC<LayoutProps> = (props) => {
   const { children, activePage, setActivePage, currentUser, setTeachers, isDarkMode, setIsDarkMode, academicStructure, phaseStructures, currentAcademicYear, activeSetupName, setCurrentAcademicYear, permissions, notifications, onUpdateNotifications, selectedPhaseId, setSelectedPhaseId, selectedCurriculum, setSelectedCurriculum, selectedMode, setSelectedMode, tenants, currentTenantId, setCurrentTenantId } = props;
   const [navigationOpen, setNavigationOpen] = useState(false);
   const settings = activePage === 'settings';
+  const matrix = activePage === 'allocations' && Boolean(activeSetupName);
 
   return (
     <div className="flex h-dvh flex-col bg-brand-bg font-sans text-brand-text-dark dark:bg-brand-navy dark:text-gray-300 lg:flex-row">
@@ -78,6 +79,7 @@ const Layout: React.FC<LayoutProps> = (props) => {
           currentUser={currentUser}
           sandboxProfile={props.sandboxProfile}
           settings={settings}
+          hideAcademicYear={matrix}
           saveLabel={settings && props.workspaceSave?.status === 'ready'
             ? (props.workspaceSave.cloud ? 'Workspace synced to Cloudflare' : 'Workspace saved in this browser') : undefined}
           showAcademicFilters={activePage === 'dashboard'}
@@ -104,7 +106,7 @@ const Layout: React.FC<LayoutProps> = (props) => {
         />
         {(!settings || props.workspaceSave?.status === 'conflict') && <div className="border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100 sm:px-6">
           <strong className="mr-2 font-semibold">Sandbox</strong><span>{activePage === 'learner-analytics' ? 'Learner Analytics access' :
-            props.sharedSchool && (activePage === 'allocations' || activePage === 'dashboard') ? '2026 Senior Phase workspace' : 'Sample data.'}</span>
+            matrix ? 'Academic allocations' : props.sharedSchool && (activePage === 'allocations' || activePage === 'dashboard') ? '2026 Senior Phase workspace' : 'Sample data.'}</span>
           {props.workspaceSave && <span aria-live="polite" className="ml-3">
             {props.workspaceSave.status === 'saving' ? (props.workspaceSave.cloud ? 'Syncing workspace…' : 'Saving to this browser…') :
               props.workspaceSave.status === 'error' || props.workspaceSave.status === 'conflict' ? props.workspaceSave.error :
@@ -121,7 +123,7 @@ const Layout: React.FC<LayoutProps> = (props) => {
             }}>Keep this browser’s edits</button>
           </div>}
         </div>}
-        <main className={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-6 lg:p-8 ${settings ? 'dark:bg-slate-950 lg:pt-4' : ''}`}>
+        <main className={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto ${matrix ? 'p-3 sm:p-4' : 'p-4 sm:p-6 lg:p-8'} ${settings ? 'dark:bg-slate-950 lg:pt-4' : ''}`}>
           {children}
         </main>
         <SaveNotifications />
