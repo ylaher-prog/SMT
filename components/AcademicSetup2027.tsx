@@ -22,6 +22,7 @@ import { importSetupTableCsv, nativeImportLabel, writeSetupTableCsv } from '../u
 import { hierarchyRoot, reportingPositionLabels, updateHierarchyPosition } from '../utils/hierarchy2027';
 import { setupViewColumns } from './setupTableColumns2027';
 import SettingsActions from './SettingsActions';
+import SettingsDialog from './SettingsDialog';
 import { CheckIcon } from './Icons';
 
 const button = 'rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
@@ -67,9 +68,10 @@ async function readSavedSetup(response: Response): Promise<Setup2027> {
     return normalizeAcademicSetup(result);
 }
 
-function SetupTable({ name, data, onChange, onSavePosition, onImport, validateImport, onRemoveGrade, onRemoveCurriculum, onRemoveAll, downloadCsv, actions }: {
+function SetupTable({ name, data, busy, onChange, onSavePosition, onImport, validateImport, onRemoveGrade, onRemoveCurriculum, onRemoveAll, downloadCsv, actions }: {
     name: CollectionName;
     data: SetupData;
+    busy: boolean;
     onChange: (rows: SetupRow[], head?: { department: string; teacher: string; previousCode?: string }) => void;
     onSavePosition: (row: SetupRow, previousCode?: string) => Promise<SaveResult>;
     onImport: (csv: string) => Promise<string[] | undefined>;
@@ -148,24 +150,12 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
             return { issues: [...preview.issues, csvError(cause)] };
         }
     }, [preview, validateImport]);
-    const editorHeading = useRef<HTMLHeadingElement>(null);
-    const addDialog = useRef<HTMLDialogElement>(null);
-    const adding = Boolean(editor && editor.index < 0);
-    useEffect(() => {
-        if (!adding) return;
-        const dialog = addDialog.current;
-        if (dialog && !dialog.open) dialog.showModal();
-        return () => dialog?.close();
-    }, [adding]);
     const editing = Boolean(editor);
     const editedGrade = name === 'grades' && editor && editor.index >= 0 ? data.grades[editor.index]?.Grade : undefined;
     const gradeLinks = editedGrade ? gradeReferences(data, editedGrade) : [];
     const phaseNeedsSelections = name === 'phases' && editor && (!editor.row.Curricula || !editor.row.Programmes);
     const subjectProgrammes = name === 'subjects' && editor ? data.programmes.filter(programme =>
         splitValues(programme.SubjectCodes).includes(editor.row.CourseCode?.trim()) || subjectMatchesProgramme(data, editor.row, programme)) : [];
-    useEffect(() => {
-        if (editing) editorHeading.current?.focus();
-    }, [editing]);
 
     const primaryField = setupCollections[name].primary;
     const automated = name === 'programmes' && Boolean(data.programmeRules?.length);
@@ -409,9 +399,13 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
     const weeklyPeriodFields = periodField && <SubjectPeriodsFields modes={data.modes.map(row => row.Mode)}
         entries={weeklyPeriods} onChange={setWeeklyPeriods} teacherLimits={name === 'teachers'} />;
 
+    function closeEditor() {
+        setEditor(undefined);
+        setEntryRemoval(undefined);
+    }
+
     const editorForm = editor && (
-        <form onSubmit={saveRow} className={adding ? 'p-5 sm:p-6' : 'border-y border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/60'}>
-            <h5 id="setup-entry-title" ref={editorHeading} tabIndex={-1} className="mb-4 text-lg font-semibold">{editor.index < 0 ? 'New' : 'Edit'} {name === 'teachers' ? 'teacher' : 'entry'}</h5>
+        <form onSubmit={saveRow}>
             {name === 'groups' && <GroupFields2027 data={data} row={editor.row} onChange={row => setEditor({ ...editor, row })} />}
             {name === 'teachers' && <div className="space-y-5">
                 {teacherFormSections.map(({ title, fields }) => <fieldset key={title} className="min-w-0 border-t border-slate-200 pt-3 dark:border-slate-700">
@@ -424,7 +418,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                     {title === 'Workload' && <div className="mt-3">{weeklyPeriodFields}</div>}
                 </fieldset>)}
             </div>}
-            {name !== 'teachers' && name !== 'groups' && <div className={`grid gap-3 ${adding && isBaseItem(name) ? '' : 'md:grid-cols-2'}`}>
+            {name !== 'teachers' && name !== 'groups' && <div className={`grid gap-3 ${isBaseItem(name) ? '' : 'md:grid-cols-2'}`}>
                 {columns.filter(([key]) => key !== 'SubjectNames' && key !== 'SourceCode' &&
                     (name !== 'phases' || key !== 'Grades') &&
                     (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Periods'].includes(key)))
@@ -461,7 +455,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
             </div>}
             <div className="mt-4 flex flex-wrap gap-2">
                 <button className={primary} type="submit" disabled={gradeLinks.length > 0 || Boolean(phaseNeedsSelections)}>{name === 'positions' ? 'Save position' : 'Apply entry'}</button>
-                <button className={button} type="button" onClick={() => { setEditor(undefined); setEntryRemoval(undefined); }}>Cancel</button>
+                <button className={button} type="button" onClick={closeEditor}>Cancel</button>
                 {editor.index >= 0 && !managed && <button className={button} type="button"
                     disabled={removingGrade || (gradeLinks.length > 0 && !replacementGrade)} onClick={async () => {
                         if (editedGrade) {
@@ -529,15 +523,6 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
             {removalResult && <p role={removalResult.ok ? 'status' : 'alert'} className={`border-b border-slate-200 px-4 py-3 text-sm dark:border-slate-700 ${removalResult.ok ? '' : 'text-red-800 dark:text-red-200'}`}>
                 {removalResult.ok ? `${title} cleared.` : removalResult.message}
             </p>}
-            {curriculumToRemove && <ConfirmationModal isOpen onClose={() => setCurriculumToRemove(undefined)}
-                title={`Remove ${curriculumToRemove.CurriculumName}?`}
-                message="This clears the curriculum from linked subjects and removes its Programme Rules. The subjects and their existing programme links are kept."
-                confirmButtonText="Remove curriculum" onConfirm={async () => {
-                    setCurriculumToRemove(undefined);
-                    const result = await onRemoveCurriculum(curriculumToRemove.ID);
-                    setEntryRemoval(result);
-                    if (result.ok) setEditor(undefined);
-                }} />}
             {confirmRemoveAll && canRemoveAll && <ConfirmationModal isOpen onClose={() => setConfirmRemoveAll(false)}
                 title={deletesRecords ? `${removeAllLabel}?` : `Remove all ${title.toLowerCase()}?`}
                 message={clearGradeLinks
@@ -583,11 +568,22 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                 ))}
             </div>}
             {actions && <div className="border-b border-slate-200 px-4 py-3 dark:border-slate-700">{actions}</div>}
-            {adding ? <dialog ref={addDialog} aria-labelledby="setup-entry-title"
-                className={`m-auto max-h-[88dvh] w-[calc(100%-2rem)] overflow-auto rounded-xl border border-slate-200 bg-white p-0 text-slate-900 backdrop:bg-slate-950/45 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 ${isBaseItem(name) ? 'max-w-lg' : 'max-w-3xl'}`}
-                onCancel={event => { event.preventDefault(); setEditor(undefined); setEntryRemoval(undefined); }}>
-                {editorForm}
-            </dialog> : editorForm}
+            {editor && <SettingsDialog compact={isBaseItem(name)} busy={busy || removingGrade}
+                title={curriculumToRemove ? `Remove ${curriculumToRemove.CurriculumName}?` : `${editor.index < 0 ? 'New' : 'Edit'} ${name === 'teachers' ? 'teacher' : 'entry'}`}
+                onClose={curriculumToRemove ? () => setCurriculumToRemove(undefined) : closeEditor}>
+                {curriculumToRemove ? <div className="space-y-4">
+                    <p className="text-sm text-slate-700 dark:text-slate-300">This clears the curriculum from linked subjects and removes its Programme Rules. The subjects and their existing programme links are kept.</p>
+                    <div className="flex flex-wrap gap-2">
+                        <button type="button" className="rounded-md bg-red-700 px-3 py-2 text-sm font-semibold text-white hover:bg-red-800" onClick={async () => {
+                            setCurriculumToRemove(undefined);
+                            const result = await onRemoveCurriculum(curriculumToRemove.ID);
+                            setEntryRemoval(result);
+                            if (result.ok) setEditor(undefined);
+                        }}>Remove curriculum</button>
+                        <button type="button" className={button} onClick={() => setCurriculumToRemove(undefined)}>Cancel</button>
+                    </div>
+                </div> : editorForm}
+            </SettingsDialog>}
             {entryRemoval?.ok && entryRemoval.confirmation && <p role="status" className="border-b border-slate-200 px-4 py-3 text-sm dark:border-slate-700">{entryRemoval.confirmation}</p>}
             <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${title} table`}>
                 <table className="w-full text-left text-[0.925rem]">
@@ -644,7 +640,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                                     {name === 'modes' && <AcademicColourPicker kind="mode" value={row.Mode} label={row.Mode} />}
                                     {name === 'phases' && <AcademicColourPicker kind="phase" value={row.Code} label={row.Name} />}
                                     <button type="button" className="rounded-md border border-slate-300 px-3 py-1.5 font-medium text-brand-primary hover:bg-slate-100 dark:border-slate-600 dark:text-rose-300 dark:hover:bg-slate-800"
-                                        aria-label={`Edit ${row[primaryField]}`}
+                                        aria-label={`Edit ${row[primaryField]}`} aria-haspopup="dialog"
                                         onClick={() => openEditor(index, row)}>Edit</button>
                                 </td>
                             </tr>
@@ -1051,7 +1047,7 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
                         {stepIndex === 0 && baseTable === 'programmeRules' && <ProgrammeRules2027 data={data}
                             onApply={(next, message) => { setSaveError(''); setData(next); setStepNotice(message); setError(''); setNotice(''); }} />}
                         {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">
-                                <SetupTable name={name} data={data} onSavePosition={savePosition} onRemoveGrade={deleteGrade} onRemoveCurriculum={deleteCurriculum} onRemoveAll={removeAllRows} onImport={csv => importStep(name, csv)} validateImport={rows => validateImport(name, rows)} downloadCsv={downloadCsv}
+                                <SetupTable name={name} data={data} busy={busy} onSavePosition={savePosition} onRemoveGrade={deleteGrade} onRemoveCurriculum={deleteCurriculum} onRemoveAll={removeAllRows} onImport={csv => importStep(name, csv)} validateImport={rows => validateImport(name, rows)} downloadCsv={downloadCsv}
                                     actions={name === 'programmes' || name === 'phases' || name === 'teachers' ? (
                                         <div className="space-y-3">
                                             <div className="flex flex-wrap items-center gap-2">

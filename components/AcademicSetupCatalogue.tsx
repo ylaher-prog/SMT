@@ -9,6 +9,7 @@ import {
 import AcademicSetup2027 from './AcademicSetup2027';
 import SetupDeletionDialog from './SetupDeletionDialog';
 import SettingsActions from './SettingsActions';
+import SettingsDialog from './SettingsDialog';
 import { useSaveFeedback } from './SaveFeedback';
 
 const field = 'mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800';
@@ -35,6 +36,12 @@ export default function AcademicSetupCatalogue() {
     const [busy, setBusy] = useState(false);
     const [ready, setReady] = useState(!hosted);
     const setup = catalogue.setups.find(entry => entry.id === (selected || catalogue.activeId)) ?? catalogue.setups[0];
+    const formTitle = form === 'create' ? 'Create academic setup' : form === 'rename' ? 'Rename academic setup' : 'Edit setup calendar';
+
+    function closeForm() {
+        setForm(undefined);
+        setError('');
+    }
 
     async function load(signal?: AbortSignal) {
         try {
@@ -179,71 +186,73 @@ export default function AcademicSetupCatalogue() {
                 onClose={() => { setReview(undefined); setError(''); }}
                 onConfirm={confirmation => void apply({ action: 'delete', id: review.setup.id, confirmation, reviewed: review.reviewed })} />}
             {!ready && !error && <p role="status">Opening academic setups…</p>}
-            {error && !review && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+            {error && !review && !form && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
             {!ready && error && <button type="button" className={button} onClick={() => void load()}>Try again</button>}
             {notice && <p role="status" className="text-sm">{notice}</p>}
-            {form && <form aria-label={form === 'create' ? 'Create academic setup' : form === 'rename' ? 'Rename academic setup' : 'Edit setup calendar'} onSubmit={submit}
-                className="space-y-4 rounded-lg bg-slate-50 p-4 dark:bg-slate-800">
-                <fieldset disabled={busy || editorPending} className="space-y-4">
-                    {form !== 'calendar' && <label className="block text-sm font-medium">Setup name
-                        <input required maxLength={120} className={field} value={name} onChange={event => setName(event.target.value)} />
-                    </label>}
-                    {form !== 'rename' && <>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <label className="text-sm font-medium">Start date
-                                <input required type="date" className={field} value={calendar.startDate}
-                                    onChange={event => setCalendar({ ...calendar, startDate: event.target.value })} />
-                            </label>
-                            <label className="text-sm font-medium">End date
-                                <input required type="date" className={field} value={calendar.endDate}
-                                    onChange={event => setCalendar({ ...calendar, endDate: event.target.value })} />
-                            </label>
-                        </div>
-                        <fieldset className="space-y-3">
-                            <legend className="text-sm font-semibold">Terms</legend>
-                            {calendar.terms.map((term, index) => <div key={index} className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
-                                {(['name', 'startDate', 'endDate'] as const).map((key, fieldIndex) =>
-                                    <label key={key} className="text-sm font-medium">Term {index + 1} {['name', 'start', 'end'][fieldIndex]}
-                                        <input required type={key === 'name' ? 'text' : 'date'} maxLength={key === 'name' ? 80 : undefined}
-                                            className={field} value={term[key]} onChange={event => setCalendar({
-                                                ...calendar, terms: calendar.terms.map((item, i) => i === index ? { ...item, [key]: event.target.value } : item),
-                                            })} />
-                                    </label>)}
-                                <button type="button" className={button} aria-label={`Remove term ${index + 1}`}
-                                    onClick={() => setCalendar({ ...calendar, terms: calendar.terms.filter((_, i) => i !== index) })}>Remove</button>
-                            </div>)}
-                            <button type="button" className={button} disabled={calendar.terms.length >= 24}
-                                onClick={() => setCalendar({ ...calendar, terms: [...calendar.terms, {
-                                    name: `Term ${calendar.terms.length + 1}`, startDate: '', endDate: '',
-                                }] })}>Add term</button>
-                        </fieldset>
-                        {form === 'create' && <label className="block text-sm font-medium">Copy from a saved setup
-                            <select className={field} value={copyFrom} onChange={event => { setCopyFrom(event.target.value); setCopySections([]); }}>
-                                <option value="">Start with an empty setup</option>
-                                {catalogue.setups.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-                            </select>
+            {form && <SettingsDialog title={formTitle} onClose={closeForm} compact={form === 'rename'} busy={busy}>
+                <form aria-label={formTitle} onSubmit={submit} className="space-y-4">
+                    {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+                    <fieldset disabled={busy || editorPending} className="space-y-4">
+                        {form !== 'calendar' && <label className="block text-sm font-medium">Setup name
+                            <input required maxLength={120} className={field} value={name} onChange={event => setName(event.target.value)} />
                         </label>}
-                    </>}
-                    {form === 'create' && copyFrom && <fieldset className="space-y-2">
-                        <legend className="text-sm font-semibold">Parts to copy</legend>
-                        <p className="text-sm text-slate-600 dark:text-slate-300">
-                            SMT selects required parts automatically. Links to records you leave out are cleared in the copy. Allocations require groups, subjects and teachers.
-                        </p>
-                        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                            {copySectionKeys.map(section => <label key={section} className="flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm dark:border-slate-700">
-                                <input type="checkbox" checked={copySections.includes(section)}
-                                    onChange={event => setCopySections(current => toggleCopySection(current, section, event.target.checked))} />
-                                {copySectionLabels[section]}
-                            </label>)}
+                        {form !== 'rename' && <>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                <label className="text-sm font-medium">Start date
+                                    <input required type="date" className={field} value={calendar.startDate}
+                                        onChange={event => setCalendar({ ...calendar, startDate: event.target.value })} />
+                                </label>
+                                <label className="text-sm font-medium">End date
+                                    <input required type="date" className={field} value={calendar.endDate}
+                                        onChange={event => setCalendar({ ...calendar, endDate: event.target.value })} />
+                                </label>
+                            </div>
+                            <fieldset className="space-y-3">
+                                <legend className="text-sm font-semibold">Terms</legend>
+                                {calendar.terms.map((term, index) => <div key={index} className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
+                                    {(['name', 'startDate', 'endDate'] as const).map((key, fieldIndex) =>
+                                        <label key={key} className="text-sm font-medium">Term {index + 1} {['name', 'start', 'end'][fieldIndex]}
+                                            <input required type={key === 'name' ? 'text' : 'date'} maxLength={key === 'name' ? 80 : undefined}
+                                                className={field} value={term[key]} onChange={event => setCalendar({
+                                                    ...calendar, terms: calendar.terms.map((item, i) => i === index ? { ...item, [key]: event.target.value } : item),
+                                                })} />
+                                        </label>)}
+                                    <button type="button" className={button} aria-label={`Remove term ${index + 1}`}
+                                        onClick={() => setCalendar({ ...calendar, terms: calendar.terms.filter((_, i) => i !== index) })}>Remove</button>
+                                </div>)}
+                                <button type="button" className={button} disabled={calendar.terms.length >= 24}
+                                    onClick={() => setCalendar({ ...calendar, terms: [...calendar.terms, {
+                                        name: `Term ${calendar.terms.length + 1}`, startDate: '', endDate: '',
+                                    }] })}>Add term</button>
+                            </fieldset>
+                            {form === 'create' && <label className="block text-sm font-medium">Copy from a saved setup
+                                <select className={field} value={copyFrom} onChange={event => { setCopyFrom(event.target.value); setCopySections([]); }}>
+                                    <option value="">Start with an empty setup</option>
+                                    {catalogue.setups.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+                                </select>
+                            </label>}
+                        </>}
+                        {form === 'create' && copyFrom && <fieldset className="space-y-2">
+                            <legend className="text-sm font-semibold">Parts to copy</legend>
+                            <p className="text-sm text-slate-600 dark:text-slate-300">
+                                SMT selects required parts automatically. Links to records you leave out are cleared in the copy. Allocations require groups, subjects and teachers.
+                            </p>
+                            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                                {copySectionKeys.map(section => <label key={section} className="flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm dark:border-slate-700">
+                                    <input type="checkbox" checked={copySections.includes(section)}
+                                        onChange={event => setCopySections(current => toggleCopySection(current, section, event.target.checked))} />
+                                    {copySectionLabels[section]}
+                                </label>)}
+                            </div>
+                            <button type="button" className={button} onClick={() => setCopySections([...copySectionKeys])}>Select all parts</button>
+                        </fieldset>}
+                        <div className="flex gap-2">
+                            <button type="submit" className={primary}>{form === 'create' ? 'Create setup' : form === 'rename' ? 'Save name' : 'Save calendar'}</button>
+                            <button type="button" className={button} onClick={closeForm}>Cancel</button>
                         </div>
-                        <button type="button" className={button} onClick={() => setCopySections([...copySectionKeys])}>Select all parts</button>
-                    </fieldset>}
-                    <div className="flex gap-2">
-                        <button type="submit" className={primary}>{form === 'create' ? 'Create setup' : form === 'rename' ? 'Save name' : 'Save calendar'}</button>
-                        <button type="button" className={button} onClick={() => { setForm(undefined); setError(''); }}>Cancel</button>
-                    </div>
-                </fieldset>
-            </form>}
+                    </fieldset>
+                    </form>
+            </SettingsDialog>}
         </section>
         {ready && <div key={setup.id}><AcademicSetup2027 metadata={setup} onPendingChange={setEditorPending} /></div>}
     </div>;

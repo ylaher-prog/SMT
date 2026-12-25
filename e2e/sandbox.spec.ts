@@ -574,6 +574,8 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(phaseHead.getByRole('option')).toHaveText(['Select a Phase Head', 'Example Teacher · T1']);
   const teacherForm = page.locator('form');
   await button('Edit T2').click();
+  const editTeacher = page.getByRole('dialog', { name: 'Edit teacher', exact: true });
+  await expect(editTeacher).toBeVisible();
   const departmentPicker = teacherForm.getByRole('group', { name: 'Employment', exact: true })
     .getByRole('button', { name: 'Department head for', exact: true });
   const teacherPosition = teacherForm.getByRole('combobox', { name: 'Position code', exact: true });
@@ -591,6 +593,8 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(joinedDate).toHaveValue('');
   await teacherForm.getByRole('textbox', { name: 'Teacher name', exact: true }).fill('Classroom Teacher');
   await button('Apply entry').click();
+  await expect(editTeacher).toBeHidden();
+  await expect(page.getByRole('status', { name: 'Save notifications' })).toContainText('Academic Setup saved.');
   await expect(page.getByRole('cell', { name: 'Classroom Teacher', exact: true })).toBeVisible();
   await button('Edit T1').click();
   await departmentPicker.click();
@@ -967,6 +971,13 @@ test('copies selected setup parts, switches the active setup and confirms deleti
   await button('Settings').click();
   await expect(setups.locator('option:checked')).toHaveText('2028 Pilot · 🟢 Active');
   await expect(page.getByText('2028-01-01 to 2028-12-31 · 1 term', { exact: true })).toBeVisible();
+  await button('Setup actions').click();
+  await button('Edit calendar').click();
+  const calendarEditor = page.getByRole('dialog', { name: 'Edit setup calendar' });
+  await expect(calendarEditor.getByLabel('Start date')).toHaveValue('2028-01-01');
+  await page.keyboard.press('Escape');
+  await expect(calendarEditor).toBeHidden();
+  await expect(button('Setup actions')).toBeFocused();
   await button('Setup actions').click();
   await button('Rename setup').click();
   const rename = page.getByRole('form', { name: 'Rename academic setup' });

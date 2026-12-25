@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import type { AcademicStructure, Position, Permission } from '../types';
-import { PlusIcon, PencilIcon, TrashIcon, CheckIcon, XMarkIcon } from './Icons';
+import { PlusIcon, PencilIcon, TrashIcon } from './Icons';
 import ConfirmationModal from './ConfirmationModal';
-import { FormInput, FormSelect } from './FormControls';
+import SettingsDialog from './SettingsDialog';
+import { FormInput, FormSelect, PrimaryButton } from './FormControls';
 
 interface PositionManagerProps {
     academicStructure: AcademicStructure;
@@ -13,48 +14,31 @@ interface PositionManagerProps {
 const PositionManager: React.FC<PositionManagerProps> = ({ academicStructure, setAcademicStructure, currentTenantId }) => {
     const { positions } = academicStructure;
 
-    const [newPositionName, setNewPositionName] = useState('');
-    const [newPositionReportsTo, setNewPositionReportsTo] = useState('none');
-    
-    const [editingPosition, setEditingPosition] = useState<Position | null>(null);
+    const [editor, setEditor] = useState<Position>();
     const [positionToDelete, setPositionToDelete] = useState<Position | null>(null);
 
-    const handleUpdatePositions = (newPositions: Position[]) => {
+    function openEditor(position?: Position) {
+        setEditor(position ? { ...position } : { id: '', name: '', permissions: [], tenantId: currentTenantId });
+    }
+
+    function handleUpdatePositions(newPositions: Position[]) {
         setAcademicStructure(prev => ({ ...prev, positions: newPositions }));
-    };
+    }
 
-    const handleAddPosition = () => {
-        if (!newPositionName.trim()) return;
-        const newPosition: Position = {
-            id: `pos-${Date.now()}`,
-            name: newPositionName.trim(),
-            reportsToId: newPositionReportsTo === 'none' ? undefined : newPositionReportsTo,
-            permissions: [],
-            tenantId: currentTenantId,
+    function saveEntry(event: React.FormEvent) {
+        event.preventDefault();
+        if (!editor || !editor.name.trim()) return;
+        const position = {
+            ...editor,
+            id: editor.id || `pos-${Date.now()}`,
+            name: editor.name.trim(),
+            reportsToId: editor.reportsToId === 'none' ? undefined : editor.reportsToId,
         };
-        handleUpdatePositions([...positions, newPosition]);
-        setNewPositionName('');
-        setNewPositionReportsTo('none');
-    };
+        handleUpdatePositions(editor.id ? positions.map(row => row.id === editor.id ? position : row) : [...positions, position]);
+        setEditor(undefined);
+    }
 
-    const handleStartEdit = (pos: Position) => {
-        setEditingPosition({ ...pos });
-    };
-
-    const handleCancelEdit = () => {
-        setEditingPosition(null);
-    };
-
-    const handleSaveEdit = () => {
-        if (!editingPosition || !editingPosition.name.trim()) return;
-        const updatedPositions = positions.map(p =>
-            p.id === editingPosition.id ? { ...editingPosition, reportsToId: editingPosition.reportsToId === 'none' ? undefined : editingPosition.reportsToId } : p
-        );
-        handleUpdatePositions(updatedPositions);
-        setEditingPosition(null);
-    };
-    
-     const handleDeleteConfirm = () => {
+    const handleDeleteConfirm = () => {
         if (positionToDelete) {
             const updatedPositions = positions.filter(p => p.id !== positionToDelete.id);
             handleUpdatePositions(updatedPositions);
@@ -71,68 +55,39 @@ const PositionManager: React.FC<PositionManagerProps> = ({ academicStructure, se
                 <div className="mt-4 space-y-2">
                     {positions.map(pos => (
                         <div key={pos.id} className="flex items-center gap-2 p-2 rounded-md hover:bg-gray-50 dark:hover:bg-slate-700/50">
-                            {editingPosition?.id === pos.id ? (
-                                <>
-                                    <FormInput
-                                        value={editingPosition.name}
-                                        onChange={(e) => setEditingPosition(p => p ? { ...p, name: e.target.value } : null)}
-                                        className="!mt-0 flex-grow"
-                                    />
-                                    <FormSelect
-                                        value={editingPosition.reportsToId || 'none'}
-                                        onChange={(e) => setEditingPosition(p => p ? { ...p, reportsToId: e.target.value } : null)}
-                                        className="!mt-0 flex-grow"
-                                    >
-                                        <option value="none">-- Reports to Nobody --</option>
-                                        {positions.filter(p => p.id !== editingPosition.id).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                                    </FormSelect>
-                                    <button onClick={handleSaveEdit} className="text-green-500 hover:text-green-700 p-1"><CheckIcon className="w-5 h-5"/></button>
-                                    <button onClick={handleCancelEdit} className="text-red-500 hover:text-red-700 p-1"><XMarkIcon className="w-5 h-5"/></button>
-                                </>
-                            ) : (
-                                <>
-                                    <div className="flex-grow">
-                                        <p className="font-medium text-gray-800 dark:text-gray-200">{pos.name}</p>
-                                        <p className="text-xs text-gray-500 dark:text-gray-400">
-                                            Reports to: {positions.find(p => p.id === pos.reportsToId)?.name || 'N/A'}
-                                        </p>
-                                    </div>
-                                    <button onClick={() => handleStartEdit(pos)} className="text-brand-accent hover:text-amber-700 p-1"><PencilIcon className="w-4 h-4"/></button>
-                                    <button onClick={() => setPositionToDelete(pos)} className="text-red-500 hover:text-red-700 p-1"><TrashIcon className="w-4 h-4"/></button>
-                                </>
-                            )}
+                            <div className="flex-grow">
+                                <p className="font-medium text-gray-800 dark:text-gray-200">{pos.name}</p>
+                                <p className="text-xs text-gray-500 dark:text-gray-400">
+                                    Reports to: {positions.find(p => p.id === pos.reportsToId)?.name || 'N/A'}
+                                </p>
+                            </div>
+                            <button onClick={() => openEditor(pos)} aria-label={`Edit ${pos.name}`} aria-haspopup="dialog" className="text-brand-accent hover:text-amber-700 p-1"><PencilIcon className="w-4 h-4"/></button>
+                            <button onClick={() => setPositionToDelete(pos)} className="text-red-500 hover:text-red-700 p-1"><TrashIcon className="w-4 h-4"/></button>
                         </div>
                     ))}
                 </div>
                 
-                <div className="mt-4 pt-4 border-t dark:border-slate-700 flex items-end gap-2">
-                    <div className="flex-grow">
-                        <label className="text-xs font-semibold">Position Name</label>
-                        <FormInput
-                            type="text"
-                            value={newPositionName}
-                            onChange={(e) => setNewPositionName(e.target.value)}
-                            placeholder="e.g., Senior Teacher"
-                            className="!mt-0"
-                        />
-                    </div>
-                    <div className="flex-grow">
-                        <label className="text-xs font-semibold">Reports To</label>
-                        <FormSelect value={newPositionReportsTo} onChange={(e) => setNewPositionReportsTo(e.target.value)} className="!mt-0">
-                             <option value="none">-- Reports to Nobody --</option>
-                            {positions.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                        </FormSelect>
-                    </div>
-                     <button
-                        onClick={handleAddPosition}
-                        className="bg-brand-primary text-white px-3 py-2.5 rounded-md flex items-center gap-2 text-sm font-semibold hover:bg-rose-900 transition-colors disabled:opacity-50"
-                        disabled={!newPositionName.trim()}
-                    >
-                        <PlusIcon className="w-4 h-4" />
-                        Add
-                    </button>
-                </div>
+                <PrimaryButton type="button" aria-haspopup="dialog" className="mt-4" onClick={() => openEditor()}>
+                    <PlusIcon className="mr-1 inline h-4 w-4" />Add position
+                </PrimaryButton>
             </div>
+            {editor && <SettingsDialog compact title={editor.id ? 'Edit position' : 'Add position'} onClose={() => setEditor(undefined)}>
+                <form onSubmit={saveEntry} className="space-y-4">
+                    <label className="block text-sm font-medium">Position name
+                        <FormInput required value={editor.name} onChange={event => setEditor({ ...editor, name: event.target.value })} />
+                    </label>
+                    <label className="block text-sm font-medium">Reports to
+                        <FormSelect value={editor.reportsToId || 'none'} onChange={event => setEditor({ ...editor, reportsToId: event.target.value })}>
+                            <option value="none">No reporting position</option>
+                            {positions.filter(row => row.id !== editor.id).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+                        </FormSelect>
+                    </label>
+                    <div className="flex gap-2">
+                        <PrimaryButton type="submit" disabled={!editor.name.trim()}>Save</PrimaryButton>
+                        <button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={() => setEditor(undefined)}>Cancel</button>
+                    </div>
+                </form>
+            </SettingsDialog>}
             {positionToDelete && (
                 <ConfirmationModal
                     isOpen={!!positionToDelete}
