@@ -44,8 +44,8 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
                 derived('Periods', 'Weekly periods', row => row.Periods ?? '')];
         case 'departments':
             return [field('Code'), field('Name'), derived('Subjects', 'Subjects', row => splitValues(row.Subjects)
-                .map(code => subjects.get(code)?.CourseSubjectName ?? code).join(';'), { list: true }),
-                derived('Head', 'Department head', row => data.teachers.find(teacher => splitValues(teacher.HeadDepartments).includes(row.Code))?.Name ?? '')];
+                .map(code => subjects.get(code)?.CourseSubjectName ?? code).join(';'), { list: true, filter: true }),
+                derived('Head', 'Department head', row => data.teachers.find(teacher => splitValues(teacher.HeadDepartments).includes(row.Code))?.Name ?? '', { filter: true })];
         case 'groups':
             return [derived('Name', 'Group name', row => row.Name),
                 derived('Programme', 'Programme', row => programmes.get(row.Programme)?.ProgramName ?? row.Programme ?? '', { filter: true }),

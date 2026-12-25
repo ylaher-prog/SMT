@@ -17,6 +17,7 @@ interface HeaderProps {
     academicStructure: AcademicStructure;
     phaseStructures: PhaseStructure[];
     currentAcademicYear: string;
+    activeSetupName?: string;
     setCurrentAcademicYear: (year: string) => void;
     notifications: Notification[];
     onUpdateNotifications: (ids: string[], read: boolean) => void;
@@ -33,7 +34,7 @@ interface HeaderProps {
 }
 
 const Header: React.FC<HeaderProps> = (props) => {
-  const { pageTitle, currentUser, showAcademicFilters, setTeachers, isDarkMode, setIsDarkMode, academicStructure, phaseStructures, currentAcademicYear, setCurrentAcademicYear, notifications, onUpdateNotifications, permissions, selectedPhaseId, setSelectedPhaseId, selectedCurriculum, setSelectedCurriculum, selectedMode, setSelectedMode, tenants, currentTenantId, setCurrentTenantId } = props;
+  const { pageTitle, currentUser, showAcademicFilters, setTeachers, isDarkMode, setIsDarkMode, academicStructure, phaseStructures, currentAcademicYear, activeSetupName, setCurrentAcademicYear, notifications, onUpdateNotifications, permissions, selectedPhaseId, setSelectedPhaseId, selectedCurriculum, setSelectedCurriculum, selectedMode, setSelectedMode, tenants, currentTenantId, setCurrentTenantId } = props;
   const [isDropdownOpen, setDropdownOpen] = useState(false);
   const [isEditProfileOpen, setEditProfileOpen] = useState(false);
   const [isNotificationCenterOpen, setNotificationCenterOpen] = useState(false);
@@ -114,7 +115,7 @@ const Header: React.FC<HeaderProps> = (props) => {
           <label className="grid gap-1 text-xs font-medium text-brand-text-light dark:text-slate-300">
             Academic Year
             <select className={fieldClass} value={currentAcademicYear} onChange={event => setCurrentAcademicYear(event.target.value)}>
-              {[...academicStructure.academicYears].sort().reverse().map(year => <option key={year}>{year}</option>)}
+              {[...academicStructure.academicYears].sort().reverse().map(year => <option key={year} value={year}>{year === currentAcademicYear ? activeSetupName ?? year : year}</option>)}
             </select>
           </label>
           {showAcademicFilters && hasPermission(permissions, 'view:header-phase-filter') && (

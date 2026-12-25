@@ -19,7 +19,7 @@ export default function AcademicSetupCatalogue() {
     const hosted = import.meta.env.PROD;
     const [catalogue, setCatalogue] = useState<SetupCatalogue>(initialCatalogue);
     const [selected, setSelected] = useState('');
-    const [form, setForm] = useState<'create' | 'calendar'>();
+    const [form, setForm] = useState<'create' | 'calendar' | 'rename'>();
     const [calendar, setCalendar] = useState<SetupCalendar>(blankCalendar);
     const [name, setName] = useState('');
     const [copyFrom, setCopyFrom] = useState('');
@@ -51,8 +51,8 @@ export default function AcademicSetupCatalogue() {
         return () => controller.abort();
     }, []);
 
-    function open(next: 'create' | 'calendar') {
-        setName(next === 'calendar' ? setup.name : '');
+    function open(next: 'create' | 'calendar' | 'rename') {
+        setName(next === 'create' ? '' : setup.name);
         setCalendar(next === 'calendar' ? setup : blankCalendar);
         setCopyFrom('');
         setCopySections([]);
@@ -114,7 +114,7 @@ export default function AcademicSetupCatalogue() {
             }
             setForm(undefined);
             setNotice(change.action === 'activate' ? 'The active academic setup was updated.' :
-                change.action === 'create' ? 'Academic setup created.' : change.action === 'delete' ? 'Academic setup deleted.' : 'Calendar saved.');
+                change.action === 'create' ? 'Academic setup created.' : change.action === 'delete' ? 'Academic setup deleted.' : change.action === 'rename' ? 'Academic setup renamed.' : 'Calendar saved.');
             window.dispatchEvent(new Event(academicSetupChanged));
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : 'Academic setups could not be saved.');
@@ -126,7 +126,7 @@ export default function AcademicSetupCatalogue() {
     function submit(event: FormEvent) {
         event.preventDefault();
         void apply(form === 'create' ? { action: 'create', name, calendar, copyFrom: copyFrom || undefined, copySections: copyFrom ? copySections : undefined } :
-            { action: 'calendar', id: setup.id, calendar });
+            form === 'rename' ? { action: 'rename', id: setup.id, name } : { action: 'calendar', id: setup.id, calendar });
     }
 
     return <div className="space-y-4">
@@ -146,6 +146,7 @@ export default function AcademicSetupCatalogue() {
                 </label>
                 <button type="button" className={primary} disabled={busy || editorPending} onClick={() => open('create')}>Create academic setup</button>
                 <button type="button" className={button} disabled={busy || editorPending} onClick={() => open('calendar')}>Edit calendar</button>
+                <button type="button" className={button} disabled={busy || editorPending} onClick={() => open('rename')}>Rename setup</button>
                 {setup.id !== catalogue.activeId && <button type="button" className={button} disabled={busy || editorPending}
                     onClick={() => void apply({ action: 'activate', id: setup.id })}>Make active</button>}
                 <button type="button" className={button + ' text-red-700 dark:text-red-300'} disabled={busy || editorPending}
@@ -162,46 +163,48 @@ export default function AcademicSetupCatalogue() {
             {error && !review && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
             {!ready && error && <button type="button" className={button} onClick={() => void load()}>Try again</button>}
             {notice && <p role="status" className="text-sm">{notice}</p>}
-            {form && <form aria-label={form === 'create' ? 'Create academic setup' : 'Edit setup calendar'} onSubmit={submit}
+            {form && <form aria-label={form === 'create' ? 'Create academic setup' : form === 'rename' ? 'Rename academic setup' : 'Edit setup calendar'} onSubmit={submit}
                 className="space-y-4 rounded-lg bg-slate-50 p-4 dark:bg-slate-800">
                 <fieldset disabled={busy || editorPending} className="space-y-4">
-                    {form === 'create' && <label className="block text-sm font-medium">Setup name
+                    {form !== 'calendar' && <label className="block text-sm font-medium">Setup name
                         <input required maxLength={120} className={field} value={name} onChange={event => setName(event.target.value)} />
                     </label>}
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        <label className="text-sm font-medium">Start date
-                            <input required type="date" className={field} value={calendar.startDate}
-                                onChange={event => setCalendar({ ...calendar, startDate: event.target.value })} />
-                        </label>
-                        <label className="text-sm font-medium">End date
-                            <input required type="date" className={field} value={calendar.endDate}
-                                onChange={event => setCalendar({ ...calendar, endDate: event.target.value })} />
-                        </label>
-                    </div>
-                    <fieldset className="space-y-3">
-                        <legend className="text-sm font-semibold">Terms</legend>
-                        {calendar.terms.map((term, index) => <div key={index} className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
-                            {(['name', 'startDate', 'endDate'] as const).map((key, fieldIndex) =>
-                                <label key={key} className="text-sm font-medium">Term {index + 1} {['name', 'start', 'end'][fieldIndex]}
-                                    <input required type={key === 'name' ? 'text' : 'date'} maxLength={key === 'name' ? 80 : undefined}
-                                        className={field} value={term[key]} onChange={event => setCalendar({
-                                            ...calendar, terms: calendar.terms.map((item, i) => i === index ? { ...item, [key]: event.target.value } : item),
-                                        })} />
-                                </label>)}
-                            <button type="button" className={button} aria-label={`Remove term ${index + 1}`}
-                                onClick={() => setCalendar({ ...calendar, terms: calendar.terms.filter((_, i) => i !== index) })}>Remove</button>
-                        </div>)}
-                        <button type="button" className={button} disabled={calendar.terms.length >= 24}
-                            onClick={() => setCalendar({ ...calendar, terms: [...calendar.terms, {
-                                name: `Term ${calendar.terms.length + 1}`, startDate: '', endDate: '',
-                            }] })}>Add term</button>
-                    </fieldset>
-                    {form === 'create' && <label className="block text-sm font-medium">Copy from a saved setup
-                        <select className={field} value={copyFrom} onChange={event => { setCopyFrom(event.target.value); setCopySections([]); }}>
-                            <option value="">Start with an empty setup</option>
-                            {catalogue.setups.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-                        </select>
-                    </label>}
+                    {form !== 'rename' && <>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <label className="text-sm font-medium">Start date
+                                <input required type="date" className={field} value={calendar.startDate}
+                                    onChange={event => setCalendar({ ...calendar, startDate: event.target.value })} />
+                            </label>
+                            <label className="text-sm font-medium">End date
+                                <input required type="date" className={field} value={calendar.endDate}
+                                    onChange={event => setCalendar({ ...calendar, endDate: event.target.value })} />
+                            </label>
+                        </div>
+                        <fieldset className="space-y-3">
+                            <legend className="text-sm font-semibold">Terms</legend>
+                            {calendar.terms.map((term, index) => <div key={index} className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
+                                {(['name', 'startDate', 'endDate'] as const).map((key, fieldIndex) =>
+                                    <label key={key} className="text-sm font-medium">Term {index + 1} {['name', 'start', 'end'][fieldIndex]}
+                                        <input required type={key === 'name' ? 'text' : 'date'} maxLength={key === 'name' ? 80 : undefined}
+                                            className={field} value={term[key]} onChange={event => setCalendar({
+                                                ...calendar, terms: calendar.terms.map((item, i) => i === index ? { ...item, [key]: event.target.value } : item),
+                                            })} />
+                                    </label>)}
+                                <button type="button" className={button} aria-label={`Remove term ${index + 1}`}
+                                    onClick={() => setCalendar({ ...calendar, terms: calendar.terms.filter((_, i) => i !== index) })}>Remove</button>
+                            </div>)}
+                            <button type="button" className={button} disabled={calendar.terms.length >= 24}
+                                onClick={() => setCalendar({ ...calendar, terms: [...calendar.terms, {
+                                    name: `Term ${calendar.terms.length + 1}`, startDate: '', endDate: '',
+                                }] })}>Add term</button>
+                        </fieldset>
+                        {form === 'create' && <label className="block text-sm font-medium">Copy from a saved setup
+                            <select className={field} value={copyFrom} onChange={event => { setCopyFrom(event.target.value); setCopySections([]); }}>
+                                <option value="">Start with an empty setup</option>
+                                {catalogue.setups.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+                            </select>
+                        </label>}
+                    </>}
                     {form === 'create' && copyFrom && <fieldset className="space-y-2">
                         <legend className="text-sm font-semibold">Parts to copy</legend>
                         <p className="text-sm text-slate-600 dark:text-slate-300">
@@ -217,7 +220,7 @@ export default function AcademicSetupCatalogue() {
                         <button type="button" className={button} onClick={() => setCopySections([...copySectionKeys])}>Select all parts</button>
                     </fieldset>}
                     <div className="flex gap-2">
-                        <button type="submit" className={primary}>{form === 'create' ? 'Create setup' : 'Save calendar'}</button>
+                        <button type="submit" className={primary}>{form === 'create' ? 'Create setup' : form === 'rename' ? 'Save name' : 'Save calendar'}</button>
                         <button type="button" className={button} onClick={() => { setForm(undefined); setError(''); }}>Cancel</button>
                     </div>
                 </fieldset>

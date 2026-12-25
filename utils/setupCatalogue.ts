@@ -63,11 +63,12 @@ export const catalogueChangeSchema = z.discriminatedUnion('action', [
     z.object({ action: z.literal('create'), name: z.string().trim().min(1).max(120), calendar, copyFrom: id.optional(), copySections: z.array(z.enum(copySectionKeys)).max(copySectionKeys.length).optional() }),
     z.object({ action: z.literal('calendar'), id, calendar }),
     z.object({ action: z.literal('activate'), id }),
+    z.object({ action: z.literal('rename'), id, name: z.string().trim().min(1).max(120) }),
     z.object({ action: z.literal('delete'), id, confirmation: z.string().trim().min(1).max(120), reviewed: z.string().min(1).max(8192) }),
 ]);
 export type CatalogueChange = z.infer<typeof catalogueChangeSchema>;
 export type SetupCalendar = z.infer<typeof calendar>;
-export type SetupMetadata = SetupCalendar & { id: string; name: string };
+export type SetupMetadata = SetupCalendar & { id: string; name: string; academicYear?: string };
 export interface SetupCatalogue { activeId: string; setups: SetupMetadata[]; deletedNames?: string[] }
 
 export const initialCatalogue: SetupCatalogue = {
@@ -75,10 +76,19 @@ export const initialCatalogue: SetupCatalogue = {
     setups: [{ id: defaultSetupId, name: setupYear, startDate: '2027-01-01', endDate: '2027-12-31', terms: [] }],
 };
 
+export const academicYearForSetup = (setup: SetupMetadata) => setup.academicYear ?? setup.name;
+
+function requireAvailableName(catalogue: SetupCatalogue, name: string, exceptId?: string) {
+    const existing = catalogue.setups.filter(setup => setup.id !== exceptId)
+        .flatMap(setup => [setup.name, academicYearForSetup(setup)]);
+    if ([...existing, ...(catalogue.deletedNames ?? [])].some(value => value.toLowerCase() === name.toLowerCase())) {
+        throw new Error('Choose a name that has not been used for another setup.');
+    }
+}
+
 export function changeCatalogue(catalogue: SetupCatalogue, change: CatalogueChange) {
     if (change.action === 'create') {
-        if ([...catalogue.setups.map(setup => setup.name), ...(catalogue.deletedNames ?? [])]
-            .some(name => name.toLowerCase() === change.name.toLowerCase())) throw new Error('Choose a name that has not been used for another setup.');
+        requireAvailableName(catalogue, change.name);
         if (catalogue.setups.length >= 50) throw new Error('The school already has 50 academic setups.');
         if (change.copyFrom && !catalogue.setups.some(setup => setup.id === change.copyFrom)) throw new Error('Choose a saved academic setup to copy.');
         const created = { id: crypto.randomUUID(), name: change.name, ...change.calendar };
@@ -90,9 +100,15 @@ export function changeCatalogue(catalogue: SetupCatalogue, change: CatalogueChan
         if (catalogue.activeId === setup.id) throw new Error('Make another academic setup active before deleting this one.');
         if (change.confirmation !== setup.name) throw new Error('Type the setup name exactly to confirm deletion.');
         return { catalogue: { ...catalogue, setups: catalogue.setups.filter(entry => entry.id !== setup.id),
-            deletedNames: [...(catalogue.deletedNames ?? []), setup.name] } };
+            deletedNames: [...new Set([...(catalogue.deletedNames ?? []), setup.name, academicYearForSetup(setup)])] } };
     }
     if (change.action === 'activate') return { catalogue: { ...catalogue, activeId: change.id } };
+    if (change.action === 'rename') {
+        requireAvailableName(catalogue, change.name, setup.id);
+        return { catalogue: { ...catalogue, setups: catalogue.setups.map(entry => entry.id === setup.id
+            ? { ...entry, name: change.name, academicYear: academicYearForSetup(entry) }
+            : entry) } };
+    }
     return { catalogue: { ...catalogue, setups: catalogue.setups.map(setup => setup.id === change.id ? { ...setup, ...change.calendar } : setup) } };
 }
 
@@ -152,7 +168,7 @@ export function setupDeletionImpact(setup: SetupMetadata, record: Setup2027, act
     const { data, version, audit, completedAt } = normalizeAcademicSetup(record);
     return {
         setup, active: setup.id === activeId,
-        reviewed: JSON.stringify([version, setup.startDate, setup.endDate, setup.terms]),
+        reviewed: JSON.stringify([version, setup.name, setup.startDate, setup.endDate, setup.terms]),
         counts: [
             ...deletionSections.map(([key, label, links]) => ({ label, links, count: data[key].length })),
             { label: 'Programme rules', count: (data.programmeRules ?? []).reduce((count, rule) => count + rule.grades.length, 0),
@@ -176,7 +192,7 @@ export function readLocalCatalogue(): SetupCatalogue {
 
 export function readLocalSetup(metadata: SetupMetadata): Setup2027 {
     const value = localStorage.getItem(localSetupKey(metadata.id));
-    return value ? normalizeAcademicSetup(JSON.parse(value)) : metadata.id === defaultSetupId ? initialSetup2027 : createSetupRecord(metadata.name);
+    return value ? normalizeAcademicSetup(JSON.parse(value)) : metadata.id === defaultSetupId ? initialSetup2027 : createSetupRecord(academicYearForSetup(metadata));
 }
 
 export interface ActiveSetup { metadata: SetupMetadata; data?: SetupData }

@@ -1,4 +1,4 @@
-import { catalogueChangeSchema, catalogueStorageKey, changeCatalogue, createSetupRecord, defaultSetupId, initialCatalogue, setupStorageKey as catalogueSetupKey, sharedActiveSetup, setupDeletionImpact, type SetupCatalogue } from '../utils/setupCatalogue';
+import { academicYearForSetup, catalogueChangeSchema, catalogueStorageKey, changeCatalogue, createSetupRecord, defaultSetupId, initialCatalogue, setupStorageKey as catalogueSetupKey, sharedActiveSetup, setupDeletionImpact, type SetupCatalogue } from '../utils/setupCatalogue';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { DurableObjectNamespace, DurableObjectState, Fetcher, Request as WorkerRequest } from '@cloudflare/workers-types';
 import { z } from 'zod';
@@ -240,7 +240,7 @@ export class SeniorPhasePlan {
         const input = setup2027Save.safeParse(body);
         if (!input.success) return respond({ error: 'Check the academic setup fields and file size.' }, 400);
         const { version, complete } = input.data;
-        const data = synchronizeProgrammes({ ...input.data.data, academicYear: metadata.id === defaultSetupId ? undefined : metadata.name });
+        const data = synchronizeProgrammes({ ...input.data.data, academicYear: metadata.id === defaultSetupId ? undefined : academicYearForSetup(metadata) });
         const firstIssue = Object.values(checkSetup(data, complete)).flat()[0];
         if (firstIssue) return respond({ error: firstIssue }, 400);
 

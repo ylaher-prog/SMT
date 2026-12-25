@@ -26,6 +26,7 @@ interface LayoutProps {
   academicStructure: AcademicStructure;
   phaseStructures: PhaseStructure[];
   currentAcademicYear: string;
+    activeSetupName?: string;
   setCurrentAcademicYear: (year: string) => void;
   permissions: Permission[];
   notifications: Notification[];
@@ -42,7 +43,7 @@ interface LayoutProps {
 }
 
 const Layout: React.FC<LayoutProps> = (props) => {
-  const { children, activePage, setActivePage, currentUser, setTeachers, isDarkMode, setIsDarkMode, academicStructure, phaseStructures, currentAcademicYear, setCurrentAcademicYear, permissions, notifications, onUpdateNotifications, selectedPhaseId, setSelectedPhaseId, selectedCurriculum, setSelectedCurriculum, selectedMode, setSelectedMode, tenants, currentTenantId, setCurrentTenantId } = props;
+  const { children, activePage, setActivePage, currentUser, setTeachers, isDarkMode, setIsDarkMode, academicStructure, phaseStructures, currentAcademicYear, activeSetupName, setCurrentAcademicYear, permissions, notifications, onUpdateNotifications, selectedPhaseId, setSelectedPhaseId, selectedCurriculum, setSelectedCurriculum, selectedMode, setSelectedMode, tenants, currentTenantId, setCurrentTenantId } = props;
   const [navigationOpen, setNavigationOpen] = useState(false);
 
   return (
@@ -80,6 +81,7 @@ const Layout: React.FC<LayoutProps> = (props) => {
           setIsDarkMode={setIsDarkMode}
           academicStructure={academicStructure}
           currentAcademicYear={currentAcademicYear}
+          activeSetupName={activeSetupName}
           setCurrentAcademicYear={setCurrentAcademicYear}
           notifications={notifications}
           onUpdateNotifications={onUpdateNotifications}

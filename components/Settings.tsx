@@ -224,7 +224,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
                       onClick={onOpenAllocations}
                       className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50 dark:border-slate-600">Open allocations</button>}
                     <button type="button" disabled={sharedSetup.busy} onClick={openSavedSetup}
-                      className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50 dark:border-slate-600">Open saved setup</button>
+                      className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50 dark:border-slate-600">Reload saved setup</button>
                     {sharedSetup.error && setupHasChanges && <button type="button" disabled={sharedSetup.busy} onClick={() => void sharedSetup.save(setupDraft)}
                       className="rounded-md bg-brand-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Retry save</button>}
                   </div>

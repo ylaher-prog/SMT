@@ -1,3 +1,4 @@
+import { academicYearForSetup } from './utils/setupCatalogue';
 import { academicPortalData, isAcademicSetupGroup, useActiveAcademicSetup } from './utils/activeAcademicSetup';
 /// <reference types="vite/client" />
 import React, { lazy, Suspense, useState, useMemo, useEffect, useCallback, useRef } from 'react';
@@ -223,7 +224,7 @@ const App: React.FC = () => {
 
     const activeAcademic = useActiveAcademicSetup(currentTenantId === seniorPlanScope.tenantId && (!isHostedSandbox || sessionChecked));
     const activeSetup = activeAcademic.active?.data ? activeAcademic.active : undefined;
-    const currentAcademicYear = activeSetup?.metadata.name ?? legacyAcademicYear;
+    const currentAcademicYear = activeSetup ? academicYearForSetup(activeSetup.metadata) : legacyAcademicYear;
     useEffect(() => {
         setSelectedPhaseId('all');
         setSelectedCurriculum('all');
@@ -663,6 +664,7 @@ const App: React.FC = () => {
             academicStructure={academicStructure}
             phaseStructures={phaseStructures}
             currentAcademicYear={currentAcademicYear}
+            activeSetupName={activeSetup?.metadata.name}
             setCurrentAcademicYear={setCurrentAcademicYear}
             permissions={permissions}
             notifications={notifications}

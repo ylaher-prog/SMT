@@ -1,3 +1,4 @@
+import DepartmentSubjectPicker from './DepartmentSubjectPicker';
 import { academicSetupChanged, defaultSetupId, localSetupKey, readLocalSetup, type SetupMetadata } from '../utils/setupCatalogue';
 import { csvError, CsvImportError, type CsvIssue } from '../utils/csvIssues';
 import { trackSetupCsv } from '../utils/setupCsvSource';
@@ -55,7 +56,7 @@ async function readSavedSetup(response: Response): Promise<Setup2027> {
     const result = await response.json().catch(() => undefined);
     if (!response.ok) throw new SetupRequestError(result?.error ||
         (response.status === 413 ? 'This setup is too large to save.' : 'Academic Setup is unavailable. Try again.'), response.status);
-    if (!result) throw new Error('SMT could not read the save response. Open saved setup to check whether the change went through.');
+    if (!result) throw new Error('SMT could not read the save response. Reload saved setup to check whether the change went through.');
     return normalizeAcademicSetup(result);
 }
 
@@ -321,6 +322,13 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                 options={options.map(row => ({ id: row.CourseCode, name: optionLabel(row, row.CourseCode) }))}
                 selected={splitValues(value)} onChange={values => update(values.join(';'))} /></div>;
         }
+        if (name === 'departments' && key === 'Subjects') {
+            const assigned = new Set(data.departments.filter((_, index) => index !== editor.index).flatMap(department => splitValues(department.Subjects)));
+            return <div key={key} className="md:col-span-2">
+                <DepartmentSubjectPicker subjects={data.subjects.filter(subject => !assigned.has(subject.CourseCode))}
+                    selected={splitValues(value)} onChange={values => update(values.join(';'))} />
+            </div>;
+        }
         if (listReference) {
             const [collection, keyField] = listReference;
             const curricula = new Set(splitValues(editor.row.Curricula));
@@ -328,10 +336,6 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
             let candidates = data[collection];
             if (scoped) candidates = data.programmes.filter(programme => programme.AcademicYear === configuredSetupYear(data) &&
                 programmeModes(data, programme)?.length !== 0 && curricula.has(programme.Curriculum));
-            if (name === 'departments' && key === 'Subjects') {
-                const assigned = new Set(data.departments.filter((_, index) => index !== editor.index).flatMap(department => splitValues(department.Subjects)));
-                candidates = candidates.filter(subject => !assigned.has(subject.CourseCode));
-            }
             if (name === 'teachers' && key === 'HeadDepartments') {
                 const assigned = new Set(data.teachers.filter((_, index) => index !== editor.index).flatMap(teacher => splitValues(teacher.HeadDepartments)));
                 candidates = candidates.filter(department => !assigned.has(department.Code));
@@ -496,7 +500,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                                 setEditor(undefined);
                                 setEntryRemoval(undefined);
                             }
-                        }}>Open latest saved setup</button>}
+                        }}>Reload saved setup</button>}
                     </div>}
                     <div className="mt-4 flex flex-wrap gap-2">
                         <button className={primary} type="submit" disabled={gradeLinks.length > 0 || Boolean(phaseNeedsSelections)}>{name === 'positions' ? 'Save position' : 'Apply entry'}</button>
@@ -643,7 +647,7 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
     const summary = stepIndex === lastStep;
 
     async function openLatest(signal?: AbortSignal) {
-        if (changed && !window.confirm('Open the saved setup and discard your draft changes?')) return false;
+        if (changed && !window.confirm('Reload the saved setup and discard your unsaved changes?')) return false;
         setBusy(true);
         setError('');
         setNotice('');
@@ -660,6 +664,7 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
             if (signal?.aborted) return false;
             setSaved(record);
             setData(record.data);
+            if (!signal) setNotice('Saved setup reloaded.');
             return true;
         } catch (cause) {
             if (!signal?.aborted) setError(cause instanceof Error ? cause.message : 'The setup could not be opened.');
@@ -909,7 +914,7 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
         <div className="max-w-7xl overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
             <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-5 dark:border-slate-700">
                 <div>
-                    <p className="text-sm font-medium text-slate-600 dark:text-slate-300">{configuredSetupYear(data)}</p>
+                    <p className="text-sm font-medium text-slate-600 dark:text-slate-300">{metadata.name}</p>
                     <h2 className="mt-1 text-xl font-semibold">Academic Setup</h2>
                     <p className="mt-1 text-sm text-slate-600 dark:text-slate-300" role="status">
                         {busy ? (saved ? 'Saving setup…' : 'Opening setup…') : changed ? (saveError ? 'Changes need attention' : 'Saving changes…') : notice || (completed ? 'Setup complete' : saved?.version ? `Saved version ${saved.version}` : (saved ? hosted ? 'No changes have been saved in this setup.' : 'No changes have been saved in this browser.' : 'Saved setup unavailable'))}
@@ -920,9 +925,13 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
                 </div>
                 <div className="flex flex-wrap gap-2">
                     <button className={button} type="button" aria-haspopup="dialog" onClick={() => guide.current?.showModal()}>Setup guide</button>
-                    <button className={button} type="button" disabled={busy} onClick={() => void openLatest()}>Open saved setup</button>
+                    <button className={button} type="button" disabled={busy} aria-describedby="reload-saved-setup-help"
+                        onClick={() => void openLatest()}>Reload saved setup</button>
                     {saveError && <button className={primary} type="button" disabled={busy || !changed} onClick={() => void save()}>Retry save</button>}
                 </div>
+                <p id="reload-saved-setup-help" className="basis-full text-xs text-slate-600 dark:text-slate-300">
+                    Refresh the records for this setup from the last saved version.
+                </p>
             </header>
             <dialog ref={guide} aria-labelledby="academic-setup-guide" className="max-h-[85vh] w-[calc(100%-2rem)] max-w-xl rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/50 dark:border-slate-700 dark:bg-slate-900 dark:text-white">
                 <header className="sticky top-0 flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4 dark:border-slate-700 dark:bg-slate-900">
