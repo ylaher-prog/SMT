@@ -788,7 +788,7 @@ test('selects multiple curricula and filters programmes when creating a phase', 
   await expect(phaseOptions.locator('[data-academic-colour="#195F94"]')).toHaveText('MID · Middle School');
 });
 
-test('copies a setup with its own calendar and switches the portal to the active setup', async ({ page }) => {
+test('copies selected setup parts, switches the active setup and confirms deletion', async ({ page }) => {
   await page.goto('/?settings=2027');
   await importSetupTables(page, {
     'Academic years': 'Year\n2027 SH Jan-Dec',
@@ -800,8 +800,23 @@ test('copies a setup with its own calendar and switches the portal to the active
   });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const setups = page.getByRole('combobox', { name: 'Saved academic setups' });
-  await expect(setups.locator('option:checked')).toHaveText('2027 SH Jan-Dec (active)');
+  await expect(setups.locator('option:checked')).toHaveText('2027 SH Jan-Dec · 🟢 Active');
   await expect(button('2026 Senior Phase')).toHaveCount(0);
+  await expect(page.getByText('Active setup', { exact: true })).toBeVisible();
+  await button('Delete setup').click();
+  const activeReview = page.getByRole('dialog', { name: 'Delete 2027 SH Jan-Dec?' });
+  await expect(activeReview.getByRole('alert')).toContainText('Make another academic setup active');
+  await expect(activeReview.getByRole('button', { name: 'Delete permanently' })).toBeDisabled();
+  await activeReview.getByRole('button', { name: 'Cancel' }).click();
+  const sourceSteps = page.getByRole('navigation', { name: '2027 setup steps' });
+  await sourceSteps.getByRole('button', { name: /Subject Departments/ }).click();
+  await selectCsv(page.getByLabel('Import Subject Departments CSV'), {
+    name: 'departments.csv', mimeType: 'text/csv', buffer: Buffer.from('Code,Name,Subjects\nMATH,Mathematics,MTH'),
+  });
+  await sourceSteps.getByRole('button', { name: /Groups/ }).click();
+  await selectCsv(page.getByLabel('Import Groups CSV'), {
+    name: 'groups.csv', mimeType: 'text/csv', buffer: Buffer.from('Programme,Mode,GroupName,Learners\nP5,Live,Original class,20'),
+  });
   await button('Create academic setup').click();
   const form = page.getByRole('form', { name: 'Create academic setup' });
   await form.getByLabel('Setup name').fill('2028 Pilot');
@@ -811,6 +826,16 @@ test('copies a setup with its own calendar and switches the portal to the active
   await form.getByLabel('Term 1 start').fill('2028-01-15');
   await form.getByLabel('Term 1 end').fill('2028-03-25');
   await form.getByLabel('Copy from a saved setup').selectOption('2027');
+  await form.getByRole('checkbox', { name: 'Programmes', exact: true }).check();
+  await form.getByRole('checkbox', { name: 'Subjects', exact: true }).check();
+  await form.getByRole('checkbox', { name: 'Subject departments', exact: true }).check();
+  await form.getByRole('checkbox', { name: 'Teachers', exact: true }).check();
+  await expect(form.getByRole('checkbox', { name: 'Base items', exact: true })).toBeChecked();
+  await expect(form.getByRole('checkbox', { name: 'Hierarchy', exact: true })).toBeChecked();
+  await form.getByRole('checkbox', { name: 'Allocations', exact: true }).check();
+  await expect(form.getByRole('checkbox', { name: 'Groups', exact: true })).toBeChecked();
+  await form.getByRole('checkbox', { name: 'Groups', exact: true }).uncheck();
+  await expect(form.getByRole('checkbox', { name: 'Allocations', exact: true })).not.toBeChecked();
   await button('Create setup').click();
   await expect(setups.locator('option:checked')).toHaveText('2028 Pilot');
   await expect(page.getByRole('combobox', { name: 'Academic Year' })).toHaveValue('2027 SH Jan-Dec');
@@ -818,7 +843,10 @@ test('copies a setup with its own calendar and switches the portal to the active
   await pilotSteps.getByRole('button', { name: /Programmes/ }).click();
   const copied = page.getByRole('region', { name: 'Programmes table' }).getByRole('row', { name: /Current Grade 5/ });
   await expect(copied).toContainText('2028 Pilot');
+  await pilotSteps.getByRole('button', { name: /Subject Departments/ }).click();
+  await expect(page.getByRole('region', { name: 'Subject Departments table' }).getByRole('cell', { name: 'Mathematics', exact: true })).toBeVisible();
   await pilotSteps.getByRole('button', { name: /Groups/ }).click();
+  await expect(page.getByRole('cell', { name: 'Original class', exact: true })).toHaveCount(0);
   await selectCsv(page.getByLabel('Import Groups CSV'), {
     name: 'groups.csv', mimeType: 'text/csv', buffer: Buffer.from('Programme,Mode,GroupName,Learners\nP5,Live,Pilot class,28'),
   });
@@ -829,7 +857,7 @@ test('copies a setup with its own calendar and switches the portal to the active
   await page.reload();
   await expect(page.getByRole('combobox', { name: 'Academic Year' })).toHaveValue('2028 Pilot');
   await button('Settings').click();
-  await expect(setups.locator('option:checked')).toHaveText('2028 Pilot (active)');
+  await expect(setups.locator('option:checked')).toHaveText('2028 Pilot · 🟢 Active');
   await expect(page.getByText('2028-01-01 to 2028-12-31 · 1 term', { exact: true })).toBeVisible();
   await setups.selectOption('2027');
   const original = page.getByRole('navigation', { name: '2027 setup steps' });
@@ -838,6 +866,29 @@ test('copies a setup with its own calendar and switches the portal to the active
   await original.getByRole('button', { name: /Groups/ }).click();
   await expect(page.getByRole('cell', { name: 'Pilot class', exact: true })).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Academic Year' })).toHaveValue('2028 Pilot');
+  await button('Make active').click();
+  await expect(setups.locator('option:checked')).toHaveText('2027 SH Jan-Dec · 🟢 Active');
+  await setups.selectOption({ label: '2028 Pilot' });
+  await button('Delete setup').click();
+  const deletion = page.getByRole('dialog', { name: 'Delete 2028 Pilot?' });
+  await expect(deletion.getByText('Subject departments (1)', { exact: true })).toBeVisible();
+  await expect(deletion.getByText('Groups (1)', { exact: true })).toBeVisible();
+  await expect(deletion.getByText('Allocations (0)', { exact: true })).toBeVisible();
+  const permanently = deletion.getByRole('button', { name: 'Delete permanently' });
+  await expect(permanently).toBeDisabled();
+  await deletion.getByRole('textbox', { name: 'Type the setup name to confirm' }).fill('2028 Pilot');
+  await expect(permanently).toBeEnabled();
+  await deletion.getByRole('button', { name: 'Cancel' }).click();
+  await expect(setups.locator('option:checked')).toHaveText('2028 Pilot');
+  await button('Delete setup').click();
+  await deletion.getByRole('textbox', { name: 'Type the setup name to confirm' }).fill('2028 Pilot');
+  await permanently.click();
+  await expect(page.getByText('Academic setup deleted.')).toBeVisible();
+  await page.reload();
+  await expect(setups.getByRole('option', { name: '2028 Pilot', exact: true })).toHaveCount(0);
+  await expect(setups.locator('option:checked')).toHaveText('2027 SH Jan-Dec · 🟢 Active');
+  await original.getByRole('button', { name: /Groups/ }).click();
+  await expect(page.getByRole('cell', { name: 'Original class', exact: true })).toBeVisible();
 });
 
 test('keeps task additions, edits and deletions after reload', async ({ page }) => {

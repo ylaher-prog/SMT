@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { configuredSetupYear, emptySetup, initialSetup2027, normalizeAcademicSetup, setupYear, type Setup2027, type SetupData } from './academicSetup2027';
+import { configuredSetupYear, emptySetup, initialSetup2027, normalizeAcademicSetup, setupYear, splitValues, type CollectionName, type Setup2027, type SetupData } from './academicSetup2027';
 
 export const defaultSetupId = '2027';
 export const catalogueStorageKey = 'academic-setup-catalogue';
@@ -31,15 +31,44 @@ const calendar = z.object({
     }
 });
 
+export const copySectionKeys = ['base', 'programmes', 'subjects', 'departments', 'groups', 'positions', 'phases', 'teachers', 'allocations'] as const;
+export type CopySection = typeof copySectionKeys[number];
+export const copySectionLabels: Record<CopySection, string> = {
+    base: 'Base items', programmes: 'Programmes', subjects: 'Subjects', departments: 'Subject departments',
+    groups: 'Groups', positions: 'Hierarchy', phases: 'Phases', teachers: 'Teachers', allocations: 'Allocations',
+};
+const copyDependencies: Record<CopySection, CopySection[]> = {
+    base: [], programmes: ['base'], subjects: ['base'], departments: [],
+    groups: ['programmes'], positions: [], phases: ['base'], teachers: ['base', 'positions'],
+    allocations: ['groups', 'subjects', 'teachers'],
+};
+
+export function resolveCopySections(sections: CopySection[]) {
+    const resolved = new Set<CopySection>();
+    function include(section: CopySection) {
+        if (resolved.has(section)) return;
+        resolved.add(section);
+        copyDependencies[section].forEach(include);
+    }
+    sections.forEach(include);
+    return [...resolved];
+}
+
+export function toggleCopySection(sections: CopySection[], section: CopySection, checked: boolean) {
+    if (checked) return resolveCopySections([...sections, section]);
+    return sections.filter(candidate => !resolveCopySections([candidate]).includes(section));
+}
+
 export const catalogueChangeSchema = z.discriminatedUnion('action', [
-    z.object({ action: z.literal('create'), name: z.string().trim().min(1).max(120), calendar, copyFrom: id.optional() }),
+    z.object({ action: z.literal('create'), name: z.string().trim().min(1).max(120), calendar, copyFrom: id.optional(), copySections: z.array(z.enum(copySectionKeys)).max(copySectionKeys.length).optional() }),
     z.object({ action: z.literal('calendar'), id, calendar }),
     z.object({ action: z.literal('activate'), id }),
+    z.object({ action: z.literal('delete'), id, confirmation: z.string().trim().min(1).max(120), reviewed: z.string().min(1).max(8192) }),
 ]);
 export type CatalogueChange = z.infer<typeof catalogueChangeSchema>;
 export type SetupCalendar = z.infer<typeof calendar>;
 export type SetupMetadata = SetupCalendar & { id: string; name: string };
-export interface SetupCatalogue { activeId: string; setups: SetupMetadata[] }
+export interface SetupCatalogue { activeId: string; setups: SetupMetadata[]; deletedNames?: string[] }
 
 export const initialCatalogue: SetupCatalogue = {
     activeId: defaultSetupId,
@@ -48,29 +77,97 @@ export const initialCatalogue: SetupCatalogue = {
 
 export function changeCatalogue(catalogue: SetupCatalogue, change: CatalogueChange) {
     if (change.action === 'create') {
-        if (catalogue.setups.some(setup => setup.name.toLowerCase() === change.name.toLowerCase())) throw new Error('Choose a unique academic setup name.');
+        if ([...catalogue.setups.map(setup => setup.name), ...(catalogue.deletedNames ?? [])]
+            .some(name => name.toLowerCase() === change.name.toLowerCase())) throw new Error('Choose a name that has not been used for another setup.');
         if (catalogue.setups.length >= 50) throw new Error('The school already has 50 academic setups.');
         if (change.copyFrom && !catalogue.setups.some(setup => setup.id === change.copyFrom)) throw new Error('Choose a saved academic setup to copy.');
         const created = { id: crypto.randomUUID(), name: change.name, ...change.calendar };
         return { catalogue: { ...catalogue, setups: [...catalogue.setups, created] }, created };
     }
-    if (!catalogue.setups.some(setup => setup.id === change.id)) throw new Error('That academic setup could not be found.');
+    const setup = catalogue.setups.find(entry => entry.id === change.id);
+    if (!setup) throw new Error('That academic setup could not be found.');
+    if (change.action === 'delete') {
+        if (catalogue.activeId === setup.id) throw new Error('Make another academic setup active before deleting this one.');
+        if (change.confirmation !== setup.name) throw new Error('Type the setup name exactly to confirm deletion.');
+        return { catalogue: { ...catalogue, setups: catalogue.setups.filter(entry => entry.id !== setup.id),
+            deletedNames: [...(catalogue.deletedNames ?? []), setup.name] } };
+    }
     if (change.action === 'activate') return { catalogue: { ...catalogue, activeId: change.id } };
     return { catalogue: { ...catalogue, setups: catalogue.setups.map(setup => setup.id === change.id ? { ...setup, ...change.calendar } : setup) } };
 }
 
-export function createSetupRecord(name: string, source?: Setup2027): Setup2027 {
+export function createSetupRecord(name: string, source?: Setup2027, sections?: CopySection[]): Setup2027 {
     const data = source ? normalizeAcademicSetup(source).data : emptySetup;
     const year = configuredSetupYear(data);
+    const selected = new Set(resolveCopySections(sections ?? [...copySectionKeys]));
+    const copy = (section: CopySection) => selected.has(section);
+    const copySubjects = copy('subjects');
     return {
         version: 0, completedAt: null, audit: [],
         data: {
-            ...data, academicYear: name,
-            years: [...data.years.filter(entry => entry.Year !== year && entry.Year !== name), { Year: name }],
-            programmes: data.programmes.map(programme => programme.AcademicYear === year ? { ...programme, AcademicYear: name } : programme),
+            ...emptySetup,
+            academicYear: name,
+            years: [...(copy('base') ? data.years.filter(entry => entry.Year !== year && entry.Year !== name) : []), { Year: name }],
+            curricula: copy('base') ? data.curricula : [],
+            grades: copy('base') ? data.grades : [],
+            modes: copy('base') ? data.modes : [],
+            programmeRules: copy('programmes') ? data.programmeRules : undefined,
+            programmes: copy('programmes') ? data.programmes.map(programme => ({
+                ...programme, AcademicYear: programme.AcademicYear === year ? name : programme.AcademicYear,
+                ...(copySubjects ? {} : { SubjectCodes: '', SubjectNames: '' }),
+            })) : [],
+            subjects: copySubjects ? data.subjects : [],
+            departments: copy('departments') ? data.departments.map(row => copySubjects ? row : { ...row, Subjects: '' }) : [],
+            groups: copy('groups') ? data.groups.map(row => copySubjects ? row : { ...row, Subjects: '' }) : [],
+            positions: copy('positions') ? data.positions : [],
+            phases: copy('phases') ? data.phases.map(row => ({
+                ...row, ...(copy('teachers') ? {} : { Lead: '' }), ...(copy('programmes') ? {} : { Programmes: '' }),
+            })) : [],
+            teachers: copy('teachers') ? data.teachers.map(row => ({
+                ...row, ...(copy('phases') ? {} : { Phases: '' }), ...(copy('programmes') ? {} : { Programmes: '' }),
+                ...(copySubjects ? {} : { TeachingSubjects: '', LeadSubjects: '' }),
+                ...(copy('departments') ? {} : { HeadDepartments: '' }),
+            })) : [],
+            allocations: copy('allocations') ? data.allocations : [],
         },
     };
 }
+
+const deletionSections: [CollectionName, string, string][] = [
+    ['years', 'Academic years', 'Programme year links'],
+    ['curricula', 'Curricula', 'Curriculum links to programme rules, subjects and phases'],
+    ['grades', 'Grades', 'Grade links to programmes, subjects and phases'],
+    ['modes', 'Delivery modes', 'Mode links to programmes, groups and period limits'],
+    ['programmes', 'Programmes', 'Programme links to subjects, groups and phases'],
+    ['subjects', 'Subjects', 'Weekly periods and subject links to departments and staff'],
+    ['departments', 'Subject departments', 'Department memberships and heads'],
+    ['groups', 'Groups', 'Group memberships and learner counts'],
+    ['positions', 'Hierarchy positions', 'Reporting lines and department head eligibility'],
+    ['phases', 'Phases', 'Phase membership and Phase Head assignments'],
+    ['teachers', 'Teachers', 'Setup staff details, workload limits and teaching assignments'],
+    ['allocations', 'Allocations', 'Teacher assignments to groups and subjects'],
+];
+
+export function setupDeletionImpact(setup: SetupMetadata, record: Setup2027, activeId: string) {
+    const { data, version, audit, completedAt } = normalizeAcademicSetup(record);
+    return {
+        setup, active: setup.id === activeId,
+        reviewed: JSON.stringify([version, setup.startDate, setup.endDate, setup.terms]),
+        counts: [
+            ...deletionSections.map(([key, label, links]) => ({ label, links, count: data[key].length })),
+            { label: 'Programme rules', count: (data.programmeRules ?? []).reduce((count, rule) => count + rule.grades.length, 0),
+                links: 'Curriculum, grade and delivery mode combinations' },
+            { label: 'Terms', count: setup.terms.length, links: 'Term names and date ranges' },
+            { label: 'Audit entries', count: audit.length, links: 'Save and completion history' },
+            { label: 'Subject memberships in departments', count: data.departments.reduce((count, row) => count + splitValues(row.Subjects).length, 0), links: '' },
+            { label: 'Department head assignments', count: data.teachers.reduce((count, row) => count + splitValues(row.HeadDepartments).length, 0), links: '' },
+            { label: 'Phase Head assignments', count: data.phases.filter(row => row.Lead).length, links: '' },
+        ],
+        completed: Boolean(completedAt),
+    };
+}
+
+export type SetupDeletionImpact = ReturnType<typeof setupDeletionImpact>;
 
 export function readLocalCatalogue(): SetupCatalogue {
     const value = localStorage.getItem(localCatalogueKey);

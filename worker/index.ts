@@ -1,4 +1,4 @@
-import { catalogueChangeSchema, catalogueStorageKey, changeCatalogue, createSetupRecord, defaultSetupId, initialCatalogue, setupStorageKey as catalogueSetupKey, sharedActiveSetup, type SetupCatalogue } from '../utils/setupCatalogue';
+import { catalogueChangeSchema, catalogueStorageKey, changeCatalogue, createSetupRecord, defaultSetupId, initialCatalogue, setupStorageKey as catalogueSetupKey, sharedActiveSetup, setupDeletionImpact, type SetupCatalogue } from '../utils/setupCatalogue';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { DurableObjectNamespace, DurableObjectState, Fetcher, Request as WorkerRequest } from '@cloudflare/workers-types';
 import { z } from 'zod';
@@ -203,6 +203,7 @@ export class SeniorPhasePlan {
             const metadata = catalogue.setups.find(setup => setup.id === (view === 'active' ? catalogue.activeId : id));
             if (!metadata) return respond({ error: 'This academic setup could not be found.' }, 404);
             const record = await this.state.storage.get<Setup2027>(catalogueSetupKey(metadata.id)) ?? initialSetup2027;
+            if (view === 'delete-impact') return respond(setupDeletionImpact(metadata, record, catalogue.activeId));
             return respond(view === 'active' ? sharedActiveSetup(metadata, record, true) : normalizeAcademicSetup(record));
         }
         const body = await request.json().catch(() => undefined);
@@ -215,7 +216,17 @@ export class SeniorPhasePlan {
                     const result = changeCatalogue(current, input.data);
                     if (input.data.action === 'create' && result.created) {
                         const source = input.data.copyFrom ? await transaction.get<Setup2027>(catalogueSetupKey(input.data.copyFrom)) : undefined;
-                        await transaction.put(catalogueSetupKey(result.created.id), createSetupRecord(result.created.name, source));
+                        await transaction.put(catalogueSetupKey(result.created.id), createSetupRecord(result.created.name, source, input.data.copySections));
+                    }
+                    if (input.data.action === 'delete') {
+                        const { id: deletedId } = input.data;
+                        const target = current.setups.find(setup => setup.id === deletedId)!;
+                        const key = catalogueSetupKey(target.id);
+                        const record = await transaction.get<Setup2027>(key) ?? initialSetup2027;
+                        if (setupDeletionImpact(target, record, current.activeId).reviewed !== input.data.reviewed) {
+                            return respond({ error: 'The setup changed. Review the current deletion details.' }, 409);
+                        }
+                        await transaction.delete(key);
                     }
                     await transaction.put(catalogueStorageKey, result.catalogue);
                     return respond(result);
@@ -234,6 +245,8 @@ export class SeniorPhasePlan {
         if (firstIssue) return respond({ error: firstIssue }, 400);
 
         return this.state.storage.transaction(async transaction => {
+            const latestCatalogue = await transaction.get<SetupCatalogue>(catalogueStorageKey) ?? initialCatalogue;
+            if (!latestCatalogue.setups.some(setup => setup.id === id)) return respond({ error: 'This academic setup was deleted.' }, 404);
             const key = catalogueSetupKey(id);
             const current = await transaction.get<Setup2027>(key) ?? initialSetup2027;
             if (version !== current.version) {

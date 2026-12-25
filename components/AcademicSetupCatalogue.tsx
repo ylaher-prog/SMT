@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { setup2027Path } from '../utils/academicSetup2027';
 import {
-    academicSetupChanged, catalogueChangeSchema, changeCatalogue, createSetupRecord, initialCatalogue,
-    localCatalogueKey, localSetupKey, readLocalCatalogue, readLocalSetup, type CatalogueChange,
+    academicSetupChanged, catalogueChangeSchema, changeCatalogue, copySectionKeys, copySectionLabels, createSetupRecord, initialCatalogue,
+    localCatalogueKey, localSetupKey, readLocalCatalogue, readLocalSetup, setupDeletionImpact, toggleCopySection, type CatalogueChange,
+    type CopySection, type SetupDeletionImpact,
     type SetupCalendar, type SetupCatalogue, type SetupMetadata,
 } from '../utils/setupCatalogue';
 import AcademicSetup2027 from './AcademicSetup2027';
+import SetupDeletionDialog from './SetupDeletionDialog';
 
 const field = 'mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800';
 const button = 'rounded-md border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50 dark:border-slate-600';
@@ -21,6 +23,8 @@ export default function AcademicSetupCatalogue() {
     const [calendar, setCalendar] = useState<SetupCalendar>(blankCalendar);
     const [name, setName] = useState('');
     const [copyFrom, setCopyFrom] = useState('');
+    const [copySections, setCopySections] = useState<CopySection[]>([]);
+    const [review, setReview] = useState<SetupDeletionImpact>();
     const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
     const [editorPending, setEditorPending] = useState(false);
@@ -51,9 +55,26 @@ export default function AcademicSetupCatalogue() {
         setName(next === 'calendar' ? setup.name : '');
         setCalendar(next === 'calendar' ? setup : blankCalendar);
         setCopyFrom('');
+        setCopySections([]);
         setForm(next);
         setError('');
         setNotice('');
+    }
+
+    async function openDeletion() {
+        setBusy(true);
+        setError('');
+        setNotice('');
+        try {
+            const impact = hosted
+                ? await readResponse<SetupDeletionImpact>(await fetch(`${setup2027Path}?view=delete-impact&id=${encodeURIComponent(setup.id)}`, { cache: 'no-store' }))
+                : setupDeletionImpact(setup, readLocalSetup(setup), readLocalCatalogue().activeId);
+            setReview(impact);
+        } catch (cause) {
+            setError(cause instanceof Error ? cause.message : 'Could not review this setup for deletion.');
+        } finally {
+            setBusy(false);
+        }
     }
 
     async function apply(change: CatalogueChange) {
@@ -71,16 +92,29 @@ export default function AcademicSetupCatalogue() {
                 result = changeCatalogue(current, input.data);
                 if (change.action === 'create' && result.created) {
                     const source = current.setups.find(entry => entry.id === change.copyFrom);
-                    localStorage.setItem(localSetupKey(result.created.id), JSON.stringify(createSetupRecord(result.created.name, source && readLocalSetup(source))));
+                    localStorage.setItem(localSetupKey(result.created.id), JSON.stringify(createSetupRecord(result.created.name, source && readLocalSetup(source), change.copySections)));
                 }
-                localStorage.setItem(localCatalogueKey, JSON.stringify(result.catalogue));
+                if (change.action === 'delete') {
+                    const target = current.setups.find(entry => entry.id === change.id)!;
+                    if (setupDeletionImpact(target, readLocalSetup(target), current.activeId).reviewed !== change.reviewed) {
+                        throw new Error('The setup changed. Review the current deletion details.');
+                    }
+                    localStorage.setItem(localCatalogueKey, JSON.stringify(result.catalogue));
+                    localStorage.removeItem(localSetupKey(change.id));
+                } else {
+                    localStorage.setItem(localCatalogueKey, JSON.stringify(result.catalogue));
+                }
             }
             setCatalogue(result.catalogue);
             if (result.created) setSelected(result.created.id);
             if (change.action === 'activate') setSelected(change.id);
+            if (change.action === 'delete') {
+                setSelected(result.catalogue.activeId);
+                setReview(undefined);
+            }
             setForm(undefined);
             setNotice(change.action === 'activate' ? 'The active academic setup was updated.' :
-                change.action === 'create' ? 'Academic setup created.' : 'Calendar saved.');
+                change.action === 'create' ? 'Academic setup created.' : change.action === 'delete' ? 'Academic setup deleted.' : 'Calendar saved.');
             window.dispatchEvent(new Event(academicSetupChanged));
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : 'Academic setups could not be saved.');
@@ -91,7 +125,7 @@ export default function AcademicSetupCatalogue() {
 
     function submit(event: FormEvent) {
         event.preventDefault();
-        void apply(form === 'create' ? { action: 'create', name, calendar, copyFrom: copyFrom || undefined } :
+        void apply(form === 'create' ? { action: 'create', name, calendar, copyFrom: copyFrom || undefined, copySections: copyFrom ? copySections : undefined } :
             { action: 'calendar', id: setup.id, calendar });
     }
 
@@ -106,7 +140,7 @@ export default function AcademicSetupCatalogue() {
                         setNotice('');
                     }}>
                         {catalogue.setups.map(entry => <option key={entry.id} value={entry.id}>
-                            {entry.name}{entry.id === catalogue.activeId ? ' (active)' : ''}
+                            {entry.name}{entry.id === catalogue.activeId ? ' · 🟢 Active' : ''}
                         </option>)}
                     </select>
                 </label>
@@ -114,10 +148,18 @@ export default function AcademicSetupCatalogue() {
                 <button type="button" className={button} disabled={busy || editorPending} onClick={() => open('calendar')}>Edit calendar</button>
                 {setup.id !== catalogue.activeId && <button type="button" className={button} disabled={busy || editorPending}
                     onClick={() => void apply({ action: 'activate', id: setup.id })}>Make active</button>}
+                <button type="button" className={button + ' text-red-700 dark:text-red-300'} disabled={busy || editorPending}
+                    onClick={() => void openDeletion()}>Delete setup</button>
             </div>}
+            {ready && setup.id === catalogue.activeId && <p className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-600 dark:bg-emerald-400" />Active setup
+            </p>}
+            {review && <SetupDeletionDialog impact={review} busy={busy} error={error}
+                onClose={() => { setReview(undefined); setError(''); }}
+                onConfirm={confirmation => void apply({ action: 'delete', id: review.setup.id, confirmation, reviewed: review.reviewed })} />}
             {ready && <p className="text-sm text-slate-600 dark:text-slate-300">{setup.startDate} to {setup.endDate}{setup.terms.length ? ` · ${setup.terms.length} ${setup.terms.length === 1 ? 'term' : 'terms'}` : ''}</p>}
             {!ready && !error && <p role="status">Opening academic setups…</p>}
-            {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+            {error && !review && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
             {!ready && error && <button type="button" className={button} onClick={() => void load()}>Try again</button>}
             {notice && <p role="status" className="text-sm">{notice}</p>}
             {form && <form aria-label={form === 'create' ? 'Create academic setup' : 'Edit setup calendar'} onSubmit={submit}
@@ -155,11 +197,25 @@ export default function AcademicSetupCatalogue() {
                             }] })}>Add term</button>
                     </fieldset>
                     {form === 'create' && <label className="block text-sm font-medium">Copy from a saved setup
-                        <select className={field} value={copyFrom} onChange={event => setCopyFrom(event.target.value)}>
+                        <select className={field} value={copyFrom} onChange={event => { setCopyFrom(event.target.value); setCopySections([]); }}>
                             <option value="">Start with an empty setup</option>
                             {catalogue.setups.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
                         </select>
                     </label>}
+                    {form === 'create' && copyFrom && <fieldset className="space-y-2">
+                        <legend className="text-sm font-semibold">Parts to copy</legend>
+                        <p className="text-sm text-slate-600 dark:text-slate-300">
+                            SMT selects required parts automatically. Links to records you leave out are cleared in the copy. Allocations require groups, subjects and teachers.
+                        </p>
+                        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                            {copySectionKeys.map(section => <label key={section} className="flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm dark:border-slate-700">
+                                <input type="checkbox" checked={copySections.includes(section)}
+                                    onChange={event => setCopySections(current => toggleCopySection(current, section, event.target.checked))} />
+                                {copySectionLabels[section]}
+                            </label>)}
+                        </div>
+                        <button type="button" className={button} onClick={() => setCopySections([...copySectionKeys])}>Select all parts</button>
+                    </fieldset>}
                     <div className="flex gap-2">
                         <button type="submit" className={primary}>{form === 'create' ? 'Create setup' : 'Save calendar'}</button>
                         <button type="button" className={button} onClick={() => { setForm(undefined); setError(''); }}>Cancel</button>
