@@ -42,10 +42,17 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
             return [field('CourseCode'), field('CourseSubjectName'), field('Type', true), field('Curricula', true, true),
                 field('Grades', true, true), derived('ProgrammeLinks', 'Programmes', row => (subjectProgrammes.get(row.CourseCode) ?? []).join(';'), { filter: true, list: true }),
                 derived('Periods', 'Weekly periods', row => row.Periods ?? '')];
-        case 'departments':
+        case 'departments': {
+            const headsByDepartment = new Map<string, string>();
+            for (const teacher of data.teachers) {
+                for (const code of splitValues(teacher.HeadDepartments)) {
+                    if (!headsByDepartment.has(code)) headsByDepartment.set(code, teacher.Name);
+                }
+            }
             return [field('Code'), field('Name'), derived('Subjects', 'Subjects', row => splitValues(row.Subjects)
                 .map(code => subjects.get(code)?.CourseSubjectName ?? code).join(';'), { list: true, filter: true }),
-                derived('Head', 'Department head', row => data.teachers.find(teacher => splitValues(teacher.HeadDepartments).includes(row.Code))?.Name ?? '', { filter: true })];
+                derived('Head', 'Department head', row => headsByDepartment.get(row.Code) || 'Unassigned', { filter: true })];
+        }
         case 'groups':
             return [derived('Name', 'Group name', row => row.Name),
                 derived('Programme', 'Programme', row => programmes.get(row.Programme)?.ProgramName ?? row.Programme ?? '', { filter: true }),
