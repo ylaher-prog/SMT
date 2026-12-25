@@ -538,7 +538,14 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(phaseHead.getByRole('option')).toHaveText(['Select a Phase Head', 'Example Teacher · T1']);
   const teacherForm = page.locator('form');
   await button('Edit T2').click();
+  const departmentPicker = teacherForm.getByRole('group', { name: 'Employment', exact: true })
+    .getByRole('button', { name: 'Department head for', exact: true });
+  const teacherPosition = teacherForm.getByRole('combobox', { name: 'Position code', exact: true });
   await expect(teacherForm.getByRole('button', { name: 'Department head for', exact: true })).toHaveCount(0);
+  await teacherPosition.selectOption('TEACH-01');
+  await expect(departmentPicker).toBeVisible();
+  await teacherPosition.selectOption('AST-01');
+  await expect(departmentPicker).toHaveCount(0);
   await expect(teacherForm.locator('fieldset > legend')).toHaveText([
     'Teacher details', 'Employment', 'Teaching assignments', 'Workload', 'Weekly period limits by delivery mode',
   ]);
@@ -550,7 +557,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await button('Apply entry').click();
   await expect(page.getByRole('cell', { name: 'Classroom Teacher', exact: true })).toBeVisible();
   await button('Edit T1').click();
-  await teacherForm.getByRole('button', { name: 'Department head for', exact: true }).click();
+  await departmentPicker.click();
   await teacherForm.getByRole('checkbox', { name: 'MATH · Mathematics' }).check();
   const phasePicker = teacherForm.getByRole('button', { name: 'Phase code', exact: true });
   const subjectPicker = teacherForm.getByRole('button', { name: 'Teaching subjects (optional)', exact: true });

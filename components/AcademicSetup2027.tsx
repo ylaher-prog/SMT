@@ -32,8 +32,8 @@ const collectionLabels: Record<BaseItemCollection, string> = {
 const isBaseItem = (name: CollectionName): name is BaseItemCollection => Object.hasOwn(collectionLabels, name);
 const teacherFormSections = [
     { title: 'Teacher details', fields: ['Name', 'Email', 'Code', 'Gender', 'DateOfBirth'] },
-    { title: 'Employment', fields: ['Position', 'Status', 'JoinDate'] },
-    { title: 'Teaching assignments', fields: ['Phases', 'TeachingSubjects', 'HeadDepartments'] },
+    { title: 'Employment', fields: ['Position', 'Status', 'HeadDepartments', 'JoinDate'] },
+    { title: 'Teaching assignments', fields: ['Phases', 'TeachingSubjects'] },
     { title: 'Workload', fields: ['MaxLearners'] },
 ] as const;
 
@@ -153,6 +153,8 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
     const managed = automated && editor && programmeModes(data, editor.row) !== undefined;
     const curriculumIds = useMemo(() => new Map(data.curricula.map(row => [row.CurriculumName, row.ID])), [data.curricula]);
     const positionLabels = useMemo(() => reportingPositionLabels(data.positions), [data.positions]);
+    const departmentHeadPositions = useMemo(() => new Set(data.positions
+        .filter(position => position.CanHeadDepartment === 'Yes').map(position => position.Code)), [data.positions]);
     const phaseHeads = useMemo(() => phaseHeadTeachers(data), [data.positions, data.teachers]);
     const positionParents = useMemo(() => new Map(data.positions.map(row => [row.Code, row.Manager])), [data.positions]);
     const references: Record<string, [CollectionName, string]> = {
@@ -162,7 +164,6 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
         Subject: ['subjects', 'CourseCode'], Teacher: ['teachers', 'Code'],
     };
     const listReferences: Record<string, [CollectionName, string, string]> = {
-        HeadDepartments: ['departments', 'Code', 'Name'],
         TeachingSubjects: ['subjects', 'CourseCode', 'CourseSubjectName'],
         SubjectCodes: ['subjects', 'CourseCode', 'CourseSubjectName'],
         Subjects: ['subjects', 'CourseCode', 'CourseSubjectName'],
@@ -184,7 +185,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
         }
         if (periodField) row[periodField] = weeklyPeriods.map(entry => `${entry.mode}:${entry.periods}`).join(';');
         if (name === 'teachers' && (row.Phases || data.teachers[editor.index]?.Phases)) row.Programmes = '';
-        if (name === 'teachers' && !data.positions.some(position => position.Code === row.Position && position.CanHeadDepartment === 'Yes')) {
+        if (name === 'teachers' && !departmentHeadPositions.has(row.Position)) {
             row.HeadDepartments = '';
         }
         if (name === 'phases') {
@@ -255,7 +256,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                 const allowed = phaseTeachingSubjectCodes(next, data);
                 row.TeachingSubjects = splitValues(row.TeachingSubjects).filter(code => allowed.has(code)).join(';');
             }
-            if (name === 'teachers' && key === 'Position' && !data.positions.some(position => position.Code === next && position.CanHeadDepartment === 'Yes')) row.HeadDepartments = '';
+            if (name === 'teachers' && key === 'Position' && !departmentHeadPositions.has(next)) row.HeadDepartments = '';
             setEditor({ ...editor, row });
         };
         const source = reference && (key === 'Lead' ? phaseHeads : data[reference[0]]);
@@ -281,8 +282,16 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
             <input type="checkbox" checked={value === 'Yes'} onChange={event => update(event.target.checked ? 'Yes' : '')} />
             {label}
         </label>;
-        if (name === 'teachers' && key === 'HeadDepartments' &&
-            !data.positions.some(position => position.Code === editor.row.Position && position.CanHeadDepartment === 'Yes')) return null;
+        if (name === 'teachers' && key === 'HeadDepartments') {
+            if (!departmentHeadPositions.has(editor.row.Position)) return null;
+            const assigned = new Set(data.teachers.filter((_, index) => index !== editor.index)
+                .flatMap(teacher => splitValues(teacher.HeadDepartments)));
+            const departments = data.departments.filter(department => !assigned.has(department.Code));
+            const emptyLabel = data.departments.length ? 'All departments already have a head' : 'Create a subject department first';
+            return <div key={key}><MultiSelectFilter label={label} field disabled={!departments.length} emptyLabel={!departments.length ? emptyLabel : undefined}
+                options={departments.map(department => ({ id: department.Code, name: optionLabel(department, department.Code) }))}
+                selected={splitValues(value)} onChange={values => update(values.join(';'))} /></div>;
+        }
         if (name === 'teachers' && key === 'MaxLearners') return <div key={key}>
             <label className="text-sm font-medium">{label}
                 <select className={fieldStyle} value={value} aria-describedby="teacher-learner-limit"
@@ -333,13 +342,8 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
             const [collection, keyField] = listReference;
             const curricula = new Set(splitValues(editor.row.Curricula));
             const scoped = name === 'phases' && key === 'Programmes';
-            let candidates = data[collection];
-            if (scoped) candidates = data.programmes.filter(programme => programme.AcademicYear === configuredSetupYear(data) &&
-                programmeModes(data, programme)?.length !== 0 && curricula.has(programme.Curriculum));
-            if (name === 'teachers' && key === 'HeadDepartments') {
-                const assigned = new Set(data.teachers.filter((_, index) => index !== editor.index).flatMap(teacher => splitValues(teacher.HeadDepartments)));
-                candidates = candidates.filter(department => !assigned.has(department.Code));
-            }
+            const candidates = scoped ? data.programmes.filter(programme => programme.AcademicYear === configuredSetupYear(data) &&
+                programmeModes(data, programme)?.length !== 0 && curricula.has(programme.Curriculum)) : data[collection];
             return <div key={key}><MultiSelectFilter label={label} field disabled={scoped && !curricula.size}
                 emptyLabel={scoped && !curricula.size ? 'Select curricula first' : undefined}
                 colourKind={key === 'Curricula' ? 'curriculum' : key === 'Phases' ? 'phase' : undefined}
@@ -458,6 +462,8 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                             <div className="grid gap-3 md:grid-cols-2">
                                 {fields.map(key => renderEditorField(editor, key, setupCollections.teachers.fields[key]))}
                             </div>
+                            {title === 'Employment' && editor.row.Position && !departmentHeadPositions.has(editor.row.Position) &&
+                                <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">To make this position eligible to head a department, enable Can head subject departments in Hierarchy.</p>}
                             {title === 'Workload' && <div className="mt-3">{weeklyPeriodFields}</div>}
                         </fieldset>)}
                     </div>}
