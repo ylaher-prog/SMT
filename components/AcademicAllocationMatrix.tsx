@@ -9,7 +9,36 @@ import TabButton from './TabButton';
 import SettingsDialog from './SettingsDialog';
 
 type SavedSet = ActiveSetup & { data: NonNullable<ActiveSetup['data']> };
-const filters = ['Phase', 'Curriculum', 'Department', 'Modes'] as const;
+const filters = ['Phase', 'Curriculum', 'Grade', 'Department', 'Modes'] as const;
+type Filter = typeof filters[number];
+type Scope = Partial<Record<Filter, string>>;
+type Slot = ReturnType<typeof academicAllocationModel>['slots'][number];
+
+function filterMatrix(all: Slot[], scope: Scope) {
+    const options = new Map(filters.map(key => [key, new Map<string, string>()]));
+    const slots = all.filter(slot => {
+        const { programme, group, department } = slot;
+        const values: Record<Filter, [string, string][]> = {
+            Phase: slot.phases.map(phase => [phase.Code, phase.Name]),
+            Curriculum: [[programme.Curriculum, programme.Curriculum]],
+            Grade: [[programme.Grade, programme.Grade]],
+            Department: [[department?.Code ?? '__unassigned__', department?.Name || 'No department']],
+            Modes: [[group.Mode, group.Mode]],
+        };
+        // Each dropdown respects the other four selections, so it can still be changed directly.
+        const missed = filters.filter(key => scope[key] && !values[key].some(([value]) => value === scope[key]));
+        if (missed.length > 1) return false;
+        for (const key of missed.length ? missed : filters) {
+            for (const [value, label] of values[key]) if (value) options.get(key)!.set(value, label);
+        }
+        return !missed.length;
+    });
+    const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    const choices = new Map([...options].map(([key, entries]) =>
+        [key, [...entries].sort((a, b) => byName.compare(a[1], b[1]))]));
+    return { slots, choices };
+}
+
 const control = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800';
 const secondary = 'rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
 const primary = 'rounded-lg bg-brand-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-50';
@@ -25,24 +54,14 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
     const { data, metadata, version } = setup;
     const notify = useSaveFeedback();
     const [tab, setTab] = useState<'matrix' | 'workloads'>('matrix');
-    const [scope, setScope] = useState<Partial<Record<typeof filters[number], string>>>({});
+    const [scope, setScope] = useState<Scope>({});
     const [busy, setBusy] = useState(false);
     const saving = useRef(false);
     const [error, setError] = useState('');
     const [preview, setPreview] = useState<(ReturnType<typeof allocateProgrammes> & { version: number })>();
     const model: ReturnType<typeof academicAllocationModel> = useMemo(() => academicAllocationModel(data), [data]);
     const curriculumKeys = new Map(data.curricula.map(row => [row.CurriculumName, curriculumColourKey(row)]));
-    const choices: Record<typeof filters[number], { value: string; label: string }[]> = {
-        Phase: data.phases.map(row => ({ value: row.Code, label: row.Name })),
-        Curriculum: data.curricula.map(row => ({ value: row.CurriculumName, label: row.CurriculumName })),
-        Modes: data.modes.map(row => ({ value: row.Mode, label: row.Mode })),
-        Department: [...data.departments.map(row => ({ value: row.Code, label: row.Name })), { value: '__unassigned__', label: 'No department' }],
-    };
-    const slots = useMemo(() => model.slots.filter(slot =>
-        (!scope.Phase || slot.phases.some(phase => phase.Code === scope.Phase)) &&
-        (!scope.Curriculum || slot.programme.Curriculum === scope.Curriculum) &&
-        (!scope.Modes || slot.group.Mode === scope.Modes) &&
-        (!scope.Department || (slot.department?.Code ?? '__unassigned__') === scope.Department)), [model, scope]);
+    const { slots, choices } = useMemo(() => filterMatrix(model.slots, scope), [model, scope]);
     const assigned = slots.filter(slot => model.assignments.has(slot.key)).length;
     const readOnly = !canEdit || version === undefined;
 
@@ -91,7 +110,7 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
                         </>}
                     </div>
                 </div>
-                <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-4">
+                <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-5">
                     {filters.map(filter => <label className="min-w-0 space-y-1 text-sm font-medium" key={filter}>
                         <span>{filter}</span>
                         <select className={control} value={scope[filter] ?? ''} onChange={event => {
@@ -99,7 +118,7 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
                             setScope(previous => ({ ...previous, [filter]: value }));
                         }}>
                             <option value="">All</option>
-                            {choices[filter].map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                            {choices.get(filter)?.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                         </select>
                     </label>)}
                 </div>

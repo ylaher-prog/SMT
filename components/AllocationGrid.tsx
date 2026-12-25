@@ -1,7 +1,8 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { academicAllocationModel, AcademicAllocationChange } from '../utils/allocation2027';
 import { AcademicColourLabel } from './AcademicColours';
-import { ArrowLeftIcon, ArrowUpIcon, ChevronDownIcon, MagnifyingGlassIcon } from './Icons';
+import AssignmentPicker from './AssignmentPicker';
+import { ArrowLeftIcon, ArrowUpIcon, MagnifyingGlassIcon } from './Icons';
 
 type Model = ReturnType<typeof academicAllocationModel>;
 type Slot = Model['slots'][number];
@@ -40,7 +41,8 @@ function total(values: Map<string, number>) {
 
 function groupSlots(slots: Slot[]) {
     const groups = new Map<string, { group: Slot['group']; programme: Slot['programme']; cells: Map<string, Slot>; periods: number }>();
-    const teachers = new Map<string, TeacherRow>();
+    const departments = new Map<string, { name: string; teachers: Map<string, TeacherRow> }>();
+    const teacherCodes = new Set<string>();
     const columns = new Map<string, { name: string; department: string }>();
     for (const slot of slots) {
         const { group, programme, subject, department } = slot;
@@ -53,7 +55,12 @@ function groupSlots(slots: Slot[]) {
         row.cells.set(column, slot);
         row.periods += slot.periods;
         groups.set(group.Code, row);
+        const code = department?.Code ?? '__unassigned__';
+        const section = departments.get(code) ?? { name: department?.Name || 'No department', teachers: new Map<string, TeacherRow>() };
+        departments.set(code, section);
+        const { teachers } = section;
         for (const staff of slot.eligible) {
+            teacherCodes.add(staff.row.Code);
             let teacher = teachers.get(staff.row.Code);
             if (!teacher) {
                 teacher = { staff, subjects: new Set(), periods: total(staff.byMode), limit: total(staff.limits) };
@@ -66,11 +73,12 @@ function groupSlots(slots: Slot[]) {
         columns: [...columns].sort(([, a], [, b]) => collator.compare(a.department, b.department) || collator.compare(a.name, b.name)),
         groups: [...groups.values()].sort((a, b) => collator.compare(a.programme.Grade, b.programme.Grade) ||
             collator.compare(a.programme.Curriculum, b.programme.Curriculum) || collator.compare(a.group.Name, b.group.Name)),
-        teachers: [...teachers.values()],
+        departments: [...departments].sort(([, a], [, b]) => collator.compare(a.name, b.name)),
+        teacherCount: teacherCodes.size,
     };
 }
 
-function optionLabel(teacher: Staff, slot: Slot, current: boolean) {
+function workloadDetail(teacher: Staff, slot: Slot, current: boolean) {
     const { group, scheduled, periods } = slot;
     const used = teacher.byMode.get(group.Mode) ?? 0;
     const limit = teacher.limits.get(group.Mode) ?? 0;
@@ -78,7 +86,6 @@ function optionLabel(teacher: Staff, slot: Slot, current: boolean) {
     const exceeds = (scheduled && used + periods > limit) || learners > teacher.maxLearners;
     const capacity = Number.isFinite(teacher.maxLearners) ? `/${teacher.maxLearners}` : '';
     return [
-        teacher.row.Name,
         scheduled && `${used}/${limit} periods`,
         `${teacher.learners}${capacity} learners`,
         `${total(teacher.byMode) / 2} h total`,
@@ -97,33 +104,28 @@ function AssignmentContent({ slot, model, readOnly, busy, save }: CellProps & { 
     const { group, subject } = slot;
     const [assignment, ...others] = model.assignments.get(slot.key) ?? [];
     const staff = assignment && model.teachers.get(assignment.Teacher);
-    const eligible = [...slot.eligible].sort((a, b) => collator.compare(a.row.Name, b.row.Name));
+    const eligible = slot.eligible;
     const valid = eligible.some(teacher => teacher.row.Code === assignment?.Teacher);
     const overloaded = staff && (staff.learners > staff.maxLearners ||
         (slot.scheduled && (staff.byMode.get(group.Mode) ?? 0) > (staff.limits.get(group.Mode) ?? 0)));
     const warning = assignment ? !valid ? 'Check eligibility' : overloaded ? 'Over capacity' : '' :
         eligible.length ? '' : 'No eligible teacher';
     const title = assignment ? staff?.row.Name ?? assignment.Teacher : 'Unassigned';
+    const colour = assignment ? teacherColour(assignment.Teacher) : 'border-dashed border-slate-300 text-slate-600 dark:border-slate-600 dark:text-slate-300';
     const editable = !readOnly && (Boolean(assignment) || eligible.length > 0);
     return <>
-        <div className={`relative flex min-h-9 items-center gap-1 rounded-md border px-2 py-1.5 text-sm font-medium focus-within:ring-2 focus-within:ring-sky-500
-            ${assignment ? teacherColour(assignment.Teacher) : 'border-dashed border-slate-300 text-slate-600 dark:border-slate-600 dark:text-slate-300'}
-            ${editable ? 'hover:border-sky-500' : ''}`}>
-            <span className="min-w-0 grow break-words">{title}</span>
-            {editable && <>
-                <ChevronDownIcon aria-hidden="true" className="h-4 w-4 shrink-0" />
-                <select className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-wait"
-                    aria-label={`Teacher for ${subject.CourseSubjectName} · ${group.Name}`}
-                    title={`${title} · ${subject.CourseCode}`} disabled={busy} value={assignment?.Teacher ?? ''}
-                    onChange={event => void save([{ Class: group.Code, Subject: subject.CourseCode, Teacher: event.target.value }])}>
-                    <option value="">{others.length ? 'Remove current teacher' : 'Unassigned'}</option>
-                    {assignment && !valid && <option value={assignment.Teacher}>{title} (current)</option>}
-                    {eligible.map(teacher => <option key={teacher.row.Code} value={teacher.row.Code}>
-                        {optionLabel(teacher, slot, teacher === staff)}
-                    </option>)}
-                </select>
-            </>}
-        </div>
+        {editable ? <AssignmentPicker
+            label={`Teacher for ${subject.CourseSubjectName} · ${group.Name}`}
+            value={assignment?.Teacher ?? ''} title={title} disabled={busy} colour={colour}
+            options={() => [
+                { code: '', name: others.length ? 'Remove current teacher' : 'Unassigned', detail: '' },
+                ...(assignment && !valid ? [{ code: assignment.Teacher, name: title, detail: 'Current · Check eligibility' }] : []),
+                ...[...eligible].sort((a, b) => collator.compare(a.row.Name, b.row.Name)).map(teacher => ({
+                    code: teacher.row.Code, name: teacher.row.Name, detail: workloadDetail(teacher, slot, teacher === staff),
+                })),
+            ]}
+            onChange={Teacher => void save([{ Class: group.Code, Subject: subject.CourseCode, Teacher }])}
+        /> : <div className={`min-h-9 break-words rounded-md border px-2 py-1.5 text-sm font-medium ${colour}`}>{title}</div>}
         <p className={`mt-1 text-center text-xs tabular-nums ${muted}`}>{slot.scheduled ?
             `${slot.periods} ${slot.periods === 1 ? 'period' : 'periods'} · ${slot.periods / 2} h` : 'No scheduled periods'}</p>
         {others.length > 0 && <p className="text-xs">Also assigned to {others.map(row => model.teachers.get(row.Teacher)?.row.Name ?? row.Teacher).join(', ')}</p>}
@@ -132,102 +134,8 @@ function AssignmentContent({ slot, model, readOnly, busy, save }: CellProps & { 
     </>;
 }
 
-const sortLabels = ['Teacher', 'Periods', 'Hours', 'Learners'] as const;
-type SortKey = typeof sortLabels[number];
-
-function TeacherTable({ rows }: { rows: TeacherRow[] }) {
-    const [search, setSearch] = useState('');
-    const [expanded, setExpanded] = useState('');
-    const [sort, setSort] = useState<{ key: SortKey; ascending: boolean }>({ key: 'Teacher', ascending: true });
-    const visible = rows.filter(({ staff }) => [staff.row.Name, staff.row.Code].some(value =>
-        value.toLowerCase().includes(search.trim().toLowerCase()))).sort((a, b) => {
-        const order = sort.key === 'Teacher' ? collator.compare(a.staff.row.Name, b.staff.row.Name) :
-            sort.key === 'Learners' ? a.staff.learners - b.staff.learners : a.periods - b.periods;
-        return sort.ascending ? order : -order;
-    });
-    return <aside aria-label="Eligible teachers and workloads" className={panel}>
-        <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-2">
-            <h3 className="font-semibold">Eligible teachers <span className={`text-sm font-normal ${muted}`}>({rows.length})</span></h3>
-            <label className="relative min-w-0 grow basis-28">
-                <MagnifyingGlassIcon className="absolute left-2 top-2.5 h-4 w-4 text-slate-500 dark:text-slate-400" aria-hidden="true" />
-                <input type="search" aria-label="Search eligible teachers" placeholder="Search teachers" value={search}
-                    className="w-full rounded-md border border-slate-300 bg-transparent py-2 pl-8 pr-2 text-sm dark:border-slate-600"
-                    onChange={event => setSearch(event.target.value)} />
-            </label>
-        </div>
-        <div className="max-h-[max(16rem,calc(100dvh-26rem))] overflow-auto" tabIndex={0}>
-            <table aria-label="Eligible teachers" className="w-full min-w-[22rem] border-separate border-spacing-0 text-sm tabular-nums">
-                <thead><tr>{sortLabels.map(key => <th key={key} scope="col" className={`${heading} h-[3.875rem] px-2`}
-                    aria-sort={sort.key !== key ? 'none' : sort.ascending ? 'ascending' : 'descending'}>
-                    <button className={`flex min-h-6 w-full items-center gap-1 hover:underline ${key === 'Teacher' ? 'pl-1' : 'justify-center'}`}
-                        onClick={() => setSort({ key, ascending: sort.key === key ? !sort.ascending : key === 'Teacher' })}>
-                        {key}
-                        {sort.key === key && <ArrowUpIcon aria-hidden="true" className={`h-3 w-3 ${sort.ascending ? '' : 'rotate-180'}`} />}
-                    </button>
-                </th>)}</tr></thead>
-                <tbody>
-                    {visible.map(({ staff, subjects, periods, limit }) => {
-                        const { Code, Name } = staff.row;
-                        const open = expanded === Code;
-                        const modes = [...new Set([...staff.limits.keys(), ...staff.byMode.keys()])];
-                        const overloaded = modes.some(mode => (staff.byMode.get(mode) ?? 0) > (staff.limits.get(mode) ?? 0));
-                        return <Fragment key={Code}>
-                            <tr className="hover:bg-slate-50 dark:hover:bg-slate-800">
-                                <th scope="row" className={`${divider} w-full py-2 pl-3 pr-1 text-left font-medium`}>
-                                    <button type="button" aria-expanded={open} onClick={() => setExpanded(open ? '' : Code)}
-                                        className="flex w-full items-center gap-2 rounded py-1 text-left">
-                                        <span aria-hidden="true" className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs ${teacherColour(Code)}`}>
-                                            {Name.split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()}
-                                        </span>
-                                        <span className="min-w-0 grow [overflow-wrap:anywhere]">{Name}</span>
-                                        <ChevronDownIcon aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 ${open ? 'rotate-180' : ''}`} />
-                                    </button>
-                                </th>
-                                <td className={`${divider} whitespace-nowrap px-2 py-2 text-center`}>
-                                    <span className="font-semibold">{periods}</span>{limit > 0 && <span className={muted}>/{limit}</span>}
-                                    <div className="my-1 h-1 w-full overflow-hidden rounded bg-slate-200 dark:bg-slate-700">
-                                        <div className={`h-full rounded ${overloaded ? 'bg-red-500' : periods === limit ? 'bg-amber-500' : 'bg-teal-500'}`}
-                                            style={{ width: `${limit ? Math.min(100, 100 * periods / limit) : 0}%` }} />
-                                    </div>
-                                    <span className={`block text-xs ${overloaded ? 'text-red-700 dark:text-red-300' : muted}`}>
-                                        {overloaded ? 'Over limit' : limit > 0 ? `${limit - periods} left` : 'Unscheduled'}
-                                    </span>
-                                </td>
-                                <td className={`${divider} bg-sky-50/70 px-2 text-center font-semibold dark:bg-sky-950/50`}>{periods / 2}</td>
-                                <td className={`${divider} whitespace-nowrap px-2 text-center ${staff.learners > staff.maxLearners ? 'font-semibold text-red-700 dark:text-red-300' : ''}`}>
-                                    {staff.learners}{Number.isFinite(staff.maxLearners) && <span className="text-xs">/{staff.maxLearners}</span>}
-                                </td>
-                            </tr>
-                            {open && <tr><td colSpan={4} className={`${divider} space-y-1 bg-slate-50 px-4 py-3 text-xs dark:bg-slate-800`}>
-                                <p className="font-medium">{Code} · Eligible for {[...subjects].sort().join(', ')}</p>
-                                {modes.map(mode => {
-                                    const used = staff.byMode.get(mode) ?? 0;
-                                    const limit = staff.limits.get(mode);
-                                    const remaining = (limit ?? 0) - used;
-                                    return <p className="flex flex-wrap items-center justify-between gap-1" key={mode}>
-                                        <AcademicColourLabel kind="mode" value={mode}>{mode}</AcademicColourLabel>
-                                        {limit === undefined && !used ? 'No scheduled periods' :
-                                            `${used}/${limit ?? 0} periods · ${used / 2} h · ${remaining < 0 ? `${-remaining} over` : `${remaining} left`}`}
-                                    </p>;
-                                })}
-                            </td></tr>}
-                        </Fragment>;
-                    })}
-                </tbody>
-            </table>
-            {!visible.length && <p className={`p-4 text-sm ${muted}`}>{rows.length ? 'No teachers match your search.' : 'No eligible teachers for these assignments.'}</p>}
-        </div>
-        <p className={`px-4 py-3 text-xs ${muted}`}>Weekly totals across all groups and modes. Hours = periods ÷ 2.</p>
-    </aside>;
-}
-
-export default function AllocationGrid({ slots, curriculumKeys, ...props }: CellProps & {
-    slots: Slot[];
-    curriculumKeys: Map<string, string>;
-}) {
-    const { columns, groups, teachers } = useMemo(() => groupSlots(slots), [slots]);
+function useTableScroll(label: string, width: number, columnCount: number) {
     const viewport = useRef<HTMLDivElement>(null);
-    const [expanded, setExpanded] = useState(false);
     const [overflow, setOverflow] = useState({ left: false, right: false });
     function updateScroll() {
         const element = viewport.current;
@@ -241,23 +149,164 @@ export default function AllocationGrid({ slots, curriculumKeys, ...props }: Cell
         if (!element) return;
         const observer = new ResizeObserver(updateScroll);
         observer.observe(element);
+        if (element.firstElementChild) observer.observe(element.firstElementChild);
         updateScroll();
         return () => observer.disconnect();
-    }, [columns.length]);
-    return <div className={`grid min-w-0 items-start gap-4 ${expanded ? '' : 'lg:grid-cols-[minmax(0,1fr)_clamp(24rem,32vw,31rem)]'}`}>
+    }, [columnCount]);
+    const controls = (overflow.left || overflow.right) && [-1, 1].map(direction => <button key={direction} type="button"
+        disabled={direction === 1 ? !overflow.right : !overflow.left}
+        aria-label={direction === 1 ? `Scroll ${label} right` : `Scroll ${label} left`}
+        className="rounded-md border border-slate-300 p-2 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-600 dark:hover:bg-slate-800"
+        onClick={() => viewport.current?.scrollBy({ left: direction * width, behavior: 'smooth' })}>
+        <ArrowLeftIcon className={`h-4 w-4 ${direction === 1 ? 'rotate-180' : ''}`} />
+    </button>);
+    return { viewport, updateScroll, controls };
+}
+
+type Sort = { label: string; mode?: string; ascending: boolean };
+const metric = `${divider} whitespace-nowrap px-2 py-2 text-center`;
+const overLimit = 'font-semibold text-red-700 dark:text-red-300';
+
+function TeacherTable({ departments, count, modes }: {
+    departments: ReturnType<typeof groupSlots>['departments'];
+    count: number;
+    modes: string[];
+}) {
+    const [search, setSearch] = useState('');
+    const [sort, setSort] = useState<Sort>({ label: 'Teacher', ascending: true });
+    const { viewport, updateScroll, controls } = useTableScroll('workloads', 144, modes.length);
+    // Keep the current department below the mode headings, including when long labels wrap.
+    useLayoutEffect(() => {
+        const container = viewport.current;
+        const headings = container?.querySelector('thead');
+        if (!container || !headings) return;
+        const observer = new ResizeObserver(() => {
+            container.style.setProperty('--head-height', `${headings.offsetHeight}px`);
+        });
+        observer.observe(headings);
+        return () => observer.disconnect();
+    }, [viewport]);
+    const query = search.trim().toLowerCase();
+    const visible = departments.map(([code, { name, teachers }]) => {
+        const rows = [...teachers.values()].filter(({ staff }) => [staff.row.Name, staff.row.Code].some(value =>
+            value.toLowerCase().includes(query))).sort((a, b) => {
+            const order = sort.label === 'Teacher' ? collator.compare(a.staff.row.Name, b.staff.row.Name) :
+                sort.label === 'Learners' ? a.staff.learners - b.staff.learners :
+                sort.mode ? (a.staff.byMode.get(sort.mode) ?? 0) - (b.staff.byMode.get(sort.mode) ?? 0) : a.periods - b.periods;
+            return sort.ascending ? order : -order;
+        });
+        return { code, name, rows };
+    }).filter(section => section.rows.length);
+
+    function header(label: string, mode?: string) {
+        const selected = sort.label === label && sort.mode === mode;
+        const name = mode ? `${mode} ${label.toLowerCase()}` : label;
+        const teacher = label === 'Teacher';
+        return <th scope="col" rowSpan={mode ? 1 : 2}
+            className={`px-1 py-1 ${teacher ? 'sticky left-0 z-10 min-w-[7rem] bg-brand-navy pl-3 sm:min-w-[9rem]' : ''}
+                ${mode && label === 'Hours' ? '' : 'border-l border-slate-600'}`}
+            aria-sort={!selected ? 'none' : sort.ascending ? 'ascending' : 'descending'}>
+            <button type="button" aria-label={name} className={`flex min-h-6 w-full items-center gap-1 hover:underline ${teacher ? '' : 'justify-center'}`}
+                onClick={() => setSort({ label, mode, ascending: selected ? !sort.ascending : teacher })}>
+                {label}
+                {selected && <ArrowUpIcon aria-hidden="true" className={`h-3 w-3 shrink-0 ${sort.ascending ? '' : 'rotate-180'}`} />}
+            </button>
+        </th>;
+    }
+
+    return <aside aria-label="Eligible teachers and workloads" className={panel}>
+        <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 px-3 py-2">
+            <h3 className="font-semibold">Eligible teachers <span className={`text-sm font-normal ${muted}`}>({count})</span></h3>
+            <label className="relative min-w-0 grow basis-28">
+                <MagnifyingGlassIcon className="absolute left-2 top-2.5 h-4 w-4 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                <input type="search" aria-label="Search eligible teachers" placeholder="Search teachers" value={search}
+                    className="w-full rounded-md border border-slate-300 bg-transparent py-2 pl-8 pr-2 text-sm dark:border-slate-600"
+                    onChange={event => setSearch(event.target.value)} />
+            </label>
+            <div className="flex gap-1">{controls}</div>
+        </div>
+        <div ref={viewport} onScroll={updateScroll} className="max-h-[max(16rem,calc(100dvh-26rem))] overflow-auto" tabIndex={0}>
+            <table aria-label="Eligible teachers" className="w-full border-separate border-spacing-0 text-sm tabular-nums">
+                <thead className="sticky top-0 z-10 bg-brand-navy text-xs text-white">
+                    <tr>
+                        {header('Teacher')}
+                        {modes.map(mode => <th key={mode} scope="colgroup" colSpan={2} className="border-b border-l border-slate-600 px-1 py-1.5">
+                            <AcademicColourLabel kind="mode" value={mode}>{mode}</AcademicColourLabel>
+                        </th>)}
+                        {header('Total periods')}{header('Total hours')}{header('Learners')}
+                    </tr>
+                    <tr>{modes.map(mode => <Fragment key={mode}>{header('Periods', mode)}{header('Hours', mode)}</Fragment>)}</tr>
+                </thead>
+                {visible.map(section => <tbody key={section.code}>
+                    <tr><th scope="rowgroup" colSpan={4 + modes.length * 2} className={`${divider} sticky top-[var(--head-height)] z-[2] bg-slate-100 py-1.5 text-left text-xs dark:bg-slate-800`}>
+                        <span className="sticky left-3 inline-block max-w-[15rem]">{section.name} · {section.rows.length}</span>
+                    </th></tr>
+                    {section.rows.map(({ staff, subjects, periods, limit }) => {
+                        const { Code, Name } = staff.row;
+                        const overloaded = modes.some(mode => (staff.byMode.get(mode) ?? 0) > (staff.limits.get(mode) ?? 0));
+                        return <tr key={Code} className="group hover:bg-slate-50 dark:hover:bg-slate-800">
+                            <th scope="row" title={`Eligible for ${[...subjects].sort().join(', ')}`} className={`${divider} sticky left-0 z-[1] bg-white px-3 py-2 text-left font-medium group-hover:bg-slate-50 dark:bg-slate-900 dark:group-hover:bg-slate-800`}>
+                                <span className="block max-w-[12rem] [overflow-wrap:anywhere]">{Name}</span>
+                                <span className={`block max-w-[9rem] truncate text-xs font-normal ${muted}`}>{Code}</span>
+                            </th>
+                            {modes.map(mode => {
+                                const used = staff.byMode.get(mode);
+                                const cap = staff.limits.get(mode);
+                                const applies = used !== undefined || cap !== undefined;
+                                return <Fragment key={mode}>
+                                    <td className={`${metric} border-l ${(used ?? 0) > (cap ?? 0) ? overLimit : ''}`}>
+                                        {applies ? used ?? 0 : '—'}{cap !== undefined && <span className={`text-xs ${muted}`}>/{cap}</span>}
+                                    </td>
+                                    <td className={`${metric} ${muted}`}>{applies ? (used ?? 0) / 2 : '—'}</td>
+                                </Fragment>;
+                            })}
+                            <td className={`${metric} border-l`}>
+                                <span className="font-semibold">{periods}</span>{limit > 0 && <span className={muted}>/{limit}</span>}
+                                <div className="my-1 h-1 w-full overflow-hidden rounded bg-slate-200 dark:bg-slate-700">
+                                    <div className={`h-full rounded ${overloaded ? 'bg-red-500' : periods === limit ? 'bg-amber-500' : 'bg-teal-500'}`}
+                                        style={{ width: `${limit ? Math.min(100, 100 * periods / limit) : 0}%` }} />
+                                </div>
+                                <span className={`block text-xs ${overloaded ? overLimit : muted}`}>
+                                    {overloaded ? 'Over limit' : limit > 0 ? `${limit - periods} left` : 'Unscheduled'}
+                                </span>
+                            </td>
+                            <td className={`${metric} bg-sky-50/70 font-semibold dark:bg-sky-950/50`}>{periods / 2}</td>
+                            <td className={`${metric} ${staff.learners > staff.maxLearners ? overLimit : ''}`}>
+                                {staff.learners}{Number.isFinite(staff.maxLearners) && <span className="text-xs">/{staff.maxLearners}</span>}
+                            </td>
+                        </tr>;
+                    })}
+                </tbody>)}
+            </table>
+            {!visible.length && <p className={`p-4 text-sm ${muted}`}>{count ? 'No teachers match your search.' : 'No eligible teachers for these assignments.'}</p>}
+        </div>
+        <p className={`px-4 py-3 text-xs ${muted}`}>Weekly workload across all groups · Used / limit · Hours = periods ÷ 2</p>
+    </aside>;
+}
+
+export default function AllocationGrid({ slots, curriculumKeys, ...props }: CellProps & {
+    slots: Slot[];
+    curriculumKeys: Map<string, string>;
+}) {
+    const { columns, groups, departments, teacherCount } = useMemo(() => groupSlots(slots), [slots]);
+    const modes = useMemo(() => {
+        const names = new Set(props.model.slots.map(slot => slot.group.Mode));
+        for (const staff of props.model.teachers.values()) {
+            for (const mode of staff.limits.keys()) names.add(mode);
+            for (const mode of staff.byMode.keys()) names.add(mode);
+        }
+        return [...names].sort(collator.compare);
+    }, [props.model]);
+    const [expanded, setExpanded] = useState(false);
+    const { viewport, updateScroll, controls } = useTableScroll('subjects', 168, columns.length);
+    return <div className={`grid min-w-0 items-start gap-4 ${expanded ? '' : 'lg:grid-cols-[minmax(0,1fr)_clamp(26rem,44vw,54rem)]'}`}>
         <section className={panel}>
             <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-2">
                 <h3 className="font-semibold">{groups.length} {groups.length === 1 ? 'group' : 'groups'} <span className={`text-sm font-normal ${muted}`}>· {columns.length} {columns.length === 1 ? 'subject' : 'subjects'}</span></h3>
                 <div className="flex items-center gap-1">
                     <button type="button" className="mr-1 hidden rounded px-2 py-1 text-sm font-medium text-brand-primary hover:underline dark:text-rose-300 lg:block"
                         onClick={() => setExpanded(value => !value)}>{expanded ? 'Show teachers alongside' : 'Expand matrix'}</button>
-                    {(overflow.left || overflow.right) && [-1, 1].map(direction => <button key={direction} type="button"
-                        disabled={direction === 1 ? !overflow.right : !overflow.left}
-                        aria-label={direction === 1 ? 'Scroll subjects right' : 'Scroll subjects left'}
-                        className="rounded-md border border-slate-300 p-2 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-600 dark:hover:bg-slate-800"
-                        onClick={() => viewport.current?.scrollBy({ left: direction * 168, behavior: 'smooth' })}>
-                        <ArrowLeftIcon className={`h-4 w-4 ${direction === 1 ? 'rotate-180' : ''}`} />
-                    </button>)}
+                    {controls}
                 </div>
             </div>
             <div ref={viewport} onScroll={updateScroll} tabIndex={0} className="max-h-[max(19rem,calc(100dvh-24rem))] overflow-auto [--group-width:8.5rem] sm:[--group-width:11rem]">
@@ -292,6 +341,6 @@ export default function AllocationGrid({ slots, curriculumKeys, ...props }: Cell
                 </table>
             </div>
         </section>
-        <TeacherTable rows={teachers} />
+        <TeacherTable departments={departments} count={teacherCount} modes={modes} />
     </div>;
 }

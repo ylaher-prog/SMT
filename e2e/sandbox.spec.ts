@@ -1242,21 +1242,23 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
     years: [{ Year: year }],
     curricula: [{ ID: 'CUR', CurriculumName: 'School Curriculum' }],
     grades: [{ Grade: '5' }, { Grade: '6' }],
-    modes: [{ Mode: 'Live' }, { Mode: 'Self-Paced' }],
-    programmeRules: [{ curriculumId: 'CUR', grades: [{ grade: '5', modes: ['Live', 'Self-Paced'] }, { grade: '6', modes: ['Live'] }] }],
+    modes: [{ Mode: 'Live' }, { Mode: 'Self-Paced' }, { Mode: 'Flipped' }],
+    programmeRules: [{ curriculumId: 'CUR', grades: [{ grade: '5', modes: ['Live', 'Self-Paced', 'Flipped'] }, { grade: '6', modes: ['Live'] }] }],
     programmes: [
       { Code: 'P5', ProgramName: 'Grade 5 Programme', AcademicYear: year, Curriculum: 'School Curriculum', Grade: '5', SubjectCodes: 'MTH;SCI' },
       { Code: 'P6', ProgramName: 'Grade 6 Programme', AcademicYear: year, Curriculum: 'School Curriculum', Grade: '6', SubjectCodes: 'MTH' },
     ],
     subjects: [
       { CourseCode: 'MTH', CourseSubjectName: 'Mathematics', Curricula: 'School Curriculum', Grades: '5;6', Periods: 'Live:4' },
-      { CourseCode: 'SCI', CourseSubjectName: 'Science', Curricula: 'School Curriculum', Grades: '5', Periods: 'Live:3' },
+      { CourseCode: 'SCI', CourseSubjectName: 'Science', Curricula: 'School Curriculum', Grades: '5', Periods: 'Live:3;Flipped:2' },
     ],
     departments: [{ Code: 'MATH', Name: 'Math Department', Subjects: 'MTH' }, { Code: 'SCIENCE', Name: 'Science Department', Subjects: 'SCI' }],
     groups: [
       { Code: 'A', Name: 'Grade 5A', Programme: 'P5', Mode: 'Live', Learners: '50' },
       { Code: 'B', Name: 'Grade 5B', Programme: 'P5', Mode: 'Live', Learners: '55' },
       { Code: 'C', Name: 'Grade 5C', Programme: 'P5', Mode: 'Live', Learners: '55' },
+      { Code: 'D', Name: 'Grade 6A', Programme: 'P6', Mode: 'Live', Learners: '35' },
+      { Code: 'F', Name: 'Grade 5F', Programme: 'P5', Mode: 'Flipped', Learners: '25', Subjects: 'SCI' },
       { Code: 'SELF', Name: 'Grade 5 Self-Paced', Programme: 'P5', Mode: 'Self-Paced', Learners: '10' },
     ],
     positions: [{ Code: 'T', Name: 'Teacher' }],
@@ -1268,10 +1270,10 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
       { Code: 'T1', Name: 'Alex', Position: 'T', Phases: 'PH5', Departments: 'MATH', MaxPeriods: 'Live:8', MaxLearners: '0-100' },
       { Code: 'T2', Name: 'Blair', Position: 'T', Phases: 'PH5', Departments: 'MATH', TeachingSubjects: 'MTH', MaxPeriods: 'Live:4', MaxLearners: '0-100' },
       { Code: 'T3', Name: 'Casey', Position: 'T', Phases: 'PH6', Departments: 'MATH', MaxPeriods: 'Live:20' },
-      { Code: 'T4', Name: 'Devon', Position: 'T', Phases: 'PH5', Departments: 'SCIENCE', MaxPeriods: 'Live:4' },
-      { Code: 'T5', Name: 'Emery', Position: 'T', Phases: 'PH5', Departments: 'MATH' },
+      { Code: 'T4', Name: 'Devon', Position: 'T', Phases: 'PH5', Departments: 'SCIENCE', MaxPeriods: 'Live:4;Flipped:6' },
+      { Code: 'T5', Name: 'Emery', Position: 'T', Phases: 'PH5', Departments: 'MATH;SCIENCE' },
     ],
-    allocations: [{ Class: 'A', Subject: 'MTH', Teacher: 'T1' }],
+    allocations: [{ Class: 'A', Subject: 'MTH', Teacher: 'T1' }, { Class: 'F', Subject: 'SCI', Teacher: 'T4' }],
   };
   await page.addInitScript(record => {
     if (!localStorage.getItem('smt.setup-2027.v1')) localStorage.setItem('smt.setup-2027.v1', JSON.stringify(record));
@@ -1303,7 +1305,27 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await expect(page.getByRole('heading', { name: 'Allocation matrix' })).toBeVisible();
   const matrix = page.getByRole('table', { name: 'Group subject assignments' });
   await expect(matrix.getByRole('columnheader')).toHaveText(['Group', /Mathematics/, /Science/]);
-  await expect(matrix.getByRole('rowheader')).toHaveCount(4);
+  await expect(matrix.getByRole('rowheader')).toHaveCount(6);
+  const side = page.getByRole('table', { name: 'Eligible teachers' });
+  const filter = (name: string) => page.getByRole('combobox', { name, exact: true });
+  const options = (name: string) => filter(name).getByRole('option');
+  await expect(side.getByRole('row', { name: /Emery/ })).toHaveCount(2);
+  await filter('Grade').selectOption('6');
+  await expect(options('Phase')).toHaveText(['All', 'Phase 6']);
+  await expect(options('Modes')).toHaveText(['All', 'Live']);
+  await expect(options('Department')).toHaveText(['All', 'Math Department']);
+  await expect(options('Curriculum')).toHaveText(['All', 'QOA Curriculum']);
+  await expect(options('Grade')).toHaveText(['All', '5', '6']);
+  await expect(side).toContainText('Math Department · 1');
+  await expect(side).toContainText('Casey');
+  await expect(side).not.toContainText(/Science Department|Devon|Alex/);
+  await button('Reset filters').click();
+  await filter('Modes').selectOption('Flipped');
+  await expect(options('Grade')).toHaveText(['All', '5']);
+  await expect(options('Department')).toHaveText(['All', 'Science Department']);
+  await expect(side).toContainText('Science Department · 1');
+  await expect(side).not.toContainText('Math Department');
+  await button('Reset filters').click();
   await expect(page.getByRole('combobox', { name: 'Programme', exact: true })).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Phase', exact: true }).selectOption('PH5');
   await page.getByRole('combobox', { name: 'Curriculum', exact: true }).selectOption('QOA Curriculum');
@@ -1311,50 +1333,63 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await page.getByRole('combobox', { name: 'Modes', exact: true }).selectOption('Live');
   await expect(matrix.getByRole('columnheader')).toHaveText(['Group', /Mathematics/]);
   await expect(matrix.getByRole('rowheader')).toHaveCount(3);
-  const side = page.getByRole('table', { name: 'Eligible teachers' });
+  await expect(options('Grade')).toHaveText(['All', '5']);
+  await expect(options('Modes')).toHaveText(['All', 'Live', 'Self-Paced']);
   const alex = side.getByRole('row', { name: /Alex/ });
-  await expect(alex.getByRole('cell')).toHaveText([/4\/8.*4 left/, '2', '50/100']);
-  await alex.getByRole('button').click();
-  await expect(side).toContainText('4/8 periods · 2 h · 4 left');
+  await expect(alex.getByRole('cell')).toHaveText(['—', '—', '4/8', '2', '—', '—', /4\/8.*4 left/, '2', '50/100']);
   await expect(side).toContainText('Blair');
   await expect(side).not.toContainText(/Casey|Devon|Emery/);
   await expect(page.locator('[data-academic-colour="#4F46E5"]').first()).toHaveText('QOA Curriculum');
 
   const groupB = page.getByRole('combobox', { name: 'Teacher for Mathematics · Grade 5B' });
-  await expect(groupB.getByRole('option')).toHaveText([
-    'Unassigned', /Alex · 4\/8 periods · 50\/100 learners/, /Blair · 0\/4 periods · 0\/100 learners/,
+  const popup = page.getByRole('listbox');
+  await groupB.click();
+  await expect(popup.getByRole('option')).toHaveText([
+    /Unassigned/, /Alex.*4\/8 periods · 50\/100 learners/, /Blair.*0\/4 periods · 0\/100 learners/,
   ]);
+  await groupB.press('ArrowDown');
+  await expect(popup.getByRole('option').nth(1)).toHaveClass(/bg-slate-100/);
+  await groupB.press('Escape');
+  await expect(popup).toHaveCount(0);
   await button('Smart auto-allocate').click();
   const preview = page.getByRole('dialog', { name: 'Review auto-allocations' });
   await expect(preview).toContainText('1 suggested · 0 without eligible teachers · 1 without spare capacity');
   await expect(preview).toContainText('Grade 5B → Blair');
   await button('Close').click();
-  await expect(groupB).toHaveValue('');
+  await expect(groupB).toHaveText('Unassigned');
   await button('Smart auto-allocate').click();
   await button('Apply suggestions').click();
-  await expect(groupB).toHaveValue('T2');
-  await expect(side.getByRole('row', { name: /Blair/ }).getByRole('cell')).toHaveText([/4\/4.*0 left/, '2', '55/100']);
+  await expect(groupB).toHaveText('Blair');
+  await expect(side.getByRole('row', { name: /Blair/ }).getByRole('cell')).toHaveText(['—', '—', '4/4', '2', '—', '—', /4\/4.*0 left/, '2', '55/100']);
   await expect(page.getByRole('status', { name: 'Save notifications' })).toContainText('Allocation saved.');
 
   await page.reload();
   await button('Allocations').click();
-  await expect(groupB).toHaveValue('T2');
-  await groupB.selectOption('');
-  await expect(groupB).toHaveValue('');
+  await expect(groupB).toHaveText('Blair');
+  await groupB.click();
+  await popup.getByRole('option', { name: 'Unassigned' }).click();
+  await expect(groupB).toHaveText('Unassigned');
   await expect(page.getByRole('status', { name: 'Save notifications' })).toContainText('Allocation saved.');
   await page.reload();
   await button('Allocations').click();
-  await expect(groupB).toHaveValue('');
-  await expect(page.getByRole('combobox', { name: 'Teacher for Mathematics · Grade 5A' })).toHaveValue('T1');
+  await expect(groupB).toHaveText('Unassigned');
+  await expect(page.getByRole('combobox', { name: 'Teacher for Mathematics · Grade 5A' })).toHaveText('Alex');
 
-  await page.getByRole('combobox', { name: 'Teacher for Science · Grade 5A' }).selectOption('T4');
+  const science = filter('Teacher for Science · Grade 5A');
+  await science.click();
+  await science.press('End');
+  await science.press('Enter');
+  await expect(science).toHaveText('Devon');
   const devon = side.getByRole('row', { name: /Devon/ });
-  await expect(devon.getByRole('cell')).toHaveText([/3\/4.*1 left/, '1.5', '50/250']);
-  await side.getByRole('button', { name: 'Hours' }).click();
-  await expect(side.getByRole('columnheader', { name: 'Hours' })).toHaveAttribute('aria-sort', 'descending');
+  await expect(devon.getByRole('cell')).toHaveText(['2/6', '1', '3/4', '1.5', '—', '—', /5\/10.*5 left/, '2.5', '75/250']);
+  await side.getByRole('button', { name: 'Flipped periods' }).click();
+  await expect(side.getByRole('columnheader', { name: 'Flipped periods' })).toHaveAttribute('aria-sort', 'descending');
+  await side.getByRole('button', { name: 'Total hours' }).click();
+  await expect(side.getByRole('columnheader', { name: 'Total hours' })).toHaveAttribute('aria-sort', 'descending');
   await page.getByRole('searchbox', { name: 'Search eligible teachers' }).fill('Devon');
-  await expect(side.getByRole('rowheader')).toHaveCount(1);
+  await expect(side.getByRole('row', { name: /Devon/ })).toHaveCount(1);
+  await expect(side).not.toContainText('Math Department');
   await page.getByRole('combobox', { name: 'Modes', exact: true }).selectOption('Self-Paced');
-  await expect(devon.getByRole('cell')).toHaveText([/3\/4.*1 left/, '1.5', '50/250']);
+  await expect(devon.getByRole('cell')).toHaveText(['2/6', '1', '3/4', '1.5', '—', '—', /5\/10.*5 left/, '2.5', '75/250']);
   await expect(matrix.getByRole('rowheader')).toHaveCount(1);
 });
