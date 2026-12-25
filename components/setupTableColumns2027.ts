@@ -63,10 +63,19 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
             const labels = reportingPositionLabels(data.positions);
             return [field('Code'), field('Name'), derived('Manager', 'Reports to', row => row.Manager ? labels.get(row.Manager) ?? row.Manager : hierarchyRoot, { filter: true }), field('CanHeadDepartment', true)];
         }
-        case 'teachers':
+        case 'teachers': {
+            const phasesByHead = new Map<string, string[]>();
+            for (const phase of data.phases) {
+                if (!phase.Lead) continue;
+                const phases = phasesByHead.get(phase.Lead) ?? [];
+                phases.push(phase.Name || phase.Code);
+                phasesByHead.set(phase.Lead, phases);
+            }
             return [field('Code'), field('Name'), field('Email'), field('Position', true), field('Phases', true, true), field('Gender', true), field('DateOfBirth'), field('TeachingSubjects', true, true),
-                field('MaxLearners'), field('HeadDepartments', true, true), field('Status', true), field('JoinDate'),
+                field('MaxLearners'), derived('HeadPhases', 'Phase head for', row => phasesByHead.get(row.Code)?.join(', ') ?? ''),
+                field('HeadDepartments', true, true), field('Status', true), field('JoinDate'),
                 derived('MaxPeriods', 'Weekly period limits', row => row.MaxPeriods ?? '')];
+        }
         case 'phases':
             return [field('Code'), field('Name'), derived('Curricula', 'Curricula', row => phaseCurricula(row, data.programmes).join(';'), { filter: true, list: true }),
                 field('Programmes', true, true), field('Grades', false, true),

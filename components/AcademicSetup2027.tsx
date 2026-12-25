@@ -26,6 +26,14 @@ const button = 'rounded-md border border-slate-300 px-3 py-2 text-sm font-medium
 const primary = 'rounded-md bg-brand-navy px-3 py-2 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-brand-primary';
 const fieldStyle = 'mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800';
 
+function PhaseHeadSelect({ teachers, value, onChange }: { teachers: SetupRow[]; value: string; onChange: (code: string) => void }) {
+    return <select className={fieldStyle} disabled={!teachers.length}
+        value={teachers.some(teacher => teacher.Code === value) ? value : ''} onChange={event => onChange(event.target.value)}>
+        <option value="">{teachers.length ? 'Select a Phase Head' : 'No eligible Phase Head teachers'}</option>
+        {teachers.map(teacher => <option key={teacher.Code} value={teacher.Code}>{teacher.Name} · {teacher.Code}</option>)}
+    </select>;
+}
+
 const collectionLabels: Record<BaseItemCollection, string> = {
     years: 'Academic years', curricula: 'Curricula', grades: 'Grades', modes: 'Delivery modes',
 };
@@ -162,7 +170,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
     const references: Record<string, [CollectionName, string]> = {
         AcademicYear: ['years', 'Year'], Curriculum: ['curricula', 'CurriculumName'], Grade: ['grades', 'Grade'],
         Programme: ['programmes', 'Code'], Mode: ['modes', 'Mode'], Position: ['positions', 'Code'],
-        Manager: ['positions', 'Code'], Lead: ['teachers', 'Code'], Class: ['groups', 'Code'],
+        Manager: ['positions', 'Code'], Class: ['groups', 'Code'],
         Subject: ['subjects', 'CourseCode'], Teacher: ['teachers', 'Code'],
     };
     const listReferences: Record<string, [CollectionName, string, string]> = {
@@ -262,7 +270,15 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
             if (name === 'teachers' && key === 'Position' && !departmentHeadPositions.has(next)) row.HeadDepartments = '';
             setEditor({ ...editor, row });
         };
-        const source = reference && (key === 'Lead' ? phaseHeads : data[reference[0]]);
+        if (name === 'phases' && key === 'Lead') return <div key={key}>
+            <label className="text-sm font-medium">Phase Head
+                <PhaseHeadSelect teachers={phaseHeads} value={value} onChange={update} />
+            </label>
+            {!phaseHeads.length && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                Assign a Phase Head position code to a teacher first.
+            </p>}
+        </div>;
+        const source = reference && data[reference[0]];
         const options = source ? source.filter(row => {
             if (key === 'Manager') return validReportingLine(positionParents, data.positions[editor.index]?.Code ?? '', row.Code);
             if (key === 'Teacher') {
@@ -363,9 +379,9 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                 selected={splitValues(value)} onChange={values => update(values.join(';'))} /></div>;
         }
         return <label key={key} className="text-sm font-medium">{key === 'Manager' ? 'Reports to' : label}
-            {fixed ? <input className={fieldStyle} readOnly value={value} /> : reference ? <select className={fieldStyle} value={key === 'Lead' && !options.some(row => row.Code === value) ? '' : value} onChange={event => update(event.target.value)}>
+            {fixed ? <input className={fieldStyle} readOnly value={value} /> : reference ? <select className={fieldStyle} value={value} onChange={event => update(event.target.value)}>
                 <option value="">{key === 'Manager' ? hierarchyRoot : `Select ${label.toLowerCase()}`}</option>
-                {key !== 'Lead' && value && !options.some(row => row[reference[1]] === value) && <option value={value}>{value}</option>}
+                {value && !options.some(row => row[reference[1]] === value) && <option value={value}>{value}</option>}
                 {options.map((row, index) => <option key={index} value={row[reference[1]]}>{optionLabel(row, row[reference[1]])}</option>)}
             </select> : <input className={fieldStyle} value={value} maxLength={2400}
                 required={key === primaryField || (name === 'positions' && key === 'Name')} onChange={event => update(event.target.value)} />}
@@ -481,7 +497,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                     </div>}
                     {name !== 'teachers' && name !== 'groups' && <div className="grid gap-3 md:grid-cols-2">
                         {columns.filter(([key]) => key !== 'SubjectNames' && key !== 'SourceCode' &&
-                            (name !== 'phases' || (key !== 'Grades' && (key !== 'Lead' || phaseHeads.length > 0))) &&
+                            (name !== 'phases' || key !== 'Grades') &&
                             (name !== 'subjects' || !['TeamName', 'TeamLeader', 'Periods'].includes(key)))
                             .map(([key, label]) => renderEditorField(editor, key, label))}
                     </div>}
@@ -1037,11 +1053,7 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
                                                     <legend className="pb-1 text-sm font-semibold">Phase Heads</legend>
                                                     {data.phases.map(phase => <label key={phase.Code} className="text-sm font-medium">
                                                         <AcademicColourLabel kind="phase" value={phase.Code}>{phase.Name}</AcademicColourLabel>
-                                                        <select className={fieldStyle} value={phaseHeads.some(teacher => teacher.Code === phase.Lead) ? phase.Lead : ''}
-                                                            onChange={event => setPhaseHead(phase.Code, event.target.value)}>
-                                                            <option value="">Select a Phase Head</option>
-                                                            {phaseHeads.map(teacher => <option key={teacher.Code} value={teacher.Code}>{teacher.Name} · {teacher.Code}</option>)}
-                                                        </select>
+                                                        <PhaseHeadSelect teachers={phaseHeads} value={phase.Lead} onChange={code => setPhaseHead(phase.Code, code)} />
                                                     </label>)}
                                                 </fieldset> : <p className="text-sm text-slate-600 dark:text-slate-300">
                                                     Create a Phase Head position in Hierarchy, then assign it to a teacher to select Phase Heads.
