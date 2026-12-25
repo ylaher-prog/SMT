@@ -30,7 +30,7 @@ import ProgramManager from './ProgramManager';
 import TeacherCapacitySettings from './TeacherCapacitySettings';
 import { initialAcademicSetup } from '../utils/academicSetup';
 import { seniorPlanScope } from '../utils/sharedAllocationPlan';
-import AcademicSetup2027 from './AcademicSetup2027';
+import AcademicSetupCatalogue from './AcademicSetupCatalogue';
 import type { AcademicSetup } from '../utils/academicSetup';
 import type { useAcademicSetup } from '../utils/useAcademicSetup';
 
@@ -200,14 +200,8 @@ const Settings: React.FC<SettingsProps> = (props) => {
         {hasPermission(permissions, 'edit:settings-general') && <TabButton tabId="general" label="System settings" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
       </nav>
 
-      {activeTab === 'academicSetup' && canViewAcademicSetup && supportsSetup2027 && (
-        <nav aria-label="Academic setup year" className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
-          <TabButton tabId="2027" label="2027 Academic Setup" activeTab={setupYear} setActiveTab={props.onSetupYearChange} />
-          <TabButton tabId="2026" label="2026 Senior Phase" activeTab={setupYear} setActiveTab={props.onSetupYearChange} />
-        </nav>
-      )}
       <div hidden={activeTab !== 'academicSetup' || setupYear !== '2027'}>
-        {canViewAcademicSetup && supportsSetup2027 && <AcademicSetup2027 />}
+        {canViewAcademicSetup && supportsSetup2027 && setupYear === '2027' && <AcademicSetupCatalogue />}
       </div>
 
       {activeTab === 'academicSetup' && canViewAcademicSetup && setupYear === '2026' && (

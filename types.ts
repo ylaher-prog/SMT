@@ -11,6 +11,8 @@ export interface Tenant {
 export enum EmploymentStatus {
   Probation = 'Probation',
   Permanent = 'Permanent',
+  PartTime = 'Part Time',
+  Locum = 'Locum',
   Contract = 'Contract',
   OnLeave = 'On Leave',
   Exited = 'Exited',

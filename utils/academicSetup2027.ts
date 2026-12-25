@@ -20,16 +20,17 @@ export const setupCollections = {
         CourseCode: 'Subject code', CourseSubjectName: 'Subject', Type: 'Type', TeamName: 'Team',
         TeamLeader: 'Team leader', Curricula: 'Curricula', Grades: 'Grades', Periods: 'Weekly periods by mode (Live:4)',
     }, 'CourseCode', 'COURSE_SUBJECTS'),
+    departments: collection({ Code: 'Department code', Name: 'Department name', Subjects: 'Subjects' }, 'Code'),
     groups: collection({
         Code: 'Class code', Name: 'Class name', Programme: 'Programme code', Mode: 'Delivery mode', Learners: 'Learners',
         Subjects: 'Class subject codes (blank uses programme subjects)',
     }, 'Code'),
-    positions: collection({ Code: 'Position code', Name: 'Position', Manager: 'Reports to (position code)' }, 'Code'),
+    positions: collection({ Code: 'Position code', Name: 'Position', Manager: 'Reports to (position code)', CanHeadDepartment: 'Can head subject departments' }, 'Code'),
     teachers: collection({
         Code: 'Staff code', Name: 'Teacher name', Email: 'Email address', Position: 'Position code', Phases: 'Phase code',
         Gender: 'Gender', DateOfBirth: 'Date of birth', TeachingSubjects: 'Teaching subjects (optional)', MaxLearners: 'Max number of learners', Status: 'Employment status', JoinDate: 'Joined date',
         MaxPeriods: 'Weekly period limits by mode (Live:24)',
-        Programmes: 'Programmes', LeadSubjects: 'Subjects led', PreferredGrades: 'Preferred grades',
+        HeadDepartments: 'Department head for', Programmes: 'Programmes', LeadSubjects: 'Subjects led', PreferredGrades: 'Preferred grades',
     }, 'Code'),
     phases: collection({ Code: 'Phase code', Name: 'Phase', Curricula: 'Curricula', Programmes: 'Programmes', Grades: 'Grades', Lead: 'Phase Head (staff code)' }, 'Code'),
     allocations: collection({ Class: 'Class code', Subject: 'Subject code', Teacher: 'Staff code' }, 'Class'),
@@ -42,7 +43,7 @@ export interface ProgrammeRule {
     grades: { grade: string; modes: string[] }[];
 }
 
-export type SetupData = Record<CollectionName, SetupRow[]> & { programmeRules?: ProgrammeRule[] };
+export type SetupData = Record<CollectionName, SetupRow[]> & { programmeRules?: ProgrammeRule[]; academicYear?: string };
 export const collectionNames = Object.keys(setupCollections) as CollectionName[];
 export const emptySetup = Object.fromEntries(collectionNames.map(name => [name, []])) as unknown as SetupData;
 
@@ -55,6 +56,8 @@ export const setup2027Save = z.object({
     version: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
     data: z.object({
         ...lists,
+        departments: lists.departments.default([]),
+        academicYear: z.string().trim().min(1).max(120).optional(),
         programmeRules: z.array(z.object({
             curriculumId: z.string().min(1).max(160),
             grades: z.array(z.object({
@@ -73,18 +76,26 @@ export interface Setup2027 {
     audit: { version: number; at: string; action: 'Saved' | 'Completed' }[];
 }
 
+export function normalizeAcademicSetup(record: Setup2027): Setup2027 {
+    if (record.data.departments) return record;
+    return { ...record, data: { ...record.data, departments: [] } };
+}
+
+export const configuredSetupYear = (data: Pick<SetupData, 'academicYear'>) => data.academicYear ?? setupYear;
+
 export const initialSetup2027: Setup2027 = { version: 0, data: emptySetup, completedAt: null, audit: [] };
 
 export const setupSteps: { title: string; collections: CollectionName[]; description: string; guide: string }[] = [
     { title: 'Base Items', collections: ['years', 'curricula', 'grades', 'modes'], description: 'Set the academic years, curricula, grades, and delivery modes.', guide: 'Import a CSV in each Base Items table or add the records individually. Use Programme Rules to choose each curriculum’s grades and delivery modes.' },
     { title: 'Programmes', collections: ['programmes'], description: 'Link each programme to an academic year, curriculum, grade, and subjects.', guide: 'Review the programmes generated from your rules. You can add subject links in the next step.' },
     { title: 'Subjects', collections: ['subjects'], description: 'Link subjects to programmes and set weekly periods for scheduled modes.', guide: 'Use one CSV row per subject. In Periods, list only the modes the subject is taught in, for example Live:4;Flipped Morning:2.' },
+    { title: 'Subject Departments', collections: ['departments'], description: 'Organise subjects into departments.', guide: 'Add a department and select its subjects. In Hierarchy, enable the positions that can head departments, then assign heads in Teachers.' },
     { title: 'Groups', collections: ['groups'], description: 'Create groups from your programmes.', guide: 'Choose a programme and an allowed delivery mode. Review its subjects, then enter the group name and learner count. The CSV template uses programme codes, and subjects are inherited.' },
     { title: 'Hierarchy', collections: ['positions'], description: 'Set up staff positions and who they report to.', guide: 'Enter a position code and name. Once saved, the position can be selected in Reports to for other positions. Leave Reports to blank in the CSV for positions that report directly to SMT.' },
     { title: 'Phases', collections: ['phases'], description: 'Create phases from curricula and programmes.', guide: 'Select the curricula first, then choose the programmes in each phase. Assign Phase Heads after adding staff in Teachers.' },
     { title: 'Teachers', collections: ['teachers'], description: 'Set each teacher’s position, phases and weekly period limits. Programmes follow the selected phases.', guide: 'Add or import teachers, choose their positions and phases, set period limits for the modes they teach, and assign Phase Heads.' },
     { title: 'Allocations', collections: ['allocations'], description: 'Assign teachers to scheduled subjects.', guide: 'Run Auto-Allocate and review capacity and missing links. Every scheduled subject needs a teacher before you continue.' },
-    { title: 'Summary & Audit', collections: [], description: 'Check what is still outstanding and complete the setup.', guide: 'Review the save history and choose Complete Setup to save the verified 2027 configuration.' },
+    { title: 'Summary & Audit', collections: [], description: 'Check what is still outstanding and complete the setup.', guide: 'Review the save history and choose Complete Setup to save the verified academic configuration.' },
 ];
 
 export const employmentStatuses = ['Permanent', 'Part Time', 'Locum', 'Contract'];
@@ -100,7 +111,7 @@ export function teacherLearnerLimit(value = '') {
     return teacherLearnerRanges.get(value);
 }
 
-export const teacherFields = ['Code', 'Name', 'Email', 'Position', 'Phases', 'Gender', 'DateOfBirth', 'TeachingSubjects', 'MaxLearners', 'Status', 'JoinDate', 'MaxPeriods'] as const;
+export const teacherFields = ['Code', 'Name', 'Email', 'Position', 'Phases', 'Gender', 'DateOfBirth', 'TeachingSubjects', 'MaxLearners', 'Status', 'JoinDate', 'MaxPeriods', 'HeadDepartments'] as const;
 
 export const isTeacherAvailable = (row: SetupRow) => !/^(on leave|exited|inactive)$/i.test(row.Status?.trim() ?? '');
 
@@ -185,6 +196,7 @@ export function clearSubjectsAndLinks(data: SetupData): SetupData {
         programmes: data.programmes.map(row => ({ ...row, SubjectCodes: '', SubjectNames: '' })),
         groups: data.groups.map(row => ({ ...row, Subjects: '' })),
         teachers: data.teachers.map(row => ({ ...row, TeachingSubjects: '', LeadSubjects: '' })),
+        departments: (data.departments ?? []).map(row => ({ ...row, Subjects: '' })),
         allocations: [],
     };
 }
@@ -242,7 +254,7 @@ export function removeGrade(data: SetupData, grade: string, replacement?: string
 }
 
 function findProgrammeRule(data: SetupData, programme?: SetupRow) {
-    if (!programme || programme.AcademicYear !== setupYear) return undefined;
+    if (!programme || programme.AcademicYear !== configuredSetupYear(data)) return undefined;
     const curriculum = data.curricula.find(item => item.CurriculumName === programme.Curriculum);
     return data.programmeRules?.find(item => item.curriculumId === curriculum?.ID);
 }
@@ -278,8 +290,9 @@ export function synchronizeProgrammes(data: SetupData): SetupData {
     const usedCodes = new Set(programmes.map(row => row.Code.toLowerCase()));
     const curricula = new Map(data.curricula.map(row => [row.ID, row.CurriculumName]));
     const key = (curriculum: string, grade: string) => JSON.stringify([curriculum, grade]);
-    const existing = new Set(programmes.filter(row => row.AcademicYear === setupYear).map(row => key(row.Curriculum, row.Grade)));
-    const awaitingGrade = new Set(programmes.filter(row => row.AcademicYear === setupYear && !row.Grade).map(row => row.Curriculum));
+    const year = configuredSetupYear(data);
+    const existing = new Set(programmes.filter(row => row.AcademicYear === year).map(row => key(row.Curriculum, row.Grade)));
+    const awaitingGrade = new Set(programmes.filter(row => row.AcademicYear === year && !row.Grade).map(row => row.Curriculum));
     for (const rule of data.programmeRules) {
         const curriculum = curricula.get(rule.curriculumId);
         if (!curriculum || awaitingGrade.has(curriculum)) continue;
@@ -288,13 +301,13 @@ export function synchronizeProgrammes(data: SetupData): SetupData {
             const tuple = key(curriculum, grade);
             if (existing.has(tuple)) continue;
             const codePart = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '');
-            const prefix = `${codePart(rule.curriculumId.replace(/^curr-/i, '')) || 'PROGRAMME'}-${codePart(grade) || 'GRADE'}-Y27`;
+            const prefix = `${codePart(rule.curriculumId.replace(/^curr-/i, '')) || 'PROGRAMME'}-${codePart(grade) || 'GRADE'}-Y${year.match(/(?:19|20)\d{2}/)?.[0].slice(-2) ?? ''}`.replace(/-Y$/, '');
             let code = prefix;
             for (let suffix = 2; usedCodes.has(code.toLowerCase()); suffix++) code = `${prefix}-${suffix}`;
             usedCodes.add(code.toLowerCase());
             existing.add(tuple);
             programmes.push({
-                Code: code, ProgramName: `${curriculum} · ${grade}`, AcademicYear: setupYear,
+                Code: code, ProgramName: `${curriculum} · ${grade}`, AcademicYear: year,
                 Curriculum: curriculum, Grade: grade, SubjectCodes: '', SubjectNames: '', Description: '',
             });
         }
@@ -329,15 +342,15 @@ export function phaseIncludesProgramme(phase: SetupRow, programme: SetupRow) {
     return (!curricula.length || curricula.includes(programme.Curriculum)) && splitValues(phase.Grades).includes(programme.Grade);
 }
 
-export function teacherProgrammeCodes(teacher: SetupRow, data: Pick<SetupData, 'phases' | 'programmes'>) {
+export function teacherProgrammeCodes(teacher: SetupRow, data: Pick<SetupData, 'phases' | 'programmes' | 'academicYear'>) {
     const phaseCodes = new Set(splitValues(teacher.Phases));
     if (!phaseCodes.size) return splitValues(teacher.Programmes); // Older imports may only have direct programme links.
     const phases = data.phases.filter(phase => phaseCodes.has(phase.Code));
-    return data.programmes.filter(programme => programme.AcademicYear === setupYear &&
+    return data.programmes.filter(programme => programme.AcademicYear === configuredSetupYear(data) &&
         phases.some(phase => phaseIncludesProgramme(phase, programme))).map(programme => programme.Code);
 }
 
-export function phaseTeachingSubjectCodes(phases: string, data: Pick<SetupData, 'phases' | 'programmes'>) {
+export function phaseTeachingSubjectCodes(phases: string, data: Pick<SetupData, 'phases' | 'programmes' | 'academicYear'>) {
     const programmes = new Set(teacherProgrammeCodes({ Phases: phases }, data));
     return new Set(data.programmes.filter(row => programmes.has(row.Code)).flatMap(row => classSubjects(undefined, row)));
 }
@@ -398,6 +411,7 @@ function setupKey(name: CollectionName, row: SetupRow) {
 export type SetupIssueReporter = (collection: CollectionName, row: SetupRow, fields: string[], message: string) => void;
 
 export function checkSetup(data: SetupData, requireRecords: boolean, report?: SetupIssueReporter) {
+    const year = configuredSetupYear(data);
     const issues = Object.fromEntries(collectionNames.map(name => [name, []])) as unknown as Record<CollectionName, string[]>;
     function addIssue(name: CollectionName, row: SetupRow, fields: string[], message: string) {
         issues[name].push(message);
@@ -423,14 +437,14 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
         years: ['Year'], curricula: ['ID', 'CurriculumName'], grades: ['Grade'], modes: ['Mode'],
         programmes: ['Code', 'ProgramName', 'AcademicYear', 'Curriculum'],
         subjects: ['CourseCode', 'CourseSubjectName'],
-        groups: ['Code', 'Name', 'Mode', 'Learners'],
+        departments: ['Code', 'Name'], groups: ['Code', 'Name', 'Mode', 'Learners'],
         positions: ['Code', 'Name'], teachers: ['Code', 'Name', 'Position'],
         phases: ['Code', 'Name'], allocations: ['Class', 'Subject', 'Teacher'],
     };
     for (const name of collectionNames) {
         const keys = new Set<string>();
         const fields = setupCollections[name].fields as Record<string, string>;
-        for (const row of data[name]) {
+        for (const row of data[name] ?? []) {
             const key = name === 'allocations' ? JSON.stringify([row.Class, row.Subject, row.Teacher]) : setupKey(name, row);
             const missing = requiredFields[name].filter(field => !row[field]?.trim());
             const unknown = Object.keys(row).filter(field => !Object.hasOwn(fields, field));
@@ -440,10 +454,10 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
             if (keys.has(key)) issues[name].push(`Duplicate entry for ${name === 'allocations' ? row.Class + ' / ' + row.Subject : key}.`);
             keys.add(key);
         }
-        if (requireRecords && name !== 'allocations' && data[name].length === 0) issues[name].push('Add at least one entry.');
+        if (requireRecords && name !== 'allocations' && name !== 'departments' && data[name].length === 0) issues[name].push('Add at least one entry.');
     }
     if (curricula.size !== data.curricula.length) issues.curricula.push('Curriculum names must be unique.');
-    if (data.programmes.length > 1000) issues.programmes.push('Keep the 2027 setup to 1,000 programmes or fewer.');
+    if (data.programmes.length > 1000) issues.programmes.push('Keep the setup to 1,000 programmes or fewer.');
     const ruleIds = new Set<string>();
     for (const rule of data.programmeRules ?? []) {
         const curriculum = curriculumIds.get(rule.curriculumId);
@@ -464,9 +478,9 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
             ruleGrades.add(grade);
         }
     }
-    if (requireRecords && !years.has(setupYear)) issues.years.push(`Add ${setupYear} to the academic years.`);
-    if (requireRecords && !data.programmes.some(programme => programme.AcademicYear === setupYear && programme.Grade && programmeModes(data, programme)?.length !== 0)) {
-        issues.programmes.push(`Add at least one programme for ${setupYear}.`);
+    if (requireRecords && !years.has(year)) issues.years.push(`Add ${year} to the academic years.`);
+    if (requireRecords && !data.programmes.some(programme => programme.AcademicYear === configuredSetupYear(data) && programme.Grade && programmeModes(data, programme)?.length !== 0)) {
+        issues.programmes.push(`Add at least one programme for ${year}.`);
     }
     const subjectPeriods = new Map(data.subjects.map(row => [row.CourseCode, periodLimits(row.Periods)]));
     const programmesWithScheduledSubjects = new Set<string>();
@@ -489,7 +503,7 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
             const missing = codes.filter(code => !subjects.has(code));
             if (missing.length) issues.subjects.push(`Add or correct the subjects for programme ${row.Code}: ${missing.join(', ')}.`);
         }
-        if (requireRecords && offered && row.AcademicYear === setupYear && !codes.length) {
+        if (requireRecords && offered && row.AcademicYear === year && !codes.length) {
             issues.subjects.push(`Link at least one subject to programme ${row.Code}.`);
         }
     }
@@ -508,10 +522,10 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
         const programme = programmes.get(row.Programme);
         if (requireRecords && !row.Programme) issues.groups.push(`Choose a programme for ${row.Name || row.Code}.`);
         const invalidFields = [];
-        if (row.Programme && programme?.AcademicYear !== setupYear) invalidFields.push('Programme');
+        if (row.Programme && programme?.AcademicYear !== year) invalidFields.push('Programme');
         if (!modes.has(row.Mode)) invalidFields.push('Mode');
         if (!/^\d{1,5}$/.test(row.Learners)) invalidFields.push('Learners');
-        if (invalidFields.length) addIssue('groups', row, invalidFields, `Check the 2027 programme, mode, and learner count for ${row.Code}.`);
+        if (invalidFields.length) addIssue('groups', row, invalidFields, `Check the programme, mode, and learner count for ${row.Code}.`);
         if (!programmeAllowsMode(data, programme, row.Mode)) {
             addIssue('groups', row, ['Mode'], `${row.Name || row.Code} uses ${row.Mode || 'a delivery mode'} outside the rules for ${row.Programme}. Update the programme rules or change the class first.`);
         }
@@ -526,11 +540,31 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
             if (unassigned.length) issues.allocations.push(`${row.Code} has ${unassigned.length} unassigned subjects.`);
         }
     }
+    const departments = new Map((data.departments ?? []).map(row => [row.Code, row]));
+    const subjectDepartments = new Set<string>();
+    for (const row of departments.values()) {
+        for (const code of new Set(splitValues(row.Subjects))) {
+            if (!subjects.has(code)) addIssue('departments', row, ['Subjects'], `Choose an existing subject for ${row.Name}: ${code}.`);
+            if (subjectDepartments.has(code)) addIssue('departments', row, ['Subjects'], `Assign ${code} to one department.`);
+            subjectDepartments.add(code);
+        }
+    }
+    const departmentHeads = new Set<string>();
     for (const row of data.positions) {
+        if (row.CanHeadDepartment && row.CanHeadDepartment !== 'Yes') addIssue('positions', row, ['CanHeadDepartment'], 'Use Yes or leave the department-head permission blank.');
         if (!validReportingLine(positionParents, row.Code, row.Manager)) addIssue('positions', row, ['Manager'], `Check the reporting line for ${row.Code}.`);
     }
     for (const row of data.teachers) {
         if (!positions.has(row.Position)) addIssue('teachers', row, ['Position'], `Choose a position for ${row.Code}.`);
+        for (const code of new Set(splitValues(row.HeadDepartments))) {
+            if (positions.get(row.Position)?.CanHeadDepartment !== 'Yes') {
+                addIssue('teachers', row, ['Position', 'HeadDepartments'], `The position for ${row.Code} cannot head subject departments.`);
+                break;
+            }
+            if (!departments.has(code)) addIssue('teachers', row, ['HeadDepartments'], `Choose an existing department for ${row.Code}: ${code}.`);
+            if (departmentHeads.has(code)) addIssue('teachers', row, ['HeadDepartments'], `Choose one head for department ${code}.`);
+            departmentHeads.add(code);
+        }
         if (row.Email && !teacherEmail.safeParse(row.Email).success) {
             addIssue('teachers', row, ['Email'], `Enter a valid email address for ${row.Code}.`);
         }

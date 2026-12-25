@@ -1,4 +1,4 @@
-import { classSubjects, programmeAllowsMode, programmeModes, setupYear, type SetupData, type SetupRow } from '../utils/academicSetup2027';
+import { classSubjects, programmeAllowsMode, programmeModes, configuredSetupYear, type SetupData, type SetupRow } from '../utils/academicSetup2027';
 
 const field = 'mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800';
 
@@ -7,7 +7,7 @@ export default function GroupFields2027({ data, row, onChange }: {
     row: SetupRow;
     onChange: (row: SetupRow) => void;
 }) {
-    const programmes = data.programmes.filter(programme => programme.AcademicYear === setupYear && programmeModes(data, programme)?.length !== 0);
+    const programmes = data.programmes.filter(programme => programme.AcademicYear === configuredSetupYear(data) && programmeModes(data, programme)?.length !== 0);
     const programme = programmes.find(item => item.Code === row.Programme);
     const modes = programme ? data.modes.filter(({ Mode }) => programmeAllowsMode(data, programme, Mode)) : [];
     const subjectNames = new Map(data.subjects.map(subject => [subject.CourseCode, subject.CourseSubjectName]));

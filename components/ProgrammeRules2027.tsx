@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { AcademicColourLabel } from './AcademicColours';
 import { restoreLegacyProgrammeGrades } from '../utils/legacyProgrammeGrades2027';
-import { programmeAllowsMode, setupYear, synchronizeProgrammes, type ProgrammeRule, type SetupData } from '../utils/academicSetup2027';
+import { programmeAllowsMode, configuredSetupYear, synchronizeProgrammes, type ProgrammeRule, type SetupData } from '../utils/academicSetup2027';
 
 const gradeOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const input = 'rounded-md border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800';
@@ -46,7 +46,7 @@ function CurriculumRules({ data, curriculumId, onApply }: {
         }
         setError('');
         const added = updated.programmes.length - data.programmes.length;
-        const pendingGrades = updated.programmes.filter(row => row.AcademicYear === setupYear &&
+        const pendingGrades = updated.programmes.filter(row => row.AcademicYear === configuredSetupYear(updated) &&
             row.Curriculum === curriculum.CurriculumName && !row.Grade).length;
         const result = added ? `${added} ${added === 1 ? 'programme generated' : 'programmes generated'}.` : 'Programme rules saved.';
         onApply(updated, pendingGrades ? `${result} Assign the remaining grades in Programmes to finish generation.` : result);

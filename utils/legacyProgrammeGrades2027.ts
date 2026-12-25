@@ -1,4 +1,4 @@
-import { setupYear, type ProgrammeRule, type SetupData } from './academicSetup2027';
+import { configuredSetupYear, type ProgrammeRule, type SetupData } from './academicSetup2027';
 
 // QOA programme codes use the grade before Y27. Use the Grade side of a
 // combined Grade/Year label, since the two numbers describe the same cohort.
@@ -27,7 +27,7 @@ export function restoreLegacyProgrammeGrades(data: SetupData, curriculum: string
             gradesByKey.set(key, [...(gradesByKey.get(key) ?? []), Grade]);
         }
     }
-    const programmes = data.programmes.filter(row => row.AcademicYear === setupYear && row.Curriculum === curriculum);
+    const programmes = data.programmes.filter(row => row.AcademicYear === configuredSetupYear(data) && row.Curriculum === curriculum);
     const occupied = new Set(programmes.map(row => row.Grade).filter(Boolean));
     const configuredGrades = new Set(rule.grades.map(row => row.grade));
     const programmesWithClasses = new Set(data.groups.map(row => row.Programme));

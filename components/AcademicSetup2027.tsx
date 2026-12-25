@@ -1,3 +1,4 @@
+import { academicSetupChanged, defaultSetupId, localSetupKey, readLocalSetup, type SetupMetadata } from '../utils/setupCatalogue';
 import { csvError, CsvImportError, type CsvIssue } from '../utils/csvIssues';
 import { trackSetupCsv } from '../utils/setupCsvSource';
 import SetupCsvPreview from './SetupCsvPreview';
@@ -12,7 +13,7 @@ import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, defaultTeacherLearnerLimit, employmentStatuses, gradeReferences, isTeacherAvailable, nextSetupCode, phaseCurricula, phaseHeadTeachers, phaseTeachingSubjectCodes, removeCurriculum, removeGrade, initialSetup2027, setup2027Path, setupCollections, setupSteps, setupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherLearnerRanges, teacherProgrammeCodes, usesScheduledPeriods, validReportingLine,
+    baseItemRemovalBlockers, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, classSubjects, defaultTeacherLearnerLimit, employmentStatuses, gradeReferences, isTeacherAvailable, nextSetupCode, phaseCurricula, phaseHeadTeachers, phaseTeachingSubjectCodes, removeCurriculum, removeGrade, initialSetup2027, normalizeAcademicSetup, setup2027Path, setupCollections, setupSteps, configuredSetupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherLearnerRanges, teacherProgrammeCodes, usesScheduledPeriods, validReportingLine,
     type BaseItemCollection, type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
 import { allocateProgrammes, linkSetupRecords, subjectMatchesProgramme, updateSetupLinks } from '../utils/allocation2027';
@@ -31,7 +32,7 @@ const isBaseItem = (name: CollectionName): name is BaseItemCollection => Object.
 const teacherFormSections = [
     { title: 'Teacher details', fields: ['Name', 'Email', 'Code', 'Gender', 'DateOfBirth'] },
     { title: 'Employment', fields: ['Position', 'Status', 'JoinDate'] },
-    { title: 'Teaching assignments', fields: ['Phases', 'TeachingSubjects'] },
+    { title: 'Teaching assignments', fields: ['Phases', 'TeachingSubjects', 'HeadDepartments'] },
     { title: 'Workload', fields: ['MaxLearners'] },
 ] as const;
 
@@ -50,12 +51,12 @@ type SetupEditor = { index: number; row: SetupRow };
 type RemovableCollection = BaseItemCollection | 'subjects' | 'groups' | 'teachers';
 
 async function readSavedSetup(response: Response): Promise<Setup2027> {
-    if (response.redirected || response.status === 401) throw new Error('Sign in again to open the 2027 setup.');
+    if (response.redirected || response.status === 401) throw new Error('Sign in again to open Academic Setup.');
     const result = await response.json().catch(() => undefined);
     if (!response.ok) throw new SetupRequestError(result?.error ||
-        (response.status === 413 ? 'This setup is too large to save.' : 'The 2027 setup is unavailable. Try again.'), response.status);
+        (response.status === 413 ? 'This setup is too large to save.' : 'Academic Setup is unavailable. Try again.'), response.status);
     if (!result) throw new Error('SMT could not read the save response. Open saved setup to check whether the change went through.');
-    return result;
+    return normalizeAcademicSetup(result);
 }
 
 function SetupTable({ name, data, onChange, onSavePosition, onImport, validateImport, onRemoveGrade, onRemoveCurriculum, onRemoveAll, onOpenLatest, downloadCsv, actions }: {
@@ -160,6 +161,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
         Subject: ['subjects', 'CourseCode'], Teacher: ['teachers', 'Code'],
     };
     const listReferences: Record<string, [CollectionName, string, string]> = {
+        HeadDepartments: ['departments', 'Code', 'Name'],
         TeachingSubjects: ['subjects', 'CourseCode', 'CourseSubjectName'],
         SubjectCodes: ['subjects', 'CourseCode', 'CourseSubjectName'],
         Subjects: ['subjects', 'CourseCode', 'CourseSubjectName'],
@@ -181,6 +183,9 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
         }
         if (periodField) row[periodField] = weeklyPeriods.map(entry => `${entry.mode}:${entry.periods}`).join(';');
         if (name === 'teachers' && (row.Phases || data.teachers[editor.index]?.Phases)) row.Programmes = '';
+        if (name === 'teachers' && !data.positions.some(position => position.Code === row.Position && position.CanHeadDepartment === 'Yes')) {
+            row.HeadDepartments = '';
+        }
         if (name === 'phases') {
             if (phaseNeedsSelections) return;
             const codes = new Set(splitValues(row.Programmes));
@@ -249,6 +254,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                 const allowed = phaseTeachingSubjectCodes(next, data);
                 row.TeachingSubjects = splitValues(row.TeachingSubjects).filter(code => allowed.has(code)).join(';');
             }
+            if (name === 'teachers' && key === 'Position' && !data.positions.some(position => position.Code === next && position.CanHeadDepartment === 'Yes')) row.HeadDepartments = '';
             setEditor({ ...editor, row });
         };
         const source = reference && (key === 'Lead' ? phaseHeads : data[reference[0]]);
@@ -270,6 +276,12 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
             const display = row.Name ?? row.ProgramName ?? row.CourseSubjectName ?? row[listReference?.[2] ?? ''];
             return display && display !== code ? `${code} · ${display}` : code;
         };
+        if (name === 'positions' && key === 'CanHeadDepartment') return <label key={key} className="flex items-center gap-2 self-end py-2 text-sm font-medium">
+            <input type="checkbox" checked={value === 'Yes'} onChange={event => update(event.target.checked ? 'Yes' : '')} />
+            {label}
+        </label>;
+        if (name === 'teachers' && key === 'HeadDepartments' &&
+            !data.positions.some(position => position.Code === editor.row.Position && position.CanHeadDepartment === 'Yes')) return null;
         if (name === 'teachers' && key === 'MaxLearners') return <div key={key}>
             <label className="text-sm font-medium">{label}
                 <select className={fieldStyle} value={value} aria-describedby="teacher-learner-limit"
@@ -313,8 +325,17 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
             const [collection, keyField] = listReference;
             const curricula = new Set(splitValues(editor.row.Curricula));
             const scoped = name === 'phases' && key === 'Programmes';
-            const candidates = scoped ? data.programmes.filter(programme => programme.AcademicYear === setupYear &&
-                programmeModes(data, programme)?.length !== 0 && curricula.has(programme.Curriculum)) : data[collection];
+            let candidates = data[collection];
+            if (scoped) candidates = data.programmes.filter(programme => programme.AcademicYear === configuredSetupYear(data) &&
+                programmeModes(data, programme)?.length !== 0 && curricula.has(programme.Curriculum));
+            if (name === 'departments' && key === 'Subjects') {
+                const assigned = new Set(data.departments.filter((_, index) => index !== editor.index).flatMap(department => splitValues(department.Subjects)));
+                candidates = candidates.filter(subject => !assigned.has(subject.CourseCode));
+            }
+            if (name === 'teachers' && key === 'HeadDepartments') {
+                const assigned = new Set(data.teachers.filter((_, index) => index !== editor.index).flatMap(teacher => splitValues(teacher.HeadDepartments)));
+                candidates = candidates.filter(department => !assigned.has(department.Code));
+            }
             return <div key={key}><MultiSelectFilter label={label} field disabled={scoped && !curricula.size}
                 emptyLabel={scoped && !curricula.size ? 'Select curricula first' : undefined}
                 colourKind={key === 'Curricula' ? 'curriculum' : key === 'Phases' ? 'phase' : undefined}
@@ -349,7 +370,7 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                             if (upload) void openImportPreview(upload);
                         }} />
                     <button type="button" className={compactButton} onClick={() => importControl.current?.click()}>Import CSV</button>
-                    <button type="button" className={compactButton} disabled={!rows.length} onClick={() => downloadCsv(`${name}-2027.csv`, writeSetupTableCsv(name, rows.map(item => item.row), data))}>
+                    <button type="button" className={compactButton} disabled={!rows.length} onClick={() => downloadCsv(`${name}-${data.academicYear ? configuredSetupYear(data).replace(/[^a-z0-9-]+/gi, '-').toLowerCase() : '2027'}.csv`, writeSetupTableCsv(name, rows.map(item => item.row), data))}>
                         {filtering ? 'Export filtered CSV' : 'Export CSV'}
                     </button>
                     <button type="button" className={compactButton} onClick={() => downloadCsv(`${name}-template.csv`, writeSetupTableCsv(name, []))}>Template</button>
@@ -583,10 +604,13 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
     );
 }
 
-export default function AcademicSetup2027() {
+export default function AcademicSetup2027({ metadata, onPendingChange }: { metadata: SetupMetadata; onPendingChange: (pending: boolean) => void }) {
     const announceSave = useSaveFeedback();
     const hosted = import.meta.env.PROD;
-    const storageKey = 'smt.setup-2027.v1';
+    const storageKey = localSetupKey(metadata.id);
+    const url = `${setup2027Path}?id=${encodeURIComponent(metadata.id)}`;
+    const setupLabel = metadata.id === defaultSetupId ? '2027 academic setup' : metadata.name;
+    const stepsLabel = metadata.id === defaultSetupId ? '2027 setup steps' : 'Academic setup steps';
     const saving = useRef(false);
     const [saved, setSaved] = useState<Setup2027>();
     const [data, setData] = useState(initialSetup2027.data);
@@ -602,6 +626,9 @@ export default function AcademicSetup2027() {
     const heading = useRef<HTMLHeadingElement>(null);
     const guide = useRef<HTMLDialogElement>(null);
     const changed = Boolean(saved && data !== saved.data);
+    useEffect(() => {
+        onPendingChange(Boolean(saved && (changed || busy)));
+    }, [changed, busy, saved, onPendingChange]);
     const validation = useMemo(() => checkSetup(data, true), [data]);
     const issuesByStep = setupSteps.map(item => item.collections.flatMap(name => validation[name]));
     const firstIncomplete = issuesByStep.findIndex(issues => issues.length > 0);
@@ -624,11 +651,10 @@ export default function AcademicSetup2027() {
         try {
             let record = initialSetup2027;
             if (hosted) {
-                record = await readSavedSetup(await fetch(setup2027Path, { signal, cache: 'no-store' }));
+                record = await readSavedSetup(await fetch(url, { signal, cache: 'no-store' }));
             } else {
                 try {
-                    const local = localStorage.getItem(storageKey);
-                    if (local) record = JSON.parse(local);
+                    record = readLocalSetup(metadata);
                 } catch { /* Use the sample setup when local storage is unavailable. */ }
             }
             if (signal?.aborted) return false;
@@ -686,14 +712,14 @@ export default function AcademicSetup2027() {
         const issue = Object.values(checkSetup(nextData, complete)).flat()[0];
         if (issue) return failure(issue);
         saving.current = true;
-        announceSave('Academic Setup', 'saving', 'Saving 2027 Academic Setup.');
+        announceSave('Academic Setup', 'saving', 'Saving Academic Setup.');
         setBusy(true);
         setSaveError('');
         setNotice('');
         try {
             let record: Setup2027;
             if (hosted) {
-                record = await readSavedSetup(await fetch(setup2027Path, {
+                record = await readSavedSetup(await fetch(url, {
                     method: 'PUT', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ version: saved.version, data: nextData, complete }),
                 }));
@@ -704,6 +730,7 @@ export default function AcademicSetup2027() {
             }
             if (!hosted) localStorage.setItem(storageKey, JSON.stringify(record));
             setSaved(record);
+            window.dispatchEvent(new Event(academicSetupChanged));
             setData(previous => previous === expectedDraft ? record.data : previous);
             const haveProgrammeRules = record.data.programmeRules?.some(rule => rule.grades.some(grade => grade.modes.length));
             if (haveProgrammeRules && !complete && stepIndex < lastStep) {
@@ -718,9 +745,9 @@ export default function AcademicSetup2027() {
                     requestAnimationFrame(() => heading.current?.focus());
                 }
             }
-            const message = complete ? '2027 academic setup completed.' : `2027 setup saved as version ${record.version}.`;
+            const message = complete ? `${setupLabel} completed.` : `${metadata.id === defaultSetupId ? '2027 setup' : metadata.name} saved as version ${record.version}.`;
             setNotice(message);
-            announceSave('Academic Setup', 'saved', complete ? '2027 Academic Setup is complete.' : '2027 Academic Setup saved.');
+            announceSave('Academic Setup', 'saved', complete ? 'Academic Setup is complete.' : 'Academic Setup saved.');
             return { ok: true };
         } catch (cause) {
             return failure(cause instanceof Error && !(cause instanceof TypeError) ? cause.message :
@@ -801,8 +828,8 @@ export default function AcademicSetup2027() {
         const source = trackSetupCsv(name);
         const result = importSetupTableCsv(name, csv, data, source.track);
         if (!result.count) throw new Error(name === 'groups'
-            ? 'This file has no 2027 groups. Check the Groups template.'
-            : 'The CSV has no entries that match the current 2027 setup.');
+            ? 'This file has no groups for this setup. Check the Groups template.'
+            : 'The CSV has no entries that match this academic setup.');
         const next = updateSetupLinks(synchronizeProgrammes(result.data), saved?.data ?? data);
         const located = new Map<string, CsvIssue[]>();
         const validation = checkSetup(next, false, (collection, record, fields, message) => {
@@ -882,10 +909,10 @@ export default function AcademicSetup2027() {
         <div className="max-w-7xl overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
             <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-5 dark:border-slate-700">
                 <div>
-                    <p className="text-sm font-medium text-slate-600 dark:text-slate-300">{setupYear}</p>
+                    <p className="text-sm font-medium text-slate-600 dark:text-slate-300">{configuredSetupYear(data)}</p>
                     <h2 className="mt-1 text-xl font-semibold">Academic Setup</h2>
                     <p className="mt-1 text-sm text-slate-600 dark:text-slate-300" role="status">
-                        {busy ? (saved ? 'Saving 2027 setup…' : 'Opening 2027 setup…') : changed ? (saveError ? 'Changes need attention' : 'Saving changes…') : notice || (completed ? 'Setup complete' : saved?.version ? `Saved version ${saved.version}` : (saved ? hosted ? 'No shared 2027 setup has been saved.' : 'No 2027 setup saved in this browser.' : 'Saved setup unavailable'))}
+                        {busy ? (saved ? 'Saving setup…' : 'Opening setup…') : changed ? (saveError ? 'Changes need attention' : 'Saving changes…') : notice || (completed ? 'Setup complete' : saved?.version ? `Saved version ${saved.version}` : (saved ? hosted ? 'No changes have been saved in this setup.' : 'No changes have been saved in this browser.' : 'Saved setup unavailable'))}
                     </p>
                     {Boolean(saved?.version) && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                         {hosted ? 'Shared setup' : 'This browser'} · {saved?.data.grades.length} grades · {saved?.data.programmes.length} programmes
@@ -920,7 +947,7 @@ export default function AcademicSetup2027() {
             {saveError && <p className="border-b border-red-200 bg-red-50 px-5 py-3 text-sm text-red-800" role="alert">{saveError}</p>}
             {error && <p className="border-b border-red-200 bg-red-50 px-5 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200" role="alert">{error}</p>}
             <div className="grid md:grid-cols-[14rem_minmax(0,1fr)]">
-                <nav aria-label="2027 setup steps" className="border-b border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/40 md:border-b-0 md:border-r">
+                <nav aria-label={stepsLabel} className="border-b border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/40 md:border-b-0 md:border-r">
                     <p className="px-2 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">{lastUnlocked} of {lastStep} steps complete</p>
                     <label className="block px-2 text-sm font-medium md:hidden">Setup step
                         <select className={fieldStyle} value={stepIndex} onChange={event => selectStep(Number(event.target.value))}>
@@ -998,15 +1025,35 @@ export default function AcademicSetup2027() {
                                         <div className="flex flex-wrap items-end gap-2">
                                             <label className="min-w-44 text-xs font-medium">Programme to allocate
                                                 <select className={`mt-1 ${tableInput}`} value={programmeScope} onChange={event => setProgrammeScope(event.target.value)}>
-                                                    <option value="">All 2027 programmes</option>
-                                                    {data.programmes.filter(row => row.AcademicYear === setupYear && programmeModes(data, row)?.length !== 0).map(row => <option key={row.Code} value={row.Code}>{row.Code}</option>)}
+                                                    <option value="">All programmes in this setup</option>
+                                                    {data.programmes.filter(row => row.AcademicYear === configuredSetupYear(data) && programmeModes(data, row)?.length !== 0).map(row => <option key={row.Code} value={row.Code}>{row.Code}</option>)}
                                                 </select>
                                             </label>
                                             <button type="button" className={primary} disabled={!data.groups.length || !data.teachers.length} onClick={autoAllocate}>Auto-Allocate</button>
                                             {(!data.groups.length || !data.teachers.length) && <p className="w-full text-sm text-slate-600 dark:text-slate-300">Add groups and link teachers to programmes before allocating lessons.</p>}
                                         </div>
                                     ) : undefined}
-                                    onChange={rows => { setSaveError(''); setData(previous => ({ ...previous, [name]: rows })); setNotice(''); setError(''); }} />
+                                    onChange={rows => {
+                                        setSaveError('');
+                                        setData(previous => {
+                                            const next = { ...previous, [name]: rows };
+                                            if (name === 'departments') {
+                                                const codes = new Set(rows.map(row => row.Code));
+                                                next.teachers = previous.teachers.map(teacher => teacher.HeadDepartments ? {
+                                                    ...teacher, HeadDepartments: splitValues(teacher.HeadDepartments).filter(code => codes.has(code)).join(';'),
+                                                } : teacher);
+                                            }
+                                            if (name === 'subjects') {
+                                                const codes = new Set(rows.map(row => row.CourseCode));
+                                                next.departments = previous.departments.map(department => ({
+                                                    ...department, Subjects: splitValues(department.Subjects).filter(code => codes.has(code)).join(';'),
+                                                }));
+                                            }
+                                            return next;
+                                        });
+                                        setNotice('');
+                                        setError('');
+                                    }} />
                             </div>)}
                         {summary && <>
                             <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 dark:divide-slate-700 dark:border-slate-700">

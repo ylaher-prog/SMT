@@ -42,6 +42,10 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
             return [field('CourseCode'), field('CourseSubjectName'), field('Type', true), field('Curricula', true, true),
                 field('Grades', true, true), derived('ProgrammeLinks', 'Programmes', row => (subjectProgrammes.get(row.CourseCode) ?? []).join(';'), { filter: true, list: true }),
                 derived('Periods', 'Weekly periods', row => row.Periods ?? '')];
+        case 'departments':
+            return [field('Code'), field('Name'), derived('Subjects', 'Subjects', row => splitValues(row.Subjects)
+                .map(code => subjects.get(code)?.CourseSubjectName ?? code).join(';'), { list: true }),
+                derived('Head', 'Department head', row => data.teachers.find(teacher => splitValues(teacher.HeadDepartments).includes(row.Code))?.Name ?? '')];
         case 'groups':
             return [derived('Name', 'Group name', row => row.Name),
                 derived('Programme', 'Programme', row => programmes.get(row.Programme)?.ProgramName ?? row.Programme ?? '', { filter: true }),
@@ -50,11 +54,11 @@ export function setupViewColumns(name: CollectionName, data: SetupData): ViewCol
                 field('Learners', false, false, true)];
         case 'positions': {
             const labels = reportingPositionLabels(data.positions);
-            return [field('Code'), field('Name'), derived('Manager', 'Reports to', row => row.Manager ? labels.get(row.Manager) ?? row.Manager : hierarchyRoot, { filter: true })];
+            return [field('Code'), field('Name'), derived('Manager', 'Reports to', row => row.Manager ? labels.get(row.Manager) ?? row.Manager : hierarchyRoot, { filter: true }), field('CanHeadDepartment', true)];
         }
         case 'teachers':
             return [field('Code'), field('Name'), field('Email'), field('Position', true), field('Phases', true, true), field('Gender', true), field('DateOfBirth'), field('TeachingSubjects', true, true),
-                field('MaxLearners'), field('Status', true), field('JoinDate'),
+                field('MaxLearners'), field('HeadDepartments', true, true), field('Status', true), field('JoinDate'),
                 derived('MaxPeriods', 'Weekly period limits', row => row.MaxPeriods ?? '')];
         case 'phases':
             return [field('Code'), field('Name'), derived('Curricula', 'Curricula', row => phaseCurricula(row, data.programmes).join(';'), { filter: true, list: true }),

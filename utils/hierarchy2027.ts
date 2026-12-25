@@ -1,6 +1,6 @@
 import { checkCsvHeader, checkCsvRowWidth, csvColumns, CsvImportError } from './csvIssues';
 import type { SetupCsvSource } from './setupCsvSource';
-import { nextSetupCode, validReportingLine, type SetupData, type SetupRow } from './academicSetup2027';
+import { nextSetupCode, validReportingLine, splitValues, type SetupData, type SetupRow } from './academicSetup2027';
 
 export const hierarchyHeaders = ['Position code', 'Position', 'Reports to'];
 export const hierarchyRoot = 'SMT';
@@ -32,8 +32,10 @@ export function updateHierarchyPosition(data: SetupData, row: SetupRow, previous
         ...data,
         positions: data.positions.map(position => position.Code === previousCode ? row :
             previousCode !== row.Code && position.Manager === previousCode ? { ...position, Manager: row.Code } : position),
-        teachers: previousCode === row.Code ? data.teachers : data.teachers.map(teacher =>
-            teacher.Position === previousCode ? { ...teacher, Position: row.Code } : teacher),
+        teachers: data.teachers.map(teacher => teacher.Position === previousCode
+            ? { ...teacher, Position: row.Code, ...(row.CanHeadDepartment === 'Yes' || !splitValues(teacher.HeadDepartments).length
+                ? {} : { HeadDepartments: '' }) }
+            : teacher),
     };
 }
 
@@ -41,7 +43,7 @@ const positionColumns = {
     positioncode: 'Code', code: 'Code', id: 'Code',
     position: 'Name', positionname: 'Name', name: 'Name',
     reportsto: 'Manager', reportstopositioncode: 'Manager', manager: 'Manager',
-    permissions: 'Permissions',
+    permissions: 'Permissions', canheadsubjectdepartments: 'CanHeadDepartment', canheaddepartment: 'CanHeadDepartment',
 } as const;
 
 export function importHierarchy(header: string[], rows: string[][], data: SetupData, track?: SetupCsvSource) {
@@ -60,7 +62,8 @@ export function importHierarchy(header: string[], rows: string[][], data: SetupD
         const code = prior?.Code ?? (row.Code || nextSetupCode(name, positions.values(), 'position'));
         const key = normalized(code);
         if (updates.has(key)) throw new CsvImportError(`Position ${code} appears more than once.`, index + 1, csvColumns(columns, [row.Code ? 'Code' : 'Name']));
-        positions.set(key, { Code: code, Name: name, Manager: prior?.Manager ?? '' });
+        positions.set(key, { ...prior, Code: code, Name: name, Manager: prior?.Manager ?? '',
+            ...(row.CanHeadDepartment !== undefined ? { CanHeadDepartment: row.CanHeadDepartment } : {}) });
         updates.set(key, { manager: row.Manager, row: index + 1 });
         track?.(positions.get(key)!, index + 1, columns);
     }

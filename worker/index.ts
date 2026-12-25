@@ -1,3 +1,4 @@
+import { catalogueChangeSchema, catalogueStorageKey, changeCatalogue, createSetupRecord, defaultSetupId, initialCatalogue, setupStorageKey as catalogueSetupKey, sharedActiveSetup, type SetupCatalogue } from '../utils/setupCatalogue';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { DurableObjectNamespace, DurableObjectState, Fetcher, Request as WorkerRequest } from '@cloudflare/workers-types';
 import { z } from 'zod';
@@ -10,7 +11,7 @@ import {
 } from '../utils/academicSetup';
 import { adminAssetsPath, sandboxSessionPath, type SandboxIdentity } from '../utils/sandboxAccess';
 
-import { checkSetup, initialSetup2027, setup2027Path, setup2027Save, synchronizeProgrammes, type Setup2027 } from '../utils/academicSetup2027';
+import { checkSetup, initialSetup2027, normalizeAcademicSetup, setup2027Path, setup2027Save, synchronizeProgrammes, type Setup2027 } from '../utils/academicSetup2027';
 
 import { academicColourChange, academicColourKey, academicColoursPath, type AcademicPalette } from '../utils/academicColours';
 
@@ -90,7 +91,6 @@ type StoredPlan = Omit<SharedAllocationPlan, 'settingsVersion'>;
 const initialPlan: StoredPlan = { version: 0, savedAt: null, allocations: MOCK_ALLOCATIONS };
 const storageKey = 'plan';
 const setupStorageKey = 'academic-setup';
-const setup2027StorageKey = 'academic-setup-2027';
 
 export class SeniorPhasePlan {
     private readonly learnerAnalytics: LearnerAnalyticsService;
@@ -194,21 +194,50 @@ export class SeniorPhasePlan {
     }
 
     private async academicSetup2027(request: WorkerRequest) {
+        const query = new URL(request.url).searchParams;
+        const view = query.get('view');
+        const id = query.get('id') ?? defaultSetupId;
+        const catalogue = await this.state.storage.get<SetupCatalogue>(catalogueStorageKey) ?? initialCatalogue;
         if (request.method === 'GET') {
-            return respond(await this.state.storage.get<Setup2027>(setup2027StorageKey) ?? initialSetup2027);
+            if (view === 'catalogue') return respond(catalogue);
+            const metadata = catalogue.setups.find(setup => setup.id === (view === 'active' ? catalogue.activeId : id));
+            if (!metadata) return respond({ error: 'This academic setup could not be found.' }, 404);
+            const record = await this.state.storage.get<Setup2027>(catalogueSetupKey(metadata.id)) ?? initialSetup2027;
+            return respond(view === 'active' ? sharedActiveSetup(metadata, record, true) : normalizeAcademicSetup(record));
         }
-
-        const input = setup2027Save.safeParse(await request.json().catch(() => undefined));
-        if (!input.success) return respond({ error: 'Check the 2027 setup fields and file size.' }, 400);
+        const body = await request.json().catch(() => undefined);
+        if (view === 'catalogue') {
+            const input = catalogueChangeSchema.safeParse(body);
+            if (!input.success) return respond({ error: input.error.issues[0].message }, 400);
+            try {
+                return await this.state.storage.transaction(async transaction => {
+                    const current = await transaction.get<SetupCatalogue>(catalogueStorageKey) ?? initialCatalogue;
+                    const result = changeCatalogue(current, input.data);
+                    if (input.data.action === 'create' && result.created) {
+                        const source = input.data.copyFrom ? await transaction.get<Setup2027>(catalogueSetupKey(input.data.copyFrom)) : undefined;
+                        await transaction.put(catalogueSetupKey(result.created.id), createSetupRecord(result.created.name, source));
+                    }
+                    await transaction.put(catalogueStorageKey, result.catalogue);
+                    return respond(result);
+                });
+            } catch (error) {
+                return respond({ error: error instanceof Error ? error.message : 'Could not update academic setups.' }, 400);
+            }
+        }
+        const metadata = catalogue.setups.find(setup => setup.id === id);
+        if (!metadata) return respond({ error: 'This academic setup could not be found.' }, 404);
+        const input = setup2027Save.safeParse(body);
+        if (!input.success) return respond({ error: 'Check the academic setup fields and file size.' }, 400);
         const { version, complete } = input.data;
-        const data = synchronizeProgrammes(input.data.data);
+        const data = synchronizeProgrammes({ ...input.data.data, academicYear: metadata.id === defaultSetupId ? undefined : metadata.name });
         const firstIssue = Object.values(checkSetup(data, complete)).flat()[0];
         if (firstIssue) return respond({ error: firstIssue }, 400);
 
         return this.state.storage.transaction(async transaction => {
-            const current = await transaction.get<Setup2027>(setup2027StorageKey) ?? initialSetup2027;
+            const key = catalogueSetupKey(id);
+            const current = await transaction.get<Setup2027>(key) ?? initialSetup2027;
             if (version !== current.version) {
-                return respond({ error: 'A newer 2027 setup was saved. Open it before saving again.' }, 409);
+                return respond({ error: 'A newer version of this setup was saved. Open it before saving again.' }, 409);
             }
             const at = new Date().toISOString();
             const nextVersion = version + 1;
@@ -219,7 +248,7 @@ export class SeniorPhasePlan {
                 completedAt: complete ? at : null,
                 audit: [{ version: nextVersion, at, action }, ...current.audit].slice(0, 25),
             };
-            await transaction.put(setup2027StorageKey, updated);
+            await transaction.put(key, updated);
             return respond(updated);
         });
     }
@@ -308,7 +337,7 @@ export default {
             return asset;
         }
 
-        if (setup2027Request && !identity.isSuperAdmin) {
+        if (setup2027Request && !identity.isSuperAdmin && !(request.method === 'GET' && url.searchParams.get('view') === 'active')) {
             return respond({ error: 'Academic Setup requires Super Admin access.' }, 403);
         }
         if (settingsAsset) {

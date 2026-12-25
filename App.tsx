@@ -1,3 +1,4 @@
+import { academicPortalData, isAcademicSetupGroup, useActiveAcademicSetup } from './utils/activeAcademicSetup';
 /// <reference types="vite/client" />
 import React, { lazy, Suspense, useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useSaveFeedback } from './components/SaveFeedback';
@@ -209,7 +210,7 @@ const App: React.FC = () => {
     const [allPrograms, setAllPrograms] = useWorkspaceField(workspace.state, workspace.setState, 'allPrograms');
     const [candidates, setCandidates] = useWorkspaceField(workspace.state, workspace.setState, 'candidates');
 
-    const [currentAcademicYear, setCurrentAcademicYear] = useState<string>(allAcademicStructure.academicYears[0] || new Date().getFullYear().toString());
+    const [legacyAcademicYear, setCurrentAcademicYear] = useState<string>(allAcademicStructure.academicYears[0] || new Date().getFullYear().toString());
     const [selectedPhaseId, setSelectedPhaseId] = useState<string>('all');
     const [selectedCurriculum, setSelectedCurriculum] = useState<string>('all');
     const [selectedMode, setSelectedMode] = useState<string>('all');
@@ -219,6 +220,15 @@ const App: React.FC = () => {
     const [currentUser, setCurrentUser] = useState<Teacher | null>(allTeachers.find(t => t.username === 'admin') || allTeachers[0]);
     const [tenants, setTenants] = useState<Tenant[]>(MOCK_TENANTS);
     const [currentTenantId, setCurrentTenantId] = useState<string | null>(null);
+
+    const activeAcademic = useActiveAcademicSetup(currentTenantId === seniorPlanScope.tenantId && (!isHostedSandbox || sessionChecked));
+    const activeSetup = activeAcademic.active?.data ? activeAcademic.active : undefined;
+    const currentAcademicYear = activeSetup?.metadata.name ?? legacyAcademicYear;
+    useEffect(() => {
+        setSelectedPhaseId('all');
+        setSelectedCurriculum('all');
+        setSelectedMode('all');
+    }, [activeSetup?.metadata.id]);
 
     const applyAcademicSetup = useCallback((setup: AcademicSetup) => {
         const tenantId = seniorPlanScope.tenantId;
@@ -231,7 +241,7 @@ const App: React.FC = () => {
             subjects: [...previous.subjects.filter(item => item.tenantId !== tenantId), ...setup.subjects],
         }));
         setAllPhaseStructures(previous => [...previous.filter(item => item.tenantId !== tenantId), ...setup.phases]);
-        setAllClassGroups(previous => [...previous.filter(item => item.tenantId !== tenantId), ...setup.classGroups]);
+        setAllClassGroups(previous => [...previous.filter(item => item.tenantId !== tenantId || isAcademicSetupGroup(item)), ...setup.classGroups]);
         setAllAllocationSettings(previous => [
             ...previous.filter(item => item.tenantId !== tenantId), setup.allocationSettings,
         ]);
@@ -326,11 +336,15 @@ const App: React.FC = () => {
         
     }, [currentTenantId, currentAcademicYear, allTeachers, allAcademicStructure, allPhaseStructures, allClassGroups, allAllocations, allLeaveRequests, allObservations, allProcurementRequests, allParentQueries, allTimeGrids, allTimeConstraints, allTimetableHistory, allTaskBoards, allWorkflows, allAllocationSettings, allGeneralSettings, allMonitoringTemplates, allAuditLog, allNotifications, allDocuments, allChangeRequests, allParentQuerySlaSettings, allLeavePolicies, allVendors, allBudgets, allRateCards, allPayrollHistory, allWorkflowTemplates, allVacancies, allApplications, allInterviews, allCpdCourses, allTeacherCpdRecords, allAssets, allAssetAssignments, allPrograms]);
 
-    const { teachers, academicStructure, phaseStructures, classGroups, allocations, leaveRequests, observations, procurementRequests, parentQueries, timeGrids, timeConstraints, timetableHistory, taskBoards, workflows, allocationSettings, generalSettings, monitoringTemplates, auditLog, notifications, documents, changeRequests, parentQuerySlaSettings, leavePolicies, vendors, budgets, rateCards, payrollHistory, workflowTemplates, vacancies, applications, interviews, cpdCourses, teacherCpdRecords, assets, assetAssignments, programs } = tenantData;
+    const activePortalData = useMemo(() => activeSetup && currentTenantId
+        ? academicPortalData(activeSetup, currentTenantId, tenantData.teachers, tenantData.academicStructure, allClassGroups)
+        : undefined, [activeSetup, currentTenantId, tenantData.teachers, tenantData.academicStructure, allClassGroups]);
+    const portalData = activePortalData ? { ...tenantData, ...activePortalData } : tenantData;
+    const { teachers, academicStructure, phaseStructures, classGroups, allocations, leaveRequests, observations, procurementRequests, parentQueries, timeGrids, timeConstraints, timetableHistory, taskBoards, workflows, allocationSettings, generalSettings, monitoringTemplates, auditLog, notifications, documents, changeRequests, parentQuerySlaSettings, leavePolicies, vendors, budgets, rateCards, payrollHistory, workflowTemplates, vacancies, applications, interviews, cpdCourses, teacherCpdRecords, assets, assetAssignments, programs } = portalData;
     
     const pilotGroups = useMemo(() => allClassGroups.filter(group => group.tenantId === currentTenantId), [allClassGroups, currentTenantId]);
-    const setupDraft = useMemo(() => academicSetupDraft(academicStructure, phaseStructures, pilotGroups, allocationSettings, teachers),
-        [academicStructure, phaseStructures, pilotGroups, allocationSettings, teachers]);
+    const setupDraft = useMemo(() => academicSetupDraft(tenantData.academicStructure, tenantData.phaseStructures, pilotGroups, allocationSettings, tenantData.teachers),
+        [tenantData.academicStructure, tenantData.phaseStructures, pilotGroups, allocationSettings, tenantData.teachers]);
     const setupDraftKey = JSON.stringify(setupDraft);
     const unsavedSharedSetup = Boolean(savedSetup && currentTenantId === seniorPlanScope.tenantId &&
         setupDraftKey !== JSON.stringify(savedSetup) && setupDraftKey !== academicSetup.lastSavedDraft.current);
@@ -368,12 +382,12 @@ const App: React.FC = () => {
     }, [canAutosaveShared, unsavedSharedSetup, sharedPlan.dirty]);
 
     const permissions = useMemo(() => {
-        const userPermissions = currentUser ? getUserPermissions(currentUser, academicStructure.positions) : [];
+        const userPermissions = currentUser ? getUserPermissions(currentUser, tenantData.academicStructure.positions) : [];
         const verifiedPermissions = canManageSandbox ? userPermissions : userPermissions.filter(permission => permission !== 'view:settings' &&
             !permission.startsWith('edit:settings-') && permission !== 'action:reset-app' &&
             permission !== 'edit:allocations' && permission !== 'auto:allocations' && permission !== 'reset:allocations');
         return canViewLearnerAnalytics ? [...verifiedPermissions, 'view:learner-analytics' as const] : verifiedPermissions;
-    }, [currentUser, academicStructure.positions, canManageSandbox, canViewLearnerAnalytics]);
+    }, [currentUser, tenantData.academicStructure.positions, canManageSandbox, canViewLearnerAnalytics]);
     
     useEffect(() => {
         if (!workspace.ready || !currentUser || !currentTenantId) return;
@@ -490,7 +504,17 @@ const App: React.FC = () => {
     const renderSettings = () => {
         if (!hasPermission(permissions, 'view:settings')) return <p role="status">Settings require Super Admin access.</p>;
         return <Settings initialSetupYear={settingsEntryYear} onSetupYearChange={year => { if (year === '2026' || year === '2027') setSettingsEntryYear(year); }} onOpenAllocations={isSeniorWorkspace ? () => setActivePage('allocations') : undefined} key={currentTenantId} sharedSetup={isHostedSandbox && currentTenantId === seniorPlanScope.tenantId ? academicSetup : undefined}
-                    setupDraft={setupDraft} unsavedSharedSetup={unsavedSharedSetup} teachers={teachers} setTeachers={setAllTeachers} academicStructure={academicStructure} setAcademicStructure={setAllAcademicStructure} phaseStructures={phaseStructures} setPhaseStructures={setAllPhaseStructures} classGroups={classGroups} setClassGroups={setAllClassGroups} allocationSettings={allocationSettings} setAllocationSettings={handleSetAllocationSettings} generalSettings={generalSettings} setGeneralSettings={handleSetGeneralSettings} currentUser={currentUser} onResetState={resetStateToDefault} currentAcademicYear={currentAcademicYear} permissions={permissions} auditLog={auditLog} logAction={logAction} allocations={allocations} workloads={workloads} vacancies={vacancies} setVacancies={setAllVacancies} budgets={budgets} currentTenantId={currentTenantId} cpdCourses={cpdCourses} setCpdCourses={setAllCpdCourses} programs={programs} setAllPrograms={setAllPrograms} />;
+                    setupDraft={setupDraft} unsavedSharedSetup={unsavedSharedSetup} teachers={settingsEntryYear === '2026' ? tenantData.teachers : teachers} setTeachers={setAllTeachers} academicStructure={settingsEntryYear === '2026' ? tenantData.academicStructure : academicStructure} setAcademicStructure={setAllAcademicStructure} phaseStructures={settingsEntryYear === '2026' ? tenantData.phaseStructures : phaseStructures} setPhaseStructures={setAllPhaseStructures} classGroups={classGroups} setClassGroups={setAllClassGroups} allocationSettings={allocationSettings} setAllocationSettings={handleSetAllocationSettings} generalSettings={generalSettings} setGeneralSettings={handleSetGeneralSettings} currentUser={currentUser} onResetState={resetStateToDefault} currentAcademicYear={currentAcademicYear} permissions={permissions} auditLog={auditLog} logAction={logAction} allocations={allocations} workloads={workloads} vacancies={vacancies} setVacancies={setAllVacancies} budgets={budgets} currentTenantId={currentTenantId} cpdCourses={cpdCourses} setCpdCourses={setAllCpdCourses} programs={programs} setAllPrograms={setAllPrograms} />;
+    };
+
+    const setTimetableGroups: typeof setAllClassGroups = update => {
+        if (!activePortalData) {
+            setAllClassGroups(update);
+            return;
+        }
+        const ids = new Set(classGroups.map(group => group.id));
+        const updated = typeof update === 'function' ? update(classGroups) : update;
+        setAllClassGroups(previous => [...previous.filter(group => !ids.has(group.id)), ...updated]);
     };
 
     const renderPage = () => {
@@ -514,17 +538,33 @@ const App: React.FC = () => {
                 // FIX: Pass the 'setAssets' prop down to the AcademicTeam component to resolve a downstream missing prop error.
                 return <AcademicTeam teachers={teachers} setTeachers={setAllTeachers} academicStructure={academicStructure} phaseStructures={phaseStructures} workloads={workloads} allocations={allocations} classGroups={classGroups} leaveRequests={leaveRequests} observations={observations} monitoringTemplates={monitoringTemplates} timeGrids={timeGrids} timetableHistory={timetableHistory} permissions={permissions} currentUser={currentUser} logAction={logAction} initialFilters={teacherListFilters} onClearInitialFilters={() => setTeacherListFilters(null)} documents={documents} setDocuments={setAllDocuments} changeRequests={changeRequests} setChangeRequests={setAllChangeRequests} auditLog={auditLog} currentTenantId={currentTenantId} cpdCourses={cpdCourses} teacherCpdRecords={teacherCpdRecords} setTeacherCpdRecords={setAllTeacherCpdRecords} assets={assets} setAssets={setAllAssets} assetAssignments={assetAssignments} setAssetAssignments={setAllAssetAssignments} />;
             case 'allocations':
+                if (activePortalData) {
+                    const allocationPermissions = permissions.filter(permission => !['edit:allocations', 'auto:allocations', 'reset:allocations'].includes(permission));
+                    return <div className="space-y-4">
+                        {canManageSandbox && <button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={() => {
+                            setSettingsVisited(true);
+                            setSettingsEntryYear('2027');
+                            setActivePage('settings');
+                        }}>Manage allocations in Academic Setup</button>}
+                        <Allocations key={currentAcademicYear} sharedGroupIds={sharedGroupIds} sharedPlan={sharedPlan}
+                            published={{ classGroups, subjects: academicStructure.subjects, teachers, workloads }}
+                            currentAcademicYear={currentAcademicYear} teachers={teachers} setTeachers={setAllTeachers} classGroups={classGroups}
+                            allocations={allocations} academicStructure={academicStructure} phaseStructures={phaseStructures} setAllocations={setAllAllocations}
+                            teacherWorkloads={workloads} allocationSettings={allocationSettings} generalSettings={generalSettings} timeGrids={timeGrids}
+                            timetableHistory={timetableHistory} permissions={allocationPermissions} currentTenantId={currentTenantId} />
+                    </div>;
+                }
                 // FIX: Pass currentTenantId to Allocations component
                 return <Allocations key={`${currentTenantId}:${currentAcademicYear}`} sharedGroupIds={sharedGroupIds} sharedPlan={sharedPlan}
                     published={{ classGroups: savedSeniorGroups, subjects: publishedSubjects, teachers: savedTeachers, workloads: publishedWorkloads }}
                     onOpenSettings={hasPermission(permissions, 'view:settings') ? () => {
                         setSettingsVisited(true);
-                        setSettingsEntryYear('2026');
+                        setSettingsEntryYear('2027');
                         setActivePage('settings');
                     } : undefined} settingsVersion={academicSetup.saved?.version} settingsError={academicSetup.error} unsavedSharedSetup={unsavedSharedSetup} currentAcademicYear={currentAcademicYear} teachers={teachers} setTeachers={setAllTeachers} classGroups={classGroups} allocations={allocations} academicStructure={academicStructure} phaseStructures={phaseStructures} setAllocations={setAllAllocations} teacherWorkloads={workloads} allocationSettings={allocationSettings} generalSettings={generalSettings} timeGrids={timeGrids} timetableHistory={timetableHistory} permissions={permissions} currentTenantId={currentTenantId}/>;
             case 'timetable':
                 // FIX: Pass currentTenantId to Timetable component
-                return <Timetable timeGrids={timeGrids} setTimeGrids={setAllTimeGrids} timeConstraints={timeConstraints} setTimeConstraints={setAllTimeConstraints} timetableHistory={timetableHistory} setTimetableHistory={setAllTimetableHistory} teachers={teachers} classGroups={classGroups} setClassGroups={setAllClassGroups} allocations={allocations} academicStructure={academicStructure} currentAcademicYear={currentAcademicYear} permissions={permissions} logAction={logAction} currentTenantId={currentTenantId} />;
+                return <Timetable timeGrids={timeGrids} setTimeGrids={setAllTimeGrids} timeConstraints={timeConstraints} setTimeConstraints={setAllTimeConstraints} timetableHistory={timetableHistory} setTimetableHistory={setAllTimetableHistory} teachers={teachers} classGroups={classGroups} setClassGroups={setTimetableGroups} allocations={allocations} academicStructure={academicStructure} currentAcademicYear={currentAcademicYear} permissions={permissions} logAction={logAction} currentTenantId={currentTenantId} />;
             case 'tasks':
                 // FIX: Pass currentTenantId to Tasks component
                 return <Tasks boards={taskBoards} setBoards={setAllBoards} allTeachers={allTeachers} currentUser={currentUser} permissions={permissions} workflowTemplates={workflowTemplates} setWorkflowTemplates={setAllWorkflowTemplates} parentQueries={parentQueries} procurementRequests={procurementRequests} observations={observations} currentTenantId={currentTenantId} />;
@@ -643,7 +683,9 @@ const App: React.FC = () => {
             }}
         >
             <Suspense fallback={<LoadingFallback />}>
-                {activePage !== 'settings' && renderPage()}
+                {activePage !== 'settings' && (isHostedSandbox && currentTenantId === seniorPlanScope.tenantId && !activeAcademic.active
+                    ? <p role={activeAcademic.error ? 'alert' : 'status'}>{activeAcademic.error || 'Opening the active academic setup…'}</p>
+                    : renderPage())}
                 {(settingsVisited || activePage === 'settings') && <div hidden={activePage !== 'settings'}>{renderSettings()}</div>}
             </Suspense>
         </Layout>

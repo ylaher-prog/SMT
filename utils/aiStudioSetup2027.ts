@@ -1,7 +1,7 @@
 import { checkCsvHeader, checkCsvRowWidth, csvColumns, CsvImportError } from './csvIssues';
 import type { SetupCsvSource } from './setupCsvSource';
 import { normalized, programmeCandidates } from './allocation2027';
-import { setupYear, splitValues, type SetupData, type SetupRow } from './academicSetup2027';
+import { configuredSetupYear, splitValues, type SetupData, type SetupRow } from './academicSetup2027';
 import { readCsv } from './readCsv';
 
 type ImportStep = 'groups' | 'teachers' | 'allocations';
@@ -56,10 +56,10 @@ export function importAiStudioSetup(step: ImportStep, csv: string, data: SetupDa
     }
 
     if (step === 'groups') {
-        const updates = records.filter(({ row }) => !row.academicyear || ['2027', normalized(setupYear)].includes(normalized(row.academicyear)))
+        const updates = records.filter(({ row }) => !row.academicyear || [configuredSetupYear(data).match(/(?:19|20)\d{2}/)?.[0], normalized(configuredSetupYear(data))].includes(normalized(row.academicyear)))
             .map(({ row, csvRow }) => {
-                const programmes = programmeCandidates(row.program, data.programmes, row.name);
-                if (programmes.length !== 1) throw new CsvImportError(`Choose a 2027 programme code for “${row.name}”.`, csvRow, csvColumns(columns, ['program']));
+                const programmes = programmeCandidates(row.program, data.programmes, row.name, configuredSetupYear(data));
+                if (programmes.length !== 1) throw new CsvImportError(`Choose a programme code for this setup for “${row.name}”.`, csvRow, csvColumns(columns, ['program']));
                 const existing = data.groups.find(group => normalized(group.Name) === normalized(row.name));
                 const code = existing?.Code ?? normalized(row.name).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
                 return capture({

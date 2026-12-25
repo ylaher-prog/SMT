@@ -1,10 +1,10 @@
-import { isTeacherAvailable, periodLimits, phaseIncludesProgramme, programmeAllowsMode, programmeModes, scheduledGroupSubjects, setupYear, splitValues, teacherLearnerLimit, teacherProgrammeCodes, usesScheduledPeriods, type SetupData, type SetupRow } from './academicSetup2027';
+import { isTeacherAvailable, periodLimits, phaseIncludesProgramme, programmeAllowsMode, programmeModes, scheduledGroupSubjects, configuredSetupYear, splitValues, teacherLearnerLimit, teacherProgrammeCodes, usesScheduledPeriods, type SetupData, type SetupRow } from './academicSetup2027';
 
 export const normalized = (text = '') => text.trim().toLowerCase();
 
-export function programmeCandidates(input: string, programmes: SetupRow[], className = '') {
+export function programmeCandidates(input: string, programmes: SetupRow[], className = '', year = '2027 SH Jan-Dec') {
     const query = normalized(input);
-    const yearProgrammes = programmes.filter(row => row.AcademicYear === setupYear);
+    const yearProgrammes = programmes.filter(row => row.AcademicYear === year);
     if (query) {
         return yearProgrammes.filter(row => [row.Code, row.ProgramName, row.SourceCode].some(value => normalized(value) === query));
     }
@@ -21,7 +21,7 @@ export function programmeCandidates(input: string, programmes: SetupRow[], class
 function linkClassGroups(data: SetupData) {
     let changed = false;
     const groups = data.groups.map(group => {
-        const candidates = programmeCandidates(group.Programme, data.programmes, group.Name);
+        const candidates = programmeCandidates(group.Programme, data.programmes, group.Name, configuredSetupYear(data));
         if (candidates.length !== 1 || !programmeAllowsMode(data, candidates[0], group.Mode)) {
             return group;
         }
@@ -64,7 +64,7 @@ export function allocateProgrammes(data: SetupData, programmeCode = '') {
     data.allocations.forEach(reserve);
     const open = data.groups.flatMap(group => {
         const programme = programmes.get(group.Programme);
-        if (!programme || programme.AcademicYear !== setupYear || !programmeAllowsMode(data, programme, group.Mode) || (programmeCode && programme.Code !== programmeCode)) return [];
+        if (!programme || programme.AcademicYear !== configuredSetupYear(data) || !programmeAllowsMode(data, programme, group.Mode) || (programmeCode && programme.Code !== programmeCode)) return [];
         const phases = data.phases.filter(phase => phaseIncludesProgramme(phase, programme)).map(phase => phase.Code);
         return scheduledGroupSubjects(group, programme, subjects)
             .filter(({ code }) => subjects.has(code) && !occupied.has(slotKey(group.Code, code)))
@@ -104,7 +104,7 @@ export function allocateProgrammes(data: SetupData, programmeCode = '') {
 }
 
 function canLinkSubjects(data: SetupData, programme: SetupRow) {
-    return programme.AcademicYear === setupYear && Boolean(programme.Grade) && programmeModes(data, programme)?.length !== 0;
+    return programme.AcademicYear === configuredSetupYear(data) && Boolean(programme.Grade) && programmeModes(data, programme)?.length !== 0;
 }
 
 export function subjectMatchesProgramme(data: SetupData, subject: SetupRow, programme: SetupRow) {
