@@ -1,11 +1,10 @@
-import { checkCsvHeader, checkCsvRowWidth, csvColumns, csvInvalidValues, CsvImportError } from './csvIssues';
+import { checkCsvHeader, collectCsvIssue, csvColumns, csvInvalidValues, CsvImportError, readCsvRecord, type CsvIssue } from './csvIssues';
 import type { SetupCsvSource } from './setupCsvSource';
 import { importAiStudioSetup } from './aiStudioSetup2027';
 import { canHeadPhase, classSubjects, nextSetupCode, periodLimits, phaseHeadTeachers, programmeAllowsMode, programmeModes, programmeRuleStatus, setupCollections, configuredSetupYear, splitValues, teacherFields, type CollectionName, type ProgrammeRule, type SetupData, type SetupRow } from './academicSetup2027';
 import { hierarchyHeaders, hierarchyRoot, importHierarchy, reportingPositionLabels } from './hierarchy2027';
 import { normalized, programmeCandidates } from './allocation2027';
 import { combinedSubjectPeriodRows, mergeSubjectPeriods, writeCsvRows } from './subjectPeriods2027';
-import { readCsv } from './readCsv';
 
 const nativeImports = {
     groups: 'Class Groups', teachers: 'Teachers', allocations: 'Allocations',
@@ -66,21 +65,21 @@ export function writeSetupTableCsv(name: CollectionName, rows: SetupRow[], data?
     )].join('\r\n');
 }
 
-function importProgrammeModes(data: SetupData, programmes: SetupRow[], entries: { row: SetupRow; modes: string[]; csvRow: number }[], columns: (string | undefined)[]) {
+function importProgrammeModes(data: SetupData, programmes: SetupRow[], entries: { row: SetupRow; modes: string[]; csvRow: number }[], columns: (string | undefined)[], issues: CsvIssue[]) {
     if (!entries.length) return data.programmeRules;
     const curricula = new Map(data.curricula.map(row => [row.CurriculumName, row.ID]));
     const modes = new Map(data.modes.map(row => [normalized(row.Mode), row.Mode]));
     const rules = new Map((data.programmeRules ?? []).map(rule => [rule.curriculumId, rule]));
     const imported = new Map<string, Map<string, string[]>>();
-    for (const { row, modes: requested, csvRow } of entries) {
+    for (const { row, modes: requested, csvRow } of entries) collectCsvIssue(issues, () => {
         const curriculumId = curricula.get(row.Curriculum);
-        if (!curriculumId || row.AcademicYear !== configuredSetupYear(data) || !data.grades.some(grade => grade.Grade === row.Grade)) {
-            const fields = [
-                ...(!curriculumId ? ['Curriculum'] : []),
-                ...(row.AcademicYear !== configuredSetupYear(data) ? ['AcademicYear'] : []),
-                ...(!data.grades.some(grade => grade.Grade === row.Grade) ? ['Grade'] : []),
-            ];
-            throw new CsvImportError(`Check the academic year, curriculum and grade before importing delivery modes for ${row.Code}.`, csvRow, csvColumns(columns, fields));
+        const fields = [
+            ...(!curriculumId ? ['Curriculum'] : []),
+            ...(row.AcademicYear !== configuredSetupYear(data) ? ['AcademicYear'] : []),
+            ...(!data.grades.some(grade => grade.Grade === row.Grade) ? ['Grade'] : []),
+        ];
+        if (fields.length) {
+            issues.push(new CsvImportError(`Check the academic year, curriculum and grade before importing delivery modes for ${row.Code}.`, csvRow, csvColumns(columns, fields)));
         }
         const selected = requested.map(mode => modes.get(normalized(mode)));
         const invalid = requested.filter((_, index) => !selected[index] || selected.indexOf(selected[index]) !== index);
@@ -89,6 +88,7 @@ function importProgrammeModes(data: SetupData, programmes: SetupRow[], entries: 
             throw new CsvImportError(`Check the delivery modes for ${row.Code}. Use each configured mode once, separated by semicolons.`,
                 csvRow, cells, csvInvalidValues(cells, invalid));
         }
+        if (!curriculumId || fields.length) return;
         const resolved = selected.filter((mode): mode is string => Boolean(mode));
         const grades = imported.get(curriculumId) ?? new Map<string, string[]>();
         const previous = grades.get(row.Grade);
@@ -97,7 +97,7 @@ function importProgrammeModes(data: SetupData, programmes: SetupRow[], entries: 
         }
         grades.set(row.Grade, resolved);
         imported.set(curriculumId, grades);
-    }
+    });
     for (const [curriculumId, incoming] of imported) {
         const saved = rules.get(curriculumId);
         const grades = new Map((saved?.grades ?? []).map(row => [row.grade, row.modes]));
@@ -116,7 +116,7 @@ function importProgrammeModes(data: SetupData, programmes: SetupRow[], entries: 
     return [...rules.values()];
 }
 
-function importGroups(header: string[], rows: string[][], data: SetupData, track?: SetupCsvSource) {
+function importGroups(header: string[], rows: string[][], data: SetupData, issues: CsvIssue[], track?: SetupCsvSource) {
     const columns = header.map(field => groupExportHeaders.find(key => normalized(key) === normalized(field)));
     checkCsvHeader(columns, groupHeaders, header, 'Use the Groups template.');
     const groups = new Map(data.groups.map(row => [normalized(row.Code), row]));
@@ -126,23 +126,33 @@ function importGroups(header: string[], rows: string[][], data: SetupData, track
 
     for (const [index, values] of rows.entries()) {
         const csvRow = index + 1;
-        checkCsvRowWidth(values, columns.length, csvRow);
-        const fail = (message: string, fields: string[]) => new CsvImportError(message, csvRow, csvColumns(columns, fields));
-        const row = Object.fromEntries(columns.map((key, i) => [key!, values[i]]));
+        const row = readCsvRecord(values, columns, csvRow, issues);
+        if (!row) continue;
+        const issueCount = issues.length;
+        const fail = (message: string, fields: string[]) => issues.push(new CsvImportError(message, csvRow, csvColumns(columns, fields)));
         const candidates = row.Programme ? programmeCandidates(row.Programme, data.programmes, '', configuredSetupYear(data)) : [];
         const programme = programmes.get(normalized(row.Programme)) ?? (candidates.length === 1 ? candidates[0] : undefined);
-        if (!programme) throw fail('Enter a valid programme code for this setup.', ['Programme']);
+        if (!programme) fail('Enter a valid programme code for this setup.', ['Programme']);
         const mode = modes.get(normalized(row.Mode));
-        if (!mode || !programmeAllowsMode(data, programme, mode)) throw fail(`${row.Mode || 'Blank mode'} is outside the rules for ${programme.Code}.`, ['Mode']);
-        if (!row.GroupName) throw fail('Enter a group name.', ['GroupName']);
-        if (!/^\d{1,5}$/.test(row.Learners)) throw fail('Enter a whole number from 0 to 99999.', ['Learners']);
+        if (!mode || (programme && !programmeAllowsMode(data, programme, mode))) {
+            fail(programme ? `${row.Mode || 'Blank mode'} is outside the rules for ${programme.Code}.` : 'Enter a configured delivery mode.', ['Mode']);
+        }
+        if (!row.GroupName) fail('Enter a group name.', ['GroupName']);
+        if (!/^\d{1,5}$/.test(row.Learners)) fail('Enter a whole number from 0 to 99999.', ['Learners']);
+        if (!programme || !mode || issues.length !== issueCount) continue;
         const matching = row.GroupCode ? [] : [...groups.values()].filter(group => group.Programme === programme.Code &&
             group.Mode === mode && normalized(group.Name) === normalized(row.GroupName));
-        if (matching.length > 1) throw fail('Multiple groups match this name. Export Groups and use the GroupCode column.', ['GroupName']);
+        if (matching.length > 1) {
+            fail('Multiple groups match this name. Export Groups and use the GroupCode column.', ['GroupName']);
+            continue;
+        }
         const prior = row.GroupCode ? groups.get(normalized(row.GroupCode)) : matching[0];
         const code = prior?.Code ?? (row.GroupCode || nextSetupCode(row.GroupName, groups.values(), 'group'));
         const key = normalized(code);
-        if (updated.has(key)) throw fail(`Group ${code} appears more than once.`, [row.GroupCode ? 'GroupCode' : 'GroupName']);
+        if (updated.has(key)) {
+            fail(`Group ${code} appears more than once.`, [row.GroupCode ? 'GroupCode' : 'GroupName']);
+            continue;
+        }
         const group = { Code: code, Name: row.GroupName, Programme: programme.Code, Mode: mode,
             Learners: row.Learners, Subjects: prior?.Programme === programme.Code ? prior.Subjects ?? '' : '' };
         groups.set(key, group);
@@ -152,12 +162,11 @@ function importGroups(header: string[], rows: string[][], data: SetupData, track
     return { data: { ...data, groups: [...groups.values()] }, count: rows.length, skipped: 0 };
 }
 
-export function importSetupTableCsv(name: CollectionName, csv: string, data: SetupData, track?: SetupCsvSource) {
-    const [rawHeader, ...rows] = readCsv(csv);
+export function importSetupTableCsv(name: CollectionName, [rawHeader, ...rows]: string[][], data: SetupData, issues: CsvIssue[], track?: SetupCsvSource) {
     if (!rawHeader?.length) throw new CsvImportError('Choose a CSV with column headings.', 0);
-    if (name === 'positions') return importHierarchy(rawHeader, rows, data, track);
+    if (name === 'positions') return importHierarchy(rawHeader, rows, data, issues, track);
     if (name === 'groups' && rawHeader.some(field => normalized(field) === 'groupname' || normalized(field) === 'groupcode')) {
-        return importGroups(rawHeader, rows, data, track);
+        return importGroups(rawHeader, rows, data, issues, track);
     }
     const header = name === 'subjects' ? rawHeader.map(field =>
         legacySubjectHeaders.find(column => column.toLowerCase() === field.toLowerCase()) ?? field) : rawHeader;
@@ -166,9 +175,11 @@ export function importSetupTableCsv(name: CollectionName, csv: string, data: Set
             ['CourseCode', 'Mode', 'WeeklyPeriods'], rawHeader, 'Older Subjects files need separate mode and weekly period columns.');
         const subjects = new Map(data.subjects.map(row => [row.CourseCode.toLowerCase(), row]));
         const seen = new Map<string, SetupRow>();
-        const periodRows = rows.map((values, index) => {
-            checkCsvRowWidth(values, header.length, index + 1);
-            const row = Object.fromEntries(header.map((field, i) => [field, values[i]]));
+        const periodRows: string[][] = [];
+        const sources: number[] = [];
+        for (const [index, values] of rows.entries()) collectCsvIssue(issues, () => {
+            const row = readCsvRecord(values, header, index + 1, issues);
+            if (!row) return;
             if (!row.CourseCode) throw new CsvImportError('Enter a subject code.', index + 1, csvColumns(header, ['CourseCode']));
             const key = row.CourseCode.toLowerCase();
             const previous = seen.get(key);
@@ -187,10 +198,11 @@ export function importSetupTableCsv(name: CollectionName, csv: string, data: Set
             subjects.set(key, updated);
             seen.set(key, updated);
             track?.(updated, index + 1, header);
-            return [updated.CourseCode, row.Mode, row.WeeklyPeriods];
+            periodRows.push([updated.CourseCode, row.Mode, row.WeeklyPeriods]);
+            sources.push(index + 1);
         });
-        const updated = mergeSubjectPeriods({ ...data, subjects: [...subjects.values()] }, periodRows,
-            (index, fields) => ({ row: index + 1, columns: csvColumns(header, fields) }));
+        const updated = mergeSubjectPeriods({ ...data, subjects: [...subjects.values()] }, periodRows, issues,
+            (index, fields) => ({ row: sources[index], columns: csvColumns(header, fields) }));
         return { data: updated, count: seen.size, skipped: 0 };
     }
     const { fields, primary } = setupCollections[name];
@@ -214,7 +226,7 @@ export function importSetupTableCsv(name: CollectionName, csv: string, data: Set
         const markers = { groups: ['program', 'learnercapacity'], teachers: ['fullname', 'employeecode'],
             allocations: ['classgroup', 'assignededucators'] };
         if (rawHeader.some(field => markers[name].includes(normalized(field).replace(/[^a-z0-9]/g, '')))) {
-            return importAiStudioSetup(name, csv, data, track);
+            return importAiStudioSetup(name, rawHeader, rows, data, issues, track);
         }
     }
     checkCsvHeader(columns, keyFields, rawHeader);
@@ -226,11 +238,10 @@ export function importSetupTableCsv(name: CollectionName, csv: string, data: Set
     const periodModes = new Set(data.modes.map(mode => mode.Mode.toLowerCase()));
     const periodSources: number[] = [];
     const programmeModesToImport: { row: SetupRow; modes: string[]; csvRow: number }[] = [];
-    for (let index = 0; index < rows.length; index++) {
-        const values = rows[index];
+    for (const [index, values] of rows.entries()) collectCsvIssue(issues, () => {
         const csvRow = index + 1;
-        checkCsvRowWidth(values, columns.length, csvRow);
-        const row = Object.fromEntries(columns.map((key, fieldIndex) => [key!, values[fieldIndex]]));
+        const row = readCsvRecord(values, columns, csvRow, issues);
+        if (!row) return;
         const missing = keyFields.filter(field => !row[field]?.trim());
         if (missing.length) throw new CsvImportError('Enter the required code.', csvRow, csvColumns(columns, missing));
         const key = keyOf(row);
@@ -244,9 +255,13 @@ export function importSetupTableCsv(name: CollectionName, csv: string, data: Set
             delete row.TeamName;
             delete row.TeamLeader;
             if (row.Periods !== undefined) {
-                const periods = combinedSubjectPeriodRows(prior?.CourseCode ?? row.CourseCode, row.Periods, periodModes, csvRow, csvColumns(columns, ['Periods']));
-                subjectPeriods.push(...periods);
-                periodSources.push(...periods.map(() => csvRow));
+                const periods = collectCsvIssue(issues, () => combinedSubjectPeriodRows(
+                    prior?.CourseCode ?? row.CourseCode, row.Periods, periodModes, csvRow, csvColumns(columns, ['Periods']),
+                ));
+                if (periods) {
+                    subjectPeriods.push(...periods);
+                    periodSources.push(...periods.map(() => csvRow));
+                } else delete row.Periods;
             }
         }
         const allowedModes = name === 'programmes' ? splitValues(row.AllowedModes) : [];
@@ -261,9 +276,9 @@ export function importSetupTableCsv(name: CollectionName, csv: string, data: Set
         track?.(merged, csvRow, columns);
         if (allowedModes.length) programmeModesToImport.push({ row: merged, modes: allowedModes, csvRow });
         updated.add(key);
-    }
+    });
     const nextData = { ...data, [name]: [...current.values()] };
-    if (programmeModesToImport.length) nextData.programmeRules = importProgrammeModes(data, nextData.programmes, programmeModesToImport, columns);
-    return { data: subjectPeriods.length ? mergeSubjectPeriods(nextData, subjectPeriods,
+    if (programmeModesToImport.length) nextData.programmeRules = importProgrammeModes(data, nextData.programmes, programmeModesToImport, columns, issues);
+    return { data: subjectPeriods.length ? mergeSubjectPeriods(nextData, subjectPeriods, issues,
         index => ({ row: periodSources[index], columns: csvColumns(columns, ['Periods']) })) : nextData, count: rows.length, skipped: 0 };
 }

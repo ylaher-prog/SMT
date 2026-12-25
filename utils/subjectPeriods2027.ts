@@ -1,4 +1,4 @@
-import { csvInvalidValues, CsvImportError } from './csvIssues';
+import { collectCsvIssue, csvInvalidValues, CsvImportError, type CsvIssue } from './csvIssues';
 import { invalidPeriodEntries, periodLimits, type SetupData } from './academicSetup2027';
 
 export function writeCsvRows(rows: string[][]) {
@@ -15,11 +15,11 @@ export function combinedSubjectPeriodRows(code: string, value: string, modes: Re
     return periods.size ? [...periods].map(([mode, count]) => [code, mode, String(count)]) : [[code, '', '']];
 }
 
-export function mergeSubjectPeriods(data: SetupData, rows: string[][], source?: (index: number, fields: string[]) => { row: number; columns: number[] }): SetupData {
+export function mergeSubjectPeriods(data: SetupData, rows: string[][], issues: CsvIssue[], source?: (index: number, fields: string[]) => { row: number; columns: number[] }): SetupData {
     const subjects = new Map(data.subjects.map(row => [row.CourseCode.toLowerCase(), row]));
     const modes = new Map(data.modes.map(row => [row.Mode.toLowerCase(), row.Mode]));
     const bySubject = new Map<string, Map<string, string>>();
-    for (const [index, entry] of rows.entries()) {
+    for (const [index, entry] of rows.entries()) collectCsvIssue(issues, () => {
         const fail = (message: string, fields: string[]) => {
             const location = source?.(index, fields);
             return new CsvImportError(message, location?.row, location?.columns);
@@ -40,7 +40,7 @@ export function mergeSubjectPeriods(data: SetupData, rows: string[][], source?: 
             values.set(mode, String(Number(periods)));
         }
         bySubject.set(key, values);
-    }
+    });
 
     return { ...data, subjects: data.subjects.map(row => {
         const values = bySubject.get(row.CourseCode.toLowerCase());

@@ -139,7 +139,7 @@ export class SeniorPhasePlan {
             return this.state.storage.transaction(async transaction => {
                 const current = await transaction.get<SavedAcademicSetup>(setupStorageKey) ?? initialAcademicSetup;
                 if (current.version !== input.data.version) {
-                    return respond({ error: 'Someone saved newer academic settings. Open the latest setup before saving again.' }, 409);
+                    return respond({ error: 'Someone saved newer academic settings. Refresh SMT before saving again.' }, 409);
                 }
                 const plan = await transaction.get<StoredPlan>(storageKey) ?? initialPlan;
                 if (!validAllocations(plan.allocations, input.data.setup)) {
@@ -250,7 +250,7 @@ export class SeniorPhasePlan {
             const key = catalogueSetupKey(id);
             const current = await transaction.get<Setup2027>(key) ?? initialSetup2027;
             if (version !== current.version) {
-                return respond({ error: 'A newer version of this setup was saved. Open it before saving again.' }, 409);
+                return respond({ error: 'A newer version of this setup was saved. Refresh SMT before saving again.' }, 409);
             }
             const at = new Date().toISOString();
             const nextVersion = version + 1;

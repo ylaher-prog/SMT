@@ -1,4 +1,4 @@
-import { checkCsvHeader, checkCsvRowWidth, csvColumns, CsvImportError } from './csvIssues';
+import { checkCsvHeader, collectCsvIssue, csvColumns, CsvImportError, readCsvRecord, type CsvIssue } from './csvIssues';
 import type { SetupCsvSource } from './setupCsvSource';
 import { canHeadPhase, nextSetupCode, validReportingLine, splitValues, type SetupData, type SetupRow } from './academicSetup2027';
 
@@ -55,14 +55,14 @@ const positionColumns = {
     permissions: 'Permissions', canheadsubjectdepartments: 'CanHeadDepartment', canheaddepartment: 'CanHeadDepartment', canheadphases: 'CanHeadPhase', canheadphase: 'CanHeadPhase',
 } as const;
 
-export function importHierarchy(header: string[], rows: string[][], data: SetupData, track?: SetupCsvSource) {
+export function importHierarchy(header: string[], rows: string[][], data: SetupData, issues: CsvIssue[], track?: SetupCsvSource) {
     const columns = header.map(field => positionColumns[normalized(field).replace(/[^a-z0-9]/g, '') as keyof typeof positionColumns]);
     checkCsvHeader(columns, columns.includes('Code') ? ['Code'] : ['Name'], header, 'Use the Hierarchy CSV template.');
     const positions = new Map(data.positions.map(row => [normalized(row.Code), row]));
     const updates = new Map<string, { manager?: string; row: number }>();
-    for (const [index, values] of rows.entries()) {
-        checkCsvRowWidth(values, columns.length, index + 1);
-        const row = Object.fromEntries(columns.map((column, i) => [column, values[i]]));
+    for (const [index, values] of rows.entries()) collectCsvIssue(issues, () => {
+        const row = readCsvRecord(values, columns, index + 1, issues);
+        if (!row) return;
         const matches = row.Code ? [] : [...positions.values()].filter(position => normalized(position.Name) === normalized(row.Name));
         if (matches.length > 1) throw new CsvImportError('Multiple positions match. Enter the Position code.', index + 1, csvColumns(columns, ['Name', 'Code']));
         const prior = row.Code ? positions.get(normalized(row.Code)) : matches[0];
@@ -76,7 +76,7 @@ export function importHierarchy(header: string[], rows: string[][], data: SetupD
             ...(row.CanHeadDepartment !== undefined ? { CanHeadDepartment: row.CanHeadDepartment } : {}) });
         updates.set(key, { manager: row.Manager, row: index + 1 });
         track?.(positions.get(key)!, index + 1, columns);
-    }
+    });
 
     const all = [...positions.values()];
     const labels = reportingPositionLabels(all);
@@ -91,14 +91,17 @@ export function importHierarchy(header: string[], rows: string[][], data: SetupD
         const byCode = positions.get(input);
         const matches = byCode ? [byCode] : all.filter(position =>
             normalized(position.Name) === input || normalized(labels.get(position.Code)) === input);
-        if (matches.length !== 1) throw new CsvImportError(`Choose a valid reporting position for ${row.Name}.`, csvRow, csvColumns(columns, ['Manager']));
+        if (matches.length !== 1) {
+            issues.push(new CsvImportError(`Choose a valid reporting position for ${row.Name}.`, csvRow, csvColumns(columns, ['Manager'])));
+            continue;
+        }
         row.Manager = matches[0].Code;
     }
 
     const parents = new Map(all.map(row => [row.Code, row.Manager]));
     for (const row of all) {
-        if (!validReportingLine(parents, row.Code, row.Manager)) throw new CsvImportError(`Check the reporting line for ${row.Name}. It must lead to SMT without a cycle.`,
-            updates.get(normalized(row.Code))?.row, csvColumns(columns, ['Manager']));
+        if (!validReportingLine(parents, row.Code, row.Manager)) issues.push(new CsvImportError(`Check the reporting line for ${row.Name}. It must lead to SMT without a cycle.`,
+            updates.get(normalized(row.Code))?.row, updates.has(normalized(row.Code)) ? csvColumns(columns, ['Manager']) : undefined));
     }
     return { data: clearRevokedPhaseHeads(data, { ...data, positions: all }), count: rows.length, skipped: 0 };
 }

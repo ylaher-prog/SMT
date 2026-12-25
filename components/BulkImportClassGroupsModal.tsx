@@ -1,4 +1,4 @@
-import { csvRowError, csvRowIssues, csvRowValueError, type CsvIssue } from '../utils/csvIssues';
+import { combineCsvRowErrors, csvRowError, csvRowIssues, csvRowValueError, type CsvIssue } from '../utils/csvIssues';
 import { AcademicColourLabel } from './AcademicColours';
 
 import React, { useState, useMemo, useEffect } from 'react';
@@ -30,6 +30,7 @@ type ParsedGroup = {
   existingGroupId?: string;
   error?: string;
   csvIssue?: CsvIssue;
+    csvIssues?: CsvIssue[];
 }
 
 const BulkImportClassGroupsModal: React.FC<BulkImportClassGroupsModalProps> = ({ isOpen, onClose, academicStructure, classGroups, setClassGroups, currentTenantId }) => {
@@ -73,26 +74,27 @@ const BulkImportClassGroupsModal: React.FC<BulkImportClassGroupsModalProps> = ({
             const subjectsStr = columns[h.subjects];
             const addToTimetableStr = h.addToTimetable > -1 ? columns[h.addToTimetable] : 'yes';
 
+            const errors: ReturnType<typeof csvRowError>[] = [];
             const missing = required.filter(field => !columns[h[field]]);
-            if (missing.length) return csvRowError('Enter the required values.', index + 1, ...missing.map(field => h[field]));
+            if (missing.length) errors.push(csvRowError('Enter the required values.', index + 1, ...missing.map(field => h[field])));
 
-            if (!/^\d{4}$/.test(academicYear.trim())) {
-                return csvRowError(`Academic Year must be a 4-digit year.`, index + 1, h.academicYear);
+            if (academicYear && !/^\d{4}$/.test(academicYear.trim())) {
+                errors.push(csvRowError(`Academic Year must be a 4-digit year.`, index + 1, h.academicYear));
             }
             // FIX: Validate curriculum by name and get its ID
             const curriculumId = curriculumNameMap.get(curriculumName.toLowerCase());
-            if (!curriculumId) {
-                return csvRowError(`Curriculum "${curriculumName}" not found.`, index + 1, h.curriculum);
+            if (curriculumName && !curriculumId) {
+                errors.push(csvRowError(`Curriculum "${curriculumName}" not found.`, index + 1, h.curriculum));
             }
-            if (!academicStructure.grades.includes(grade)) {
-                return csvRowError(`Grade "${grade}" not found.`, index + 1, h.grade);
+            if (grade && !academicStructure.grades.includes(grade)) {
+                errors.push(csvRowError(`Grade "${grade}" not found.`, index + 1, h.grade));
             }
-            if (!academicStructure.modes.includes(mode)) {
-                return csvRowError(`Mode "${mode}" not found.`, index + 1, h.mode);
+            if (mode && !academicStructure.modes.includes(mode)) {
+                errors.push(csvRowError(`Mode "${mode}" not found.`, index + 1, h.mode));
             }
             const learnerCount = Number(learnerCountStr);
-            if (isNaN(learnerCount) || learnerCount <= 0) {
-                return csvRowError(`Learner count must be a positive number.`, index + 1, h.learnerCount);
+            if (learnerCountStr && (isNaN(learnerCount) || learnerCount <= 0)) {
+                errors.push(csvRowError(`Learner count must be a positive number.`, index + 1, h.learnerCount));
             }
             
             const subjectNames = subjectsStr.split(';').map(s => s.trim());
@@ -102,12 +104,11 @@ const BulkImportClassGroupsModal: React.FC<BulkImportClassGroupsModalProps> = ({
                 if(!subName) continue;
                 const id = subjectNameMap.get(subName.toLowerCase());
                 if (!id) {
-                    return csvRowValueError(`Subject "${subName}" not found.`, index + 1, h.subjects, subName);
-                }
-                subjectIds.push(id);
+                    errors.push(csvRowValueError(`Subject "${subName}" not found.`, index + 1, h.subjects, subName));
+                } else subjectIds.push(id);
             }
-            
-            
+            if (errors.length) return combineCsvRowErrors(errors);
+
             const addToTimetable = ['yes', 'true', '1'].includes(addToTimetableStr.toLowerCase());
             
             const compositeKey = `${name.toLowerCase()}|${academicYear}`;

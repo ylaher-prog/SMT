@@ -1,4 +1,4 @@
-import { csvRowError, csvRowIssues, csvRowValueError, type CsvIssue } from '../utils/csvIssues';
+import { combineCsvRowErrors, csvRowError, csvRowIssues, csvRowValueError, type CsvIssue } from '../utils/csvIssues';
 
 import React, { useState, useMemo, useEffect } from 'react';
 import Modal from './Modal';
@@ -28,6 +28,7 @@ type ParsedSubject = {
   existingSubjectId?: string;
   error?: string;
   csvIssue?: CsvIssue;
+    csvIssues?: CsvIssue[];
 }
 
 const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpen, onClose, academicStructure, onUpdateSubjects, currentTenantId }) => {
@@ -66,14 +67,15 @@ const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpe
             const categoryStr = columns[h.category] || '';
             const electiveGroup = columns[h.electiveGroup] || '';
 
+            const errors: ReturnType<typeof csvRowError>[] = [];
             if (!name) {
-                return csvRowError(`Missing required field 'name'.`, index + 1, h.name);
+                errors.push(csvRowError(`Missing required field 'name'.`, index + 1, h.name));
             }
 
             const grades = gradesStr ? gradesStr.split(';').map(g => g.trim()) : [];
             for (const grade of grades) {
                 if (grade && !availableGrades.includes(grade)) {
-                    return csvRowValueError(`Grade "${grade}" not found.`, index + 1, h.grades, grade);
+                    errors.push(csvRowValueError(`Grade "${grade}" not found.`, index + 1, h.grades, grade));
                 }
             }
             
@@ -84,9 +86,8 @@ const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpe
                     // FIX: Validate curriculum by name and get its ID
                     const curriculumId = curriculumNameMap.get(curriculumName.toLowerCase());
                     if (!curriculumId) {
-                        return csvRowValueError(`Curriculum "${curriculumName}" not found.`, index + 1, h.curricula, curriculumName);
-                    }
-                    curriculumIds.push(curriculumId);
+                        errors.push(csvRowValueError(`Curriculum "${curriculumName}" not found.`, index + 1, h.curricula, curriculumName));
+                    } else curriculumIds.push(curriculumId);
                 }
             }
 
@@ -99,16 +100,16 @@ const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpe
                         const periods = parseInt(periodsVal, 10);
                         if (!isNaN(periods) && periods >= 0) {
                             if (!availableModes.includes(mode.trim())) {
-                                return csvRowValueError(`Mode "${mode}" not found.`, index + 1, h.periodsByMode, pair.trim());
-                            }
-                            periodsByMode.push({ mode: mode.trim(), periods });
+                                errors.push(csvRowValueError(`Mode "${mode}" not found.`, index + 1, h.periodsByMode, pair.trim()));
+                            } else periodsByMode.push({ mode: mode.trim(), periods });
                         } else {
-                            return csvRowValueError(`Invalid period value for mode "${mode}".`, index + 1, h.periodsByMode, pair.trim());
+                            errors.push(csvRowValueError(`Invalid period value for mode "${mode}".`, index + 1, h.periodsByMode, pair.trim()));
                         }
                     }
                 }
             }
             
+            if (errors.length) return combineCsvRowErrors(errors);
             const modes = periodsByMode.map(p => p.mode);
             const category = (categoryStr.toLowerCase() === 'elective') ? SubjectCategory.Elective : SubjectCategory.Core;
             

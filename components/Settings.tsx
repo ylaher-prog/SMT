@@ -129,12 +129,6 @@ const Settings: React.FC<SettingsProps> = (props) => {
   const capacityTeachers = sharedSetup ? teachers.filter(teacher => capacityTeacherIds.has(teacher.id)) : teachers;
   const setupHasChanges = unsavedSharedSetup;
 
-  function openSavedSetup() {
-    if (!sharedSetup) return;
-    if (setupHasChanges && !window.confirm('Open the saved setup and discard your unsaved academic changes?')) return;
-    void sharedSetup.load();
-  }
-  
   const handleDeleteClassGroup = () => {
     if (classGroupToDelete) {
         setClassGroups(prev => prev.filter(cg => cg.id !== classGroupToDelete.id));
@@ -223,13 +217,10 @@ const Settings: React.FC<SettingsProps> = (props) => {
                     {onOpenAllocations && <button type="button" disabled={sharedSetup.busy || !sharedSetup.saved || setupHasChanges}
                       onClick={onOpenAllocations}
                       className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50 dark:border-slate-600">Open allocations</button>}
-                    <button type="button" disabled={sharedSetup.busy} onClick={openSavedSetup}
-                      className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50 dark:border-slate-600">Reload saved setup</button>
                     {sharedSetup.error && setupHasChanges && <button type="button" disabled={sharedSetup.busy} onClick={() => void sharedSetup.save(setupDraft)}
                       className="rounded-md bg-brand-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Retry save</button>}
                   </div>
                 </div>
-                {!sharedSetup.saved && !sharedSetup.busy && !sharedSetup.error && <p className="mt-3 text-sm">Open the saved setup to continue.</p>}
                 {sharedSetup.error && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{sharedSetup.error}</p>}
               </section>
             )}

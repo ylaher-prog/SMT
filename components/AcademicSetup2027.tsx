@@ -50,11 +50,7 @@ const baseItemColumns = new Intl.Collator(undefined, { numeric: true });
 const compactButton = 'inline-flex items-center rounded-md border border-slate-300 px-2.5 py-1.5 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
 const tableInput = 'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-900';
 
-class SetupRequestError extends Error {
-    constructor(message: string, readonly status: number) { super(message); }
-}
-
-type SaveResult = { ok: true } | { ok: false; message: string; status?: number };
+type SaveResult = { ok: true } | { ok: false; message: string };
 type EntryRemoval = SaveResult & { confirmation?: string };
 type SetupEditor = { index: number; row: SetupRow; departmentHead?: string };
 type RemovableCollection = BaseItemCollection | 'subjects' | 'groups' | 'teachers';
@@ -62,23 +58,22 @@ type RemovableCollection = BaseItemCollection | 'subjects' | 'groups' | 'teacher
 async function readSavedSetup(response: Response): Promise<Setup2027> {
     if (response.redirected || response.status === 401) throw new Error('Sign in again to open Academic Setup.');
     const result = await response.json().catch(() => undefined);
-    if (!response.ok) throw new SetupRequestError(result?.error ||
-        (response.status === 413 ? 'This setup is too large to save.' : 'Academic Setup is unavailable. Try again.'), response.status);
-    if (!result) throw new Error('SMT could not read the save response. Reload saved setup to check whether the change went through.');
+    if (!response.ok) throw new Error(result?.error ||
+        (response.status === 413 ? 'This setup is too large to save.' : 'Academic Setup is unavailable. Try again.'));
+    if (!result) throw new Error('SMT could not read the save response. Refresh the page to check whether the change went through.');
     return normalizeAcademicSetup(result);
 }
 
-function SetupTable({ name, data, onChange, onSavePosition, onImport, validateImport, onRemoveGrade, onRemoveCurriculum, onRemoveAll, onOpenLatest, downloadCsv, actions }: {
+function SetupTable({ name, data, onChange, onSavePosition, onImport, validateImport, onRemoveGrade, onRemoveCurriculum, onRemoveAll, downloadCsv, actions }: {
     name: CollectionName;
     data: SetupData;
     onChange: (rows: SetupRow[], head?: { department: string; teacher: string }) => void;
     onSavePosition: (row: SetupRow, previousCode?: string) => Promise<SaveResult>;
     onImport: (csv: string) => Promise<string[] | undefined>;
-    validateImport: (csv: string) => { summary?: string; issues?: CsvIssue[] };
+    validateImport: (rows: string[][]) => { summary?: string; issues?: CsvIssue[] };
     onRemoveGrade: (grade: string, replacement?: string) => Promise<EntryRemoval>;
     onRemoveCurriculum: (id: string) => Promise<EntryRemoval>;
     onRemoveAll: (collection: RemovableCollection, clearGradeLinks: boolean) => Promise<SaveResult>;
-    onOpenLatest: () => Promise<boolean>;
     downloadCsv: (name: string, csv: string) => void;
     actions?: ReactNode;
 }) {
@@ -138,11 +133,14 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
     const [preview, setPreview] = useState<{ filename: string; csv: string; rows: string[][]; lineNumbers: number[]; issues: CsvIssue[] }>();
     const previewValidation = useMemo(() => {
         if (!preview) return;
-        if (preview.issues.length) return { issues: preview.issues };
+        const firstMalformedRow = preview.issues.find(issue => issue.row !== undefined)?.row;
+        const rows = preview.rows.slice(0, firstMalformedRow);
+        if (!rows.length && preview.issues.length) return { issues: preview.issues };
         try {
-            return validateImport(preview.csv);
+            const validation = validateImport(rows);
+            return preview.issues.length ? { issues: [...preview.issues, ...(validation.issues ?? [])] } : validation;
         } catch (cause) {
-            return { issues: [csvError(cause)] };
+            return { issues: [...preview.issues, csvError(cause)] };
         }
     }, [preview, validateImport]);
     const editorHeading = useRef<HTMLHeadingElement>(null);
@@ -531,12 +529,6 @@ function SetupTable({ name, data, onChange, onSavePosition, onImport, validateIm
                     {removingGrade && <p role="status" className="mt-3 text-sm">Saving grade change…</p>}
                     {entryRemoval?.ok === false && <div className="mt-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
                         <p role="alert">{entryRemoval.message}</p>
-                        {entryRemoval.status === 409 && <button type="button" className={button + ' mt-2'} onClick={async () => {
-                            if (await onOpenLatest()) {
-                                setEditor(undefined);
-                                setEntryRemoval(undefined);
-                            }
-                        }}>Reload saved setup</button>}
                     </div>}
                     <div className="mt-4 flex flex-wrap gap-2">
                         <button className={primary} type="submit" disabled={gradeLinks.length > 0 || Boolean(phaseNeedsSelections)}>{name === 'positions' ? 'Save position' : 'Apply entry'}</button>
@@ -682,8 +674,7 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
     const stepIssues = issuesByStep[stepIndex];
     const summary = stepIndex === lastStep;
 
-    async function openLatest(signal?: AbortSignal) {
-        if (changed && !window.confirm('Reload the saved setup and discard your unsaved changes?')) return false;
+    async function openSetup(signal: AbortSignal) {
         setBusy(true);
         setError('');
         setNotice('');
@@ -697,22 +688,19 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
                     record = readLocalSetup(metadata);
                 } catch { /* Use the sample setup when local storage is unavailable. */ }
             }
-            if (signal?.aborted) return false;
+            if (signal.aborted) return;
             setSaved(record);
             setData(record.data);
-            if (!signal) setNotice('Saved setup reloaded.');
-            return true;
         } catch (cause) {
-            if (!signal?.aborted) setError(cause instanceof Error ? cause.message : 'The setup could not be opened.');
-            return false;
+            if (!signal.aborted) setError(cause instanceof Error ? cause.message : 'The setup could not be opened.');
         } finally {
-            if (!signal?.aborted) setBusy(false);
+            if (!signal.aborted) setBusy(false);
         }
     }
 
     useEffect(() => {
         const controller = new AbortController();
-        void openLatest(controller.signal);
+        void openSetup(controller.signal);
         return () => controller.abort();
     }, []);
 
@@ -741,10 +729,10 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
     }, [changed, busy, saved]);
 
     async function save(complete = false, nextData = data, expectedDraft = nextData, showError = true): Promise<SaveResult> {
-        const failure = (message: string, status?: number): SaveResult => {
+        const failure = (message: string): SaveResult => {
             if (showError) setSaveError(message);
             announceSave('Academic Setup', 'error', message);
-            return { ok: false, message, status };
+            return { ok: false, message };
         };
         if (!saved) return failure('Open the saved setup before applying changes.');
         if (busy || saving.current) return failure('Another save is in progress. Try again when it finishes.');
@@ -792,8 +780,7 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
             return { ok: true };
         } catch (cause) {
             return failure(cause instanceof Error && !(cause instanceof TypeError) ? cause.message :
-                'The grade or setup change could not be saved. Check your connection and try again.',
-            cause instanceof SetupRequestError ? cause.status : undefined);
+                'The grade or setup change could not be saved. Check your connection and try again.');
         } finally {
             saving.current = false;
             setBusy(false);
@@ -865,10 +852,11 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
         return save(false, { ...data, [collection]: [] }, data, false);
     }
 
-    function prepareImport(name: CollectionName, csv: string) {
+    function prepareImport(name: CollectionName, rows: string[][]) {
         const source = trackSetupCsv(name);
-        const result = importSetupTableCsv(name, csv, data, source.track);
-        if (!result.count) throw new Error(name === 'groups'
+        const parsingIssues: CsvIssue[] = [];
+        const result = importSetupTableCsv(name, rows, data, parsingIssues, source.track);
+        if (!result.count && !parsingIssues.length) throw new Error(name === 'groups'
             ? 'This file has no groups for this setup. Check the Groups template.'
             : 'The CSV has no entries that match this academic setup.');
         const next = updateSetupLinks(synchronizeProgrammes(result.data), saved?.data ?? data);
@@ -878,12 +866,14 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
             const issue = source.locate(record, fields, message, values);
             if (issue) located.set(message, [...(located.get(message) ?? []), issue]);
         });
-        const issues = [...new Set(Object.values(validation).flat())].flatMap(message => located.get(message) ?? [{ message }]);
-        return { result, issues };
+        const issues = [...parsingIssues, ...[...new Set(Object.values(validation).flat())]
+            .flatMap(message => located.get(message) ?? [{ message } as CsvIssue])];
+        const unique = new Map(issues.map(issue => [JSON.stringify([issue.row, issue.columns, issue.message, issue.values]), issue]));
+        return { result, issues: [...unique.values()] };
     }
 
-    function validateImport(name: CollectionName, csv: string) {
-        const { result: { count, skipped }, issues } = prepareImport(name, csv);
+    function validateImport(name: CollectionName, rows: string[][]) {
+        const { result: { count, skipped }, issues } = prepareImport(name, rows);
         if (issues.length) return { issues };
         return { summary: `${count} ${count === 1 ? 'record' : 'records'} ready to import.${skipped ? ` ${skipped} ${skipped === 1 ? 'row will' : 'rows will'} be skipped.` : ''}` };
     }
@@ -892,7 +882,7 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
         setError('');
         setStepNotice('');
         try {
-            const { result, issues } = prepareImport(name, csv);
+            const { result, issues } = prepareImport(name, readCsv(csv));
             if (issues.length) throw new Error(issues[0].message);
             if (name === 'grades') {
                 const existing = new Set(data.grades.map(row => row.Grade));
@@ -961,13 +951,8 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
                 </div>
                 <div className="flex flex-wrap gap-2">
                     <button className={button} type="button" aria-haspopup="dialog" onClick={() => guide.current?.showModal()}>Setup guide</button>
-                    <button className={button} type="button" disabled={busy} aria-describedby="reload-saved-setup-help"
-                        onClick={() => void openLatest()}>Reload saved setup</button>
                     {saveError && <button className={primary} type="button" disabled={busy || !changed} onClick={() => void save()}>Retry save</button>}
                 </div>
-                <p id="reload-saved-setup-help" className="basis-full text-xs text-slate-600 dark:text-slate-300">
-                    Refresh the records for this setup from the last saved version.
-                </p>
             </header>
             <dialog ref={guide} aria-labelledby="academic-setup-guide" className="max-h-[85vh] w-[calc(100%-2rem)] max-w-xl rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/50 dark:border-slate-700 dark:bg-slate-900 dark:text-white">
                 <header className="sticky top-0 flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4 dark:border-slate-700 dark:bg-slate-900">
@@ -1038,7 +1023,7 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
                         {stepIndex === 0 && baseTable === 'programmeRules' && <ProgrammeRules2027 data={data}
                             onApply={(next, message) => { setSaveError(''); setData(next); setStepNotice(message); setError(''); setNotice(''); }} />}
                         {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">
-                                <SetupTable name={name} data={data} onSavePosition={savePosition} onRemoveGrade={deleteGrade} onRemoveCurriculum={deleteCurriculum} onRemoveAll={removeAllRows} onOpenLatest={() => openLatest()} onImport={csv => importStep(name, csv)} validateImport={csv => validateImport(name, csv)} downloadCsv={downloadCsv}
+                                <SetupTable name={name} data={data} onSavePosition={savePosition} onRemoveGrade={deleteGrade} onRemoveCurriculum={deleteCurriculum} onRemoveAll={removeAllRows} onImport={csv => importStep(name, csv)} validateImport={rows => validateImport(name, rows)} downloadCsv={downloadCsv}
                                     actions={name === 'programmes' || name === 'phases' || name === 'teachers' ? (
                                         <div className="space-y-3">
                                             <div className="flex flex-wrap items-center gap-2">

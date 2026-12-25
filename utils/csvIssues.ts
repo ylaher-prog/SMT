@@ -40,6 +40,22 @@ export function checkCsvRowWidth(values: string[], width: number, row: number) {
     throw new CsvImportError(`Expected ${width} columns but found ${values.length}.`, row, columns);
 }
 
+export function collectCsvIssue<T>(issues: CsvIssue[], validate: () => T): T | undefined {
+    try {
+        return validate();
+    } catch (error) {
+        if (!(error instanceof CsvImportError)) throw error;
+        issues.push(error);
+    }
+}
+
+export function readCsvRecord(values: string[], columns: (string | undefined)[], row: number, issues: CsvIssue[]) {
+    return collectCsvIssue(issues, () => {
+        checkCsvRowWidth(values, columns.length, row);
+        return Object.fromEntries(columns.map((field, index) => [field!, values[index]]));
+    });
+}
+
 export function csvRowError(message: string, row: number, ...columns: number[]) {
     return { error: message, csvIssue: { message, row, columns: columns.filter(column => column >= 0) } };
 }
@@ -53,6 +69,10 @@ export function csvRowValueError(message: string, row: number, column: number, v
     return { ...result, csvIssue: { ...result.csvIssue, values: { [column]: [value] } } };
 }
 
-export function csvRowIssues(rows: { csvIssue?: CsvIssue }[]) {
-    return rows.flatMap(row => row.csvIssue ? [row.csvIssue] : []);
+export function combineCsvRowErrors(errors: ReturnType<typeof csvRowError>[]) {
+    return { error: errors.map(item => item.error).join(' '), csvIssues: errors.map(item => item.csvIssue) };
+}
+
+export function csvRowIssues(rows: { csvIssue?: CsvIssue; csvIssues?: CsvIssue[] }[]) {
+    return rows.flatMap(row => row.csvIssues ?? (row.csvIssue ? [row.csvIssue] : []));
 }

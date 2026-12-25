@@ -12,8 +12,6 @@ export default function CsvPreviewTable({ header, rows, issues = [], lineNumbers
 }) {
     const table = useRef<HTMLTableElement>(null);
     const [page, setPage] = useState(() => Math.floor(Math.max(0, (issues[0]?.row ?? 0) - 1) / pageSize));
-    const [selectedIssue, setSelectedIssue] = useState(0);
-    const issue = issues[Math.min(selectedIssue, issues.length - 1)];
     const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
     const currentPage = Math.min(page, pageCount - 1);
     const start = currentPage * pageSize;
@@ -29,47 +27,42 @@ export default function CsvPreviewTable({ header, rows, issues = [], lineNumbers
         list.push(item);
         issuesByRow.set(item.row, list);
     }
-    function showIssue(index: number) {
-        const target = issues[index];
-        setSelectedIssue(index);
-        if (target.row === undefined) return;
-        setPage(Math.floor(Math.max(0, target.row - 1) / pageSize));
+    function showIssue(rowIndex: number, column?: number) {
+        setPage(Math.floor(Math.max(0, rowIndex - 1) / pageSize));
         requestAnimationFrame(() => {
-            const row = table.current?.rows[target.row === 0 ? 0 : ((target.row ?? 1) - 1) % pageSize + 1];
-            const cell = row?.cells[target.columns?.length ? target.columns[0] + 1 : 0];
+            const row = table.current?.rows[rowIndex === 0 ? 0 : (rowIndex - 1) % pageSize + 1];
+            const cell = row?.cells[column === undefined ? 0 : column + 1];
             cell?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         });
     }
     const problemsAt = (row: number, column: number) =>
         issuesByRow.get(row)?.filter(item => item.columns?.includes(column)) ?? [];
-    const issueRow = issue?.row === undefined ? undefined : issue.row === 0 ? header : rows[issue.row - 1];
 
     return <section aria-label="CSV file preview" className="space-y-2">
-        {issue && <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-100">
-            <p role="alert">
-                {issue.row !== undefined && <strong>
-                    {issue.row === 0 ? `Header row ${getLine(0)}` : `Row ${getLine(issue.row)}`}
-                    {issue.columns?.length ? ` · ${issue.columns.map(column => columns[column]).join(', ')}` : ''}.{' '}
-                </strong>}
-                {issue.message}
-                {issue.columns?.map(column => <span key={column} className="mt-1 block break-words">
-                    <span className="font-medium">{columns[column]} · </span>
-                    {(issue.values?.[column] ?? [issueRow?.[column] ?? '']).map((value, index) => <span key={index}>
-                        {index > 0 && ', '}<code>{value ? `“${value}”` : '(blank)'}</code>
-                    </span>)}
-                </span>)}
-            </p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-                {issues.length > 1 && <>
-                    <span>Issue {selectedIssue + 1} of {issues.length}</span>
-                    <button type="button" disabled={!selectedIssue} className="rounded border px-2 py-1 disabled:opacity-40"
-                        onClick={() => showIssue(selectedIssue - 1)}>Previous issue</button>
-                    <button type="button" disabled={selectedIssue + 1 >= issues.length} className="rounded border px-2 py-1 disabled:opacity-40"
-                        onClick={() => showIssue(selectedIssue + 1)}>Next issue</button>
-                </>}
-                {issue.row !== undefined && issue.row > 0 && <button type="button" className="rounded border px-2 py-1"
-                    onClick={() => showIssue(selectedIssue)}>Show row</button>}
-            </div>
+        {issues.length > 0 && <div role="alert"
+            className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-100">
+            <p className="font-semibold">{issues.length} {issues.length === 1 ? 'issue' : 'issues'} to fix</p>
+            <ul aria-label="CSV import errors" className="mt-2 divide-y divide-red-200 dark:divide-red-900">
+                {[...issues].sort((a, b) => (a.row ?? Infinity) - (b.row ?? Infinity)).map((item, index) => {
+                    const row = item.row;
+                    const source = row === undefined ? undefined : row === 0 ? header : rows[row - 1];
+                    const location = row === 0 ? `Header row ${getLine(0)}` : row === undefined ? 'File' : `Row ${getLine(row)}`;
+                    return <li key={index} className="py-2">
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                            <strong>{location}{item.columns?.length ? ` · ${item.columns.map(column => columns[column]).join(', ')}` : ''}</strong>
+                            {row !== undefined && <button type="button" className="rounded underline underline-offset-2"
+                                onClick={() => showIssue(row, item.columns?.[0])}>Show {location.toLowerCase()}</button>}
+                        </div>
+                        <p>{item.message}</p>
+                        {item.columns?.map(column => <p key={column} className="break-words">
+                            <span className="font-medium">{columns[column]} · </span>
+                            {(item.values?.[column] ?? [source?.[column] ?? '']).map((value, valueIndex) => <span key={valueIndex}>
+                                {valueIndex > 0 && ', '}<code>{value ? `“${value}”` : '(blank)'}</code>
+                            </span>)}
+                        </p>)}
+                    </li>;
+                })}
+            </ul>
         </div>}
         {rows.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <p aria-live="polite">Rows {start + 1}–{Math.min(start + pageSize, rows.length)} of {rows.length}</p>

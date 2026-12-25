@@ -1,4 +1,4 @@
-import { csvRowError, csvRowIssues, csvRowValueError, type CsvIssue } from '../utils/csvIssues';
+import { combineCsvRowErrors, csvRowError, csvRowIssues, csvRowValueError, type CsvIssue } from '../utils/csvIssues';
 
 import React, { useState, useMemo, useEffect } from 'react';
 import Modal from './Modal';
@@ -44,6 +44,7 @@ type ParsedTeacherRow = {
     existingTeacherId?: string;
     error?: string;
     csvIssue?: CsvIssue;
+    csvIssues?: CsvIssue[];
 };
 
 
@@ -99,16 +100,18 @@ const BulkImportModal: React.FC<BulkImportModalProps> = ({ isOpen, onClose, setT
             const maxLearnersStr = getColumn('maxlearners'); const maxPeriodsByModeStr = getColumn('maxperiodsbymode');
             const managerEmail = getColumn('manageremail'); const managerName = getColumn('managername');
             
+            const errors: ReturnType<typeof csvRowError>[] = [];
             const missing = requiredHeaders.filter(field => !getColumn(field));
-            if (missing.length) return csvRowError('Enter the required values.', index + 1, ...missing.map(field => headerMap[field]));
-            if(!Object.values(EmploymentStatus).some(s => s.toLowerCase() === status.toLowerCase())) return csvRowError(`Invalid employment status "${status}".`, index + 1, headerMap.employmentstatus);
+            if (missing.length) errors.push(csvRowError('Enter the required values.', index + 1, ...missing.map(field => headerMap[field])));
+            if(status && !Object.values(EmploymentStatus).some(s => s.toLowerCase() === status.toLowerCase())) errors.push(csvRowError(`Invalid employment status "${status}".`, index + 1, headerMap.employmentstatus));
             const positionId = positionNameToIdMap.get(positionName.toLowerCase());
-            if(!positionId) return csvRowError(`Invalid position "${positionName}".`, index + 1, headerMap.position);
+            if(positionName && !positionId) errors.push(csvRowError(`Invalid position "${positionName}".`, index + 1, headerMap.position));
             const maxLearners = Number(maxLearnersStr || '250');
-            if (isNaN(maxLearners)) return csvRowError(`Enter a valid max learners value.`, index + 1, headerMap.maxlearners);
+            if (isNaN(maxLearners)) errors.push(csvRowError(`Enter a valid max learners value.`, index + 1, headerMap.maxlearners));
             const preferredGrades = preferredGradesStr ? preferredGradesStr.split(';').map(s => s.trim()) : [];
-            for (const grade of preferredGrades) if (grade && !academicStructure.grades.includes(grade)) return csvRowValueError(`Invalid preferred grade "${grade}".`, index + 1, headerMap.preferredgrades, grade);
+            for (const grade of preferredGrades) if (grade && !academicStructure.grades.includes(grade)) errors.push(csvRowValueError(`Invalid preferred grade "${grade}".`, index + 1, headerMap.preferredgrades, grade));
             
+            if (errors.length) return combineCsvRowErrors(errors);
             const maxPeriodsByMode: { [mode: string]: number } = {};
             if (maxPeriodsByModeStr) {
                  const pairs = maxPeriodsByModeStr.split(';');
@@ -138,9 +141,18 @@ const BulkImportModal: React.FC<BulkImportModalProps> = ({ isOpen, onClose, setT
                 existingTeacher = existingTeacherEmailMap.get(item.email.toLowerCase());
             }
 
-            if (item.managerEmail && !existingTeacherEmailMap.has(item.managerEmail.toLowerCase()) && !newTeacherEmails.has(item.managerEmail.toLowerCase())) return { ...item, ...csvRowError(`Manager email "${item.managerEmail}" not found.`, index + 1, headerMap.manageremail) };
-            if (item.managerName && nameCounts[item.managerName.toLowerCase()] > 1) return { ...item, ...csvRowError(`Manager name "${item.managerName}" is ambiguous. Use the manager's email.`, index + 1, headerMap.managername) };
-            if (item.managerName && !newTeacherNames.has(item.managerName.toLowerCase()) && !teachers.some(t => t.fullName.toLowerCase() === item.managerName!.toLowerCase())) return { ...item, ...csvRowError(`Manager name "${item.managerName}" not found.`, index + 1, headerMap.managername) };
+            const errors: ReturnType<typeof csvRowError>[] = [];
+            if (item.managerEmail && !existingTeacherEmailMap.has(item.managerEmail.toLowerCase()) && !newTeacherEmails.has(item.managerEmail.toLowerCase())) {
+                errors.push(csvRowError(`Manager email "${item.managerEmail}" not found.`, index + 1, headerMap.manageremail));
+            }
+            if (item.managerName) {
+                const count = nameCounts[item.managerName.toLowerCase()] ?? 0;
+                if (count > 1) errors.push(csvRowError(`Manager name "${item.managerName}" is ambiguous. Use the manager's email.`, index + 1, headerMap.managername));
+                else if (!count && !newTeacherNames.has(item.managerName.toLowerCase())) {
+                    errors.push(csvRowError(`Manager name "${item.managerName}" not found.`, index + 1, headerMap.managername));
+                }
+            }
+            if (errors.length) return { ...item, ...combineCsvRowErrors(errors) };
 
             return existingTeacher ? { ...item, isUpdate: true, existingTeacherId: existingTeacher.id } : item;
         });

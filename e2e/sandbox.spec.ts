@@ -294,9 +294,11 @@ test('previews every source column in the legacy teacher CSV import', async ({ p
   await expect(bulk.getByRole('alert')).toContainText('Missing required CSV header for "employmentstatus"');
   await bulk.getByLabel('Upload CSV file').setInputFiles({
     name: 'staff.csv', mimeType: 'text/csv',
-    buffer: Buffer.from('Full Name,Email,Employment Status,Position\n\nSample Teacher,sample@example.com,Unknown,Teacher'),
+    buffer: Buffer.from('Full Name,Email,Employment Status,Position\n\nSample Teacher,sample@example.com,Unknown,Unknown Position'),
   });
   await expect(bulk.getByRole('alert')).toContainText('Row 3 · Employment Status');
+  await expect(bulk.getByRole('alert')).toContainText('Row 3 · Position');
+  await expect(bulk.getByRole('alert')).toContainText('“Unknown Position”');
   await expect(csv.getByRole('cell', { name: 'Unknown', exact: true })).toHaveAttribute('data-csv-issue', 'true');
   await expect(bulk.getByRole('button', { name: 'Import 0 Records' })).toBeDisabled();
   await bulk.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -351,13 +353,21 @@ test('generates programmes from curriculum grades and protects existing class li
   const groupImport = page.getByLabel('Import Groups CSV');
   const uploadClass = async (mode: string) => selectCsv(groupImport, {
     name: 'classes.csv', mimeType: 'text/csv',
-    buffer: Buffer.from(`Programme,Mode,GroupName,Learners\nKEEP-P5,${mode},Group A,20`),
+    buffer: Buffer.from(mode === 'Live'
+      ? 'Programme,Mode,GroupName,Learners\nKEEP-P5,Live,Group A,20'
+      : `Programme,Mode,GroupName,Learners\nKEEP-P5,${mode},Group A,twenty\nMISSING-PROGRAMME,Live,Group B,10\nKEEP-P5,Live,Short row`),
   }, mode === 'Live');
   await uploadClass('Flipped Morning');
   const invalidPreview = page.getByRole('dialog', { name: 'Review CSV import' });
   await expect(invalidPreview.getByRole('alert')).toContainText('outside the rules');
   await expect(invalidPreview.getByRole('button', { name: 'Confirm import' })).toBeDisabled();
   await expect(invalidPreview.getByRole('alert')).toContainText('Row 2 · Mode');
+  await expect(invalidPreview.getByRole('alert')).toContainText('Row 2 · Learners');
+  await expect(invalidPreview.getByRole('alert')).toContainText('“twenty”');
+  await expect(invalidPreview.getByRole('alert')).toContainText('Row 3 · Programme');
+  await expect(invalidPreview.getByRole('alert')).toContainText('“MISSING-PROGRAMME”');
+  await expect(invalidPreview.getByRole('alert')).toContainText('Row 4 · Learners');
+  await expect(invalidPreview.getByRole('list', { name: 'CSV import errors' }).getByRole('listitem')).toHaveCount(4);
   await expect(invalidPreview.getByRole('cell', { name: 'Flipped Morning', exact: true })).toHaveAttribute('data-csv-issue', 'true');
   await expect(invalidPreview.getByRole('cell', { name: 'Group A', exact: true })).toBeVisible();
   await invalidPreview.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -530,12 +540,11 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await expect(teacherPreview.getByRole('alert')).toContainText('Row 4 · Email address');
   await expect(teacherPreview.getByRole('cell', { name: 'bad-email', exact: true })).toHaveAttribute('data-csv-issue', 'true');
   await expect(teacherPreview.getByRole('alert')).toContainText('“bad-email”');
-  await teacherPreview.getByRole('button', { name: 'Next issue' }).click();
   const subjectCell = teacherPreview.getByRole('cell', { name: 'MTH;UNKNOWN-1;UNKNOWN-2', exact: true });
   await expect(subjectCell.locator('mark')).toHaveText(['UNKNOWN-1', 'UNKNOWN-2']);
   await expect(teacherPreview.getByRole('alert')).toContainText('“UNKNOWN-1”, “UNKNOWN-2”');
   await expect(teacherPreview.getByRole('alert')).not.toContainText('“MTH”');
-  await teacherPreview.getByRole('button', { name: 'Next issue' }).click();
+  await expect(teacherPreview.getByRole('list', { name: 'CSV import errors' }).getByRole('listitem')).toHaveCount(3);
   await expect(teacherPreview.getByRole('alert')).toContainText('Row 4 · Joined date');
   await expect(teacherPreview.getByRole('cell', { name: '2027-02-30', exact: true })).toHaveAttribute('data-csv-issue', 'true');
   await expect(teacherPreview.getByRole('button', { name: 'Confirm import' })).toBeDisabled();
@@ -947,8 +956,7 @@ test('copies selected setup parts, switches the active setup and confirms deleti
   const academicYear = page.getByRole('combobox', { name: 'Academic Year' });
   await expect(academicYear.locator('option:checked')).toHaveText('2028 Review');
   await expect(academicYear).toHaveValue('2028 Pilot');
-  await button('Reload saved setup').click();
-  await expect(page.getByText('Saved setup reloaded.', { exact: true })).toBeVisible();
+  await expect(button('Reload saved setup')).toHaveCount(0);
   await pilotSteps.getByRole('button', { name: /Groups/ }).click();
   await expect(page.getByRole('cell', { name: 'Pilot class', exact: true })).toBeVisible();
   await setups.selectOption('2027');
