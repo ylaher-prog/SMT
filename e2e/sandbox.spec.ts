@@ -1387,7 +1387,7 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await expect(page.getByRole('cell', { name: '190 projected learners', exact: true })).toBeVisible();
   const worksheet = page.getByRole('table', { name: 'Learner growth worksheet' });
   const rollover = worksheet.getByRole('combobox', { name: 'Rollover destination for QOA Curriculum · 4 · Live' });
-  await expect(rollover).toHaveText(/Auto · QOA Curriculum · 5 · Live/);
+  await expect(rollover).toHaveText(/Auto → 5/);
   await softSelect(rollover, 'Rollover destination for QOA Curriculum · 4 · Live', 'Graduates or leaves');
   await expect(page.getByRole('cell', { name: '35 projected learners', exact: true })).toBeVisible();
   await softSelect(rollover, 'Rollover destination for QOA Curriculum · 4 · Live', 'Use automatic rollover');
@@ -1398,14 +1398,33 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await expect(rollover).toHaveCount(0);
   await rolloverGroup.click();
   await expect(rollover).toBeVisible();
+  await expect(worksheet.locator('thead tr').first().getByRole('columnheader')).toHaveText([
+    'Curriculum', 'Grade', 'Mode', 'Current learners', 'Rollover', 'Growth in numbers', 'Growth in %',
+    'Projection · 2027', 'Number of units', 'Fees per learner (R)',
+  ]);
+  await expect(worksheet.locator('thead tr').last().getByRole('columnheader')).toHaveText([
+    '2025', '2026', 'Next grade · 2027', 'Incoming learners', '2026', '2026', 'Growth %', 'Total learners',
+    '2025', '2026', '2027', '2025', '2026', '2027',
+  ]);
+  const missing = worksheet.getByRole('spinbutton', { name: 'Incoming rollover for QOA Curriculum · 6 · Live in 2027' });
+  await expect(missing).toHaveAttribute('aria-invalid', 'true');
+  await expect(button('Apply to Tentative Allocations')).toBeDisabled();
+  await button('Rollover').click();
+  await button('Review 1 missing rollover entry →').click();
+  await expect(missing).toBeFocused();
+  await missing.fill('0');
+  await expect(button('Apply to Tentative Allocations')).toBeEnabled();
+  await expect(worksheet.getByLabel('Units for QOA Curriculum · 4 · Live in 2026')).toHaveValue('3');
+  await button('Compact view').click();
+  await expect(worksheet.getByRole('columnheader', { name: 'Fees per learner (R)' })).toHaveCount(0);
   await button('Expand all').click();
-  await expect(worksheet.getByRole('columnheader', { name: 'Fee per learner' })).toBeVisible();
-  await button('Reset view').click();
-  await expect(worksheet.getByRole('columnheader', { name: 'Fee per learner' })).toHaveCount(0);
-  const pivot = 'Curriculum,Grade,Mode,Class,Growth %,Manual Projection\nCurriculum,Grade,Mode,Class,2027,2027\nQOA Curriculum,5,Live Classes Total,,0%,160';
+  const pivot = 'Curriculum,Grade,Mode,Class,Growth %,Manual Projection,No. of Units,Fees,Fees\nCurriculum,Grade,Mode,Class,2027,2027,2026,2026,2027\nQOA Curriculum,5,Live Classes Total,,10%,160,4,R20,R25';
   await page.getByLabel('Import Pivot Projection').setInputFiles({ name: 'Pivot Projection.csv', mimeType: 'text/csv', buffer: Buffer.from(pivot) });
-  await expect(page.getByRole('cell', { name: '190 projected learners', exact: true })).toBeVisible();
-  await page.getByRole('checkbox', { name: 'Use imported manual totals where provided' }).check();
+  await expect(worksheet.getByLabel('Units for QOA Curriculum · 5 · Live in 2026')).toHaveValue('4');
+  await expect(worksheet.getByLabel('Fee per learner for QOA Curriculum · 5 · Live in 2026')).toHaveValue('20');
+  await expect(worksheet.getByLabel('Fee per learner for QOA Curriculum · 5 · Live in 2027')).toHaveValue('25');
+  await expect(page.getByRole('cell', { name: '206 projected learners', exact: true })).toBeVisible();
+  await worksheet.getByLabel('Growth percent for QOA Curriculum · 5 · Live').fill('3.2');
   await expect(page.getByRole('cell', { name: '195 projected learners', exact: true })).toBeVisible();
   await button('Apply to Tentative Allocations').click();
   const growthReview = page.getByRole('dialog', { name: 'Apply learner growth to Tentative Allocations' });

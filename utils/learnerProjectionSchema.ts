@@ -7,7 +7,19 @@ export const historicYearSchema = z.number().int().min(2000).max(2199);
 export const term3RowSchema = cohort.extend({ id: label, group: z.string().trim().max(160), learners: count.nullable(), year: historicYearSchema.optional() });
 export type Term3Row = z.infer<typeof term3RowSchema>;
 const snapshot = cohort.extend({ learners: count, destination: cohort.nullable().optional() });
-export const assumption = cohort.extend({ growth: z.number().min(-100).max(10000), entrants: count, manual: count.optional(), fee: z.number().min(0).max(99999999).optional() });
+const growth = z.number().min(-100).max(10000);
+const fee = z.number().min(0).max(99999999);
+const annualInput = z.object({
+    units: count.optional(),
+    fee: fee.optional(),
+    rollover: count.optional(),
+    growth: growth.optional(),
+});
+export type AnnualInput = z.infer<typeof annualInput>;
+export const assumption = cohort.extend({
+    growth, entrants: count, manual: count.optional(), fee: fee.optional(),
+    annual: z.record(z.string().regex(/^2[01]\d{2}$/), annualInput).optional(),
+});
 export const projectionSchema = z.object({
     sourceYear: historicYearSchema,
     projectionYear: historicYearSchema.optional(),

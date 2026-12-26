@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { cohortKey, withHistoricRows, generateLearnerProjection, importMasterRpRows, importPivotProjection, targetCohorts } from '../utils/learnerProjections';
+import { cohortKey, mergeProjectionInputs, percentagePlan, withHistoricRows, generateLearnerProjection, importMasterRpRows, importPivotProjection, targetCohorts } from '../utils/learnerProjections';
 import { projectionSchema, type ApplyGrowth, type Assumption, type Cohort, type LearnerProjection, type Snapshot, type Term3Row } from '../utils/learnerProjectionSchema';
 import { academicYearForSetup, readLocalCatalogue, readLocalSetup, type ActiveSetup, type SetupCatalogue } from '../utils/setupCatalogue';
 import { setup2027Path, type Setup2027 } from '../utils/academicSetup2027';
@@ -39,7 +39,8 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
     const stored = setup.data?.projection;
     const activeAllocationPlan = setup.data?.allocationProjection ?? stored;
     const targetYear = Number(setup.metadata.startDate.slice(0, 4));
-    const plan: LearnerProjection = draft?.plan ?? stored ?? { sourceYear: targetYear - 1, baseline: [], assumptions: [], useManual: false, stage: 'draft' };
+    const original: LearnerProjection = draft?.plan ?? stored ?? { sourceYear: targetYear - 1, baseline: [], assumptions: [], useManual: false, stage: 'draft' };
+    const plan: LearnerProjection = useMemo(() => percentagePlan(original), [original]);
     const data = setup.data;
     const destination = destinationId === setup.metadata.id ? setup :
         otherDestination?.metadata.id === destinationId ? otherDestination : undefined;
@@ -95,7 +96,7 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
                 const imported = importMasterRpRows(csv).map(row => ({ ...row, year: row.year! }));
                 setCsvImport({ filename: file.name, version: setup.version!, imported });
             } else {
-                edit({ assumptions: importPivotProjection(csv, plan.sourceYear + 1) });
+                edit({ assumptions: mergeProjectionInputs(plan.assumptions, importPivotProjection(csv, plan.sourceYear + 1)) });
                 setMessage('CSV loaded for review. Save inputs or apply the projection to keep these changes.');
             }
         } catch (error) {
@@ -147,7 +148,8 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
     const projectionYear = plan.sourceYear + 1;
     const allocationPlan = destinationData?.allocationProjection ?? destinationData?.projection;
     const editable = !busy && allocationPlan?.stage !== 'confirmed';
-    const canApply = editable && !!destination && destination.version !== undefined &&
+    const missingRollovers = preview.unresolved.length + preview.rows.filter(row => row.needsRollover).length;
+    const canApply = missingRollovers === 0 && editable && !!destination && destination.version !== undefined &&
         allocationYear === projectionYear && plan.baseline.length > 0 && targets.size > 0;
     const staleApply = !destination || destination.metadata.id !== reviewApply?.id ||
         destination.version !== reviewApply?.version || setup.version !== reviewApply?.sourceVersion;
@@ -219,6 +221,7 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
             curriculum, grade, mode, growth: 0, entrants: 0, ...plan.assumptions.find(item => cohortKey(item) === key), ...changes,
         }] });
     }
+    const unmatchedInputs = preview.unmatchedAssumptions.filter(row => row.growth || row.manual !== undefined);
     const total = preview.rows.reduce((sum, row) => sum + row.projected, 0);
     const unplaced = preview.rows.reduce((sum, row) => sum + row.unplaced, 0);
 
@@ -279,12 +282,10 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
                     </label>
                     {stored?.stage !== 'tentative' && stored?.stage !== 'confirmed' && <button className={action} disabled={!editable || !draft} onClick={() => void save('draft')}>Save inputs</button>}
                     {draft && <button className={action} disabled={busy} onClick={() => { setDraft(undefined); setMessage(''); }}>Discard unsaved edits</button>}
-                    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={plan.useManual} disabled={!editable}
-                        onChange={event => edit({ useManual: event.target.checked })} /> Use imported manual totals where provided</label>
                 </div>
-                {preview.unmatchedAssumptions.length > 0 && <details className="text-sm text-amber-800 dark:text-amber-300">
-                    <summary className="cursor-pointer">{preview.unmatchedAssumptions.length} imported rows need a matching programme and mode</summary>
-                    <ul className="list-disc pl-5">{preview.unmatchedAssumptions.map(row => <li key={cohortKey(row)}>{describe(row)}</li>)}</ul>
+                {unmatchedInputs.length > 0 && <details className="text-sm text-amber-800 dark:text-amber-300">
+                    <summary className="cursor-pointer">{unmatchedInputs.length} imported rows need a matching programme and mode</summary>
+                    <ul className="list-disc pl-5">{unmatchedInputs.map(row => <li key={cohortKey(row)}>{describe(row)}</li>)}</ul>
                 </details>}
                 </div>
             </details>
@@ -294,7 +295,8 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
             </div>
         </section>
         <section className="min-w-0">
-            <LearnerGrowthTable rawRows={rawRows} results={preview.rows} plan={plan} search={search} editable={editable}
+            {original !== plan && <p className="text-sm text-amber-800 dark:text-amber-300">Applying this worksheet will replace previous manual totals and new learner adjustments with percentage projections.</p>}
+            <LearnerGrowthTable curricula={targetData!.curricula} missingRollovers={missingRollovers} clearSearch={() => setSearch('')} rawRows={rawRows} results={preview.rows} plan={plan} search={search} editable={editable}
                 targets={targets} onRollover={changeRollover} onChange={changeAssumption} />
         </section>
         </>}
@@ -307,7 +309,6 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
                 <dt>Allocation year</dt><dd className="font-semibold">{allocationYear} · {destination && academicYearForSetup(destination.metadata)}</dd>
             </dl>
             <p className="mt-4 text-sm">{format.format(total)} projected learners · {format.format(preview.graduates)} leaving · {format.format(unplaced)} without seats</p>
-            {(preview.unresolved.length > 0) && <p className="mt-2 text-sm text-amber-800 dark:text-amber-300">{preview.unresolved.length} cohorts still need a rollover destination.</p>}
             {(staleApply || message) && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">
                 {staleApply ? 'An academic setup changed. Close this dialog and review the projection again.' : message}
             </p>}

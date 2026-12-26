@@ -1,22 +1,28 @@
-import { Fragment, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { aggregateTerm3, cohortKey, rolloverDestination, type generateLearnerProjection } from '../utils/learnerProjections';
-import type { Assumption, Cohort, LearnerProjection, Snapshot } from '../utils/learnerProjectionSchema';
+import { Fragment, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { aggregateTerm3, cohortKey, curriculumKey, rolloverDestination, type generateLearnerProjection } from '../utils/learnerProjections';
+import type { AnnualInput, Assumption, Cohort, LearnerProjection, Snapshot } from '../utils/learnerProjectionSchema';
 import type { HistoricRow } from './HistoricLearnerNumbers';
 import SoftDropdown from './SoftDropdown';
-import { AcademicColourLabel } from './AcademicColours';
+import { AcademicColourLabel, useAcademicPalette } from './AcademicColours';
+import { displayColour } from '../utils/academicColours';
+import { curriculumColourKey } from '../utils/curriculumCodes';
+import type { SetupRow } from '../utils/academicSetup2027';
 
-type ColumnGroup = 'rollover' | 'year' | 'number' | 'percent' | 'average' | 'manual' | 'capacity' | 'fees';
-const defaultCollapsed: ColumnGroup[] = ['number', 'percent', 'average', 'fees'];
-const groupToggle = 'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-600';
-const rolloverCell = 'border-b border-teal-100 bg-teal-50/80 px-2.5 py-1.5 dark:border-teal-900 dark:bg-teal-950/60';
+type ColumnGroup = 'rollover' | 'year' | 'number' | 'percent' | 'projection' | 'units' | 'fees';
+const compactColumns: ColumnGroup[] = ['number', 'percent', 'units', 'fees'];
+const groupToggle = 'inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-600';
+const rolloverCell = 'border-b border-teal-200/50 px-2.5 py-1.5 dark:border-teal-800/50';
+const required = 'bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-100';
+const fallbackColours = ['#2563eb', '#0d9488', '#9333ea', '#b45309', '#be185d'];
 type Result = ReturnType<typeof generateLearnerProjection>['rows'][number];
 const order = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const integer = new Intl.NumberFormat();
 const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 });
 const rand = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 2 });
 const cell = 'whitespace-nowrap border-b border-slate-100 px-2.5 py-1.5 text-right dark:border-slate-800';
+const identityColumns = ['sticky left-0 z-[1] w-36 max-w-36 break-words', 'lg:sticky lg:left-36 lg:z-[1] lg:w-24 lg:max-w-24', 'lg:sticky lg:left-60 lg:z-[1]'];
 const headings = 'border-b border-slate-200 px-2.5 py-2 text-center whitespace-nowrap dark:border-slate-700';
-const input = 'w-[5.5rem] rounded border border-rose-200 bg-white px-1.5 py-1 text-right disabled:opacity-70 dark:border-slate-600 dark:bg-slate-900';
+const input = 'w-[5.5rem] rounded border border-slate-300/80 bg-white/80 px-1.5 py-1 text-right focus:border-teal-600 focus:outline-none focus:ring-1 focus:ring-teal-600 disabled:opacity-70 dark:border-slate-600 dark:bg-slate-900/70';
 const value = (n?: number) => n === undefined ? '—' : integer.format(n);
 const rate = (n?: number) => n === undefined || !Number.isFinite(n) ? '—' : percent.format(n / 100);
 const money = (n?: number) => n === undefined ? '—' : rand.format(n);
@@ -27,6 +33,7 @@ const label = (row: Cohort) => [row.curriculum, row.grade, row.mode].join(' · '
 function yearlyCounts(rows: HistoricRow[], sourceYear: number) {
     const history = new Map<number, Map<string, number>>();
     const cohorts = new Map<string, Cohort>();
+    const units = new Map<number, Map<string, number>>();
     const byYear = new Map<number, HistoricRow[]>();
     for (const row of rows) {
         if (row.year > sourceYear) continue;
@@ -36,6 +43,15 @@ function yearlyCounts(rows: HistoricRow[], sourceYear: number) {
     }
     for (const [year, entries] of byYear) {
         const counts = new Map<string, number>();
+        const classes = new Map<string, Set<string>>();
+        for (const row of entries) {
+            if (!row.group.trim() || /^total$/i.test(row.group.trim()) || row.learners === null) continue;
+            const key = cohortKey(row);
+            const names = classes.get(key) ?? new Set<string>();
+            names.add(row.group.trim().toLowerCase());
+            classes.set(key, names);
+        }
+        units.set(year, new Map([...classes].map(([key, names]) => [key, names.size])));
         for (const row of aggregateTerm3(entries)) {
             const key = cohortKey(row);
             counts.set(key, row.learners);
@@ -43,22 +59,18 @@ function yearlyCounts(rows: HistoricRow[], sourceYear: number) {
         }
         history.set(year, counts);
     }
-    return { history, cohorts };
+    return { history, cohorts, units };
 }
 
-function totals(rows: { history: (number | undefined)[]; projection?: Result; revenue?: number }[], years: number[]) {
-    const history = years.map((_, index) => rows.reduce<number | undefined>((sum, row) => row.history[index] === undefined
-        ? sum : (sum ?? 0) + row.history[index]!, undefined));
-    const projection = rows.reduce((sum, row) => ({
-        rollover: sum.rollover + (row.projection?.rollover ?? 0), projected: sum.projected + (row.projection?.projected ?? 0),
-        groups: sum.groups + (row.projection?.groups ?? 0), capacity: sum.capacity + (row.projection?.capacity ?? 0),
-        unplaced: sum.unplaced + (row.projection?.unplaced ?? 0),
-    }), { rollover: 0, projected: 0, groups: 0, capacity: 0, unplaced: 0 });
-    const revenue = rows.reduce<number | undefined>((sum, row) => row.revenue === undefined ? sum : (sum ?? 0) + row.revenue, undefined);
-    return { history, projection, revenue };
+function sumKnown(values: (number | undefined)[]) {
+    return values.reduce<number | undefined>((sum, current) =>
+        current === undefined ? sum : (sum ?? 0) + current, undefined);
 }
 
-export default function LearnerGrowthTable({ rawRows, results, plan, search, editable, targets, onRollover, onChange }: {
+export default function LearnerGrowthTable({ curricula, missingRollovers, clearSearch, rawRows, results, plan, search, editable, targets, onRollover, onChange }: {
+    curricula: SetupRow[];
+    missingRollovers: number;
+    clearSearch: () => void;
     rawRows: HistoricRow[];
     results: Result[];
     plan: LearnerProjection;
@@ -68,28 +80,44 @@ export default function LearnerGrowthTable({ rawRows, results, plan, search, edi
     onRollover: (source: Snapshot, destination: Snapshot['destination']) => void;
     onChange: (row: Cohort, input: Partial<Assumption>) => void;
 }) {
+    const { palette } = useAcademicPalette();
+    const colourKeys = new Map(curricula.map(row => [curriculumKey(row.CurriculumName), curriculumColourKey(row)]));
     const worksheetId = useId();
     const viewport = useRef<HTMLDivElement>(null);
-    const manualHeading = useRef<HTMLTableCellElement>(null);
-    const [collapsed, setCollapsed] = useState<ColumnGroup[]>(defaultCollapsed);
+    const projectionHeading = useRef<HTMLTableCellElement>(null);
+    const [collapsed, setCollapsed] = useState<ColumnGroup[]>([]);
     function toggle(group: ColumnGroup) {
         setCollapsed(previous => previous.includes(group) ? previous.filter(id => id !== group) : [...previous, group]);
     }
-    function showManualColumns() {
-        setCollapsed(previous => previous.filter(group => group !== 'manual'));
+    function showProjection() {
+        setCollapsed(previous => previous.filter(group => group !== 'projection'));
         requestAnimationFrame(() => {
-            const container = viewport.current;
-            const heading = manualHeading.current;
+            const container = viewport.current as HTMLDivElement | null;
+            const heading = projectionHeading.current;
             if (!container || !heading) return;
-            const pinnedWidth = container.querySelector('thead th')?.getBoundingClientRect().width ?? 0;
+            const pinnedWidth = Array.from(container.querySelectorAll('thead th[rowspan]')).reduce((width, column) =>
+                getComputedStyle(column).position === 'sticky' ? width + column.getBoundingClientRect().width : width, 0);
             container.scrollTo({ left: container.scrollLeft + heading.getBoundingClientRect().left -
                 container.getBoundingClientRect().left - pinnedWidth, behavior: 'smooth' });
         });
     }
 
-    const { history, cohorts } = useMemo(() => yearlyCounts(rawRows, plan.sourceYear), [rawRows, plan.sourceYear]);
+    function showRequired() {
+        clearSearch();
+        setCollapsed(previous => previous.filter(group => group !== 'rollover'));
+        requestAnimationFrame(() => {
+            const control = viewport.current?.querySelector<HTMLElement>('[data-needs-rollover] :is(button, input)');
+            control?.scrollIntoView({ block: 'center', inline: 'center' });
+            control?.focus({ preventScroll: true });
+        });
+    }
+
+    const { history, cohorts, units } = useMemo(() => yearlyCounts(rawRows, plan.sourceYear), [rawRows, plan.sourceYear]);
     const years = [...new Set([...history.keys(), plan.sourceYear])].sort((a, b) => a - b);
-    const changeYears = years.slice(1);
+    const changeYears = years.filter(year => history.has(year - 1));
+    const targetYear = plan.sourceYear + 1;
+    const annualYears = [...new Set([...years, targetYear, ...plan.assumptions.flatMap(row =>
+        Object.keys(row.annual ?? {}).map(Number).filter(year => year <= targetYear))])].sort((a, b) => a - b);
     const assumptions = new Map<string, Assumption>(plan.assumptions.map(row => [cohortKey(row), row]));
     const matched = new Map<string, Result>(results.map(row => [cohortKey(row), row]));
     const all = new Map<string, Cohort>(cohorts);
@@ -98,16 +126,23 @@ export default function LearnerGrowthTable({ rawRows, results, plan, search, edi
     const destinationOptions = [...targets.entries()].sort(([, a], [, b]) => order.compare(label(a), label(b)))
         .map(([value, row]) => ({ value, label: label(row) }));
     for (const row of results) all.set(cohortKey(row), row);
+    const curriculumOrder = [...new Set([...all.values()].map(row => curriculumKey(row.curriculum)))].sort();
     const rows = [...all].filter(([, row]) => label(row).toLowerCase().includes(search.trim().toLowerCase())).map(([key, row]) => {
         const actual = years.map(year => history.get(year)?.get(key));
-        const changes = changeYears.map((year, index) => change(actual[index + 1], history.get(year - 1)?.get(key)));
-        const rates = changeYears.map((year, index) => changePercent(actual[index + 1], history.get(year - 1)?.get(key)));
-        const usable = rates.filter(n => n !== undefined && Number.isFinite(n));
-        const average = usable.length ? usable.reduce((sum, entry) => sum + entry!, 0) / usable.length : undefined;
+        const changes = changeYears.map(year => change(history.get(year)?.get(key), history.get(year - 1)?.get(key)));
+        const rates = changeYears.map(year => changePercent(history.get(year)?.get(key), history.get(year - 1)?.get(key)));
         const projection = matched.get(key);
         const input = assumptions.get(key);
-        return { key, row, history: actual, changes, rates, average, projection, input,
-            revenue: input?.fee !== undefined && projection ? projection.projected * input.fee : undefined };
+        const annual = annualYears.map(year => {
+            const saved = input?.annual?.[year];
+            const isProjection = year === targetYear;
+            const unitCount = saved?.units ?? (isProjection ? projection?.groups : units.get(year)?.get(key));
+            const fee = saved?.fee ?? (isProjection ? input?.fee : undefined);
+            const learners = isProjection ? projection?.projected : history.get(year)?.get(key);
+            const revenue = fee !== undefined && learners !== undefined ? fee * learners : undefined;
+            return { year, unitCount, fee, revenue };
+        });
+        return { key, row, history: actual, changes, rates, projection, input, annual };
     }).sort((a, b) => order.compare(a.row.curriculum, b.row.curriculum) || order.compare(a.row.grade, b.row.grade) || order.compare(a.row.mode, b.row.mode));
     const sections = new Map<string, Map<string, typeof rows>>();
     for (const row of rows) {
@@ -118,51 +153,51 @@ export default function LearnerGrowthTable({ rawRows, results, plan, search, edi
         sections.set(row.row.curriculum, grades);
     }
 
-    const targetYear = plan.sourceYear + 1;
     const groups: { id: ColumnGroup; title: string; columns: string[]; colour: string }[] = [
-        { id: 'rollover', title: 'Rollover', columns: ['Destination from this grade', 'Incoming learners'], colour: 'bg-teal-100 dark:bg-teal-900' },
-        { id: 'year', title: 'Historical counts', columns: years.map(String), colour: 'bg-blue-50 dark:bg-blue-950' },
+        { id: 'year', title: 'Current learners', columns: years.map(String), colour: 'bg-blue-50 dark:bg-blue-950' },
+        { id: 'rollover', title: 'Rollover', columns: [`Next grade · ${targetYear}`, 'Incoming learners'], colour: 'bg-teal-100 dark:bg-teal-900' },
         { id: 'number', title: 'Growth in numbers', columns: changeYears.map(String), colour: 'bg-slate-100 dark:bg-slate-800' },
         { id: 'percent', title: 'Growth in %', columns: changeYears.map(String), colour: 'bg-slate-100 dark:bg-slate-800' },
-        { id: 'average', title: 'Average growth', columns: ['Average growth %', 'Average growth × rollover'], colour: 'bg-teal-50 dark:bg-teal-950' },
-        { id: 'manual', title: `Manual projection · ${targetYear}`, columns: ['Growth %', 'New learners', 'Calculated', 'Manual total', String(targetYear)], colour: 'bg-rose-50 dark:bg-rose-950' },
-        { id: 'capacity', title: 'Allocation capacity', columns: ['Units', 'Seats', 'Without seats'], colour: 'bg-amber-50 dark:bg-amber-950' },
-        { id: 'fees', title: 'Fees and revenue', columns: ['Fee per learner', 'Estimated revenue'], colour: 'bg-slate-100 dark:bg-slate-800' },
+        { id: 'projection', title: `Projection · ${targetYear}`, columns: ['Growth %', 'Total learners'], colour: 'bg-rose-50 dark:bg-rose-950' },
+        { id: 'units', title: 'Number of units', columns: annualYears.map(String), colour: 'bg-amber-50 dark:bg-amber-950' },
+        { id: 'fees', title: 'Fees per learner (R)', columns: annualYears.map(String), colour: 'bg-indigo-50 dark:bg-indigo-950' },
     ];
     const availableGroups = groups.filter(group => group.columns.length > 0);
     const visibleGroups = availableGroups.filter(group => !collapsed.includes(group.id));
-    const columnCount = 4 + visibleGroups.reduce((sum, group) => sum + group.columns.length, 0);
+    const columnCount = 3 + visibleGroups.reduce((sum, group) => sum + group.columns.length, 0);
     function subtotal(title: string, entries: typeof rows, strong = false, grand = false) {
-        const result = totals(entries, years);
-        const h = new Map(years.map((year, index) => [year, result.history[index]]));
+        const h = new Map(years.map((year, index) => [year, sumKnown(entries.map(row => row.history[index]))]));
         const numbers: Record<ColumnGroup, string[]> = {
-            rollover: ['—', value(result.projection.rollover)],
-            year: result.history.map(value),
+            year: years.map(year => value(h.get(year))),
+            rollover: ['—', value(sumKnown(entries.map(row => row.projection?.rollover)))],
             number: changeYears.map(year => value(change(h.get(year), h.get(year - 1)))),
             percent: changeYears.map(year => rate(changePercent(h.get(year), h.get(year - 1)))),
-            average: ['—', '—'],
-            manual: ['—', '—', '—', '—', value(result.projection.projected)],
-            capacity: [value(result.projection.groups), value(result.projection.capacity), value(result.projection.unplaced)],
-            fees: ['—', money(result.revenue)],
+            projection: ['—', value(sumKnown(entries.map(row => row.projection?.projected)))],
+            units: annualYears.map((_, index) => value(sumKnown(entries.map(row => row.annual[index].unitCount)))),
+            fees: annualYears.map((_, index) => money(sumKnown(entries.map(row => row.annual[index].revenue)))),
         };
         return <tr className={strong ? 'bg-slate-100 font-semibold dark:bg-slate-800' : 'bg-slate-50 font-medium dark:bg-slate-800/60'}>
-            <th colSpan={4} scope="row" className="sticky left-0 bg-inherit px-3 py-1.5 text-left">{title}</th>
+            <th colSpan={3} scope="row" className="lg:sticky lg:left-0 bg-inherit px-3 py-1.5 text-left">{title}</th>
             {visibleGroups.flatMap(group => numbers[group.id].map((entry, index) =>
-                <td key={`${group.id}-${index}`} aria-label={grand && group.id === 'manual' && index === 4 ? `${entry} projected learners` : undefined} className={group.id === 'rollover' ? rolloverCell + ' text-right' : cell}>{entry}</td>))}
+                <td key={`${group.id}-${index}`} title={group.id === 'fees' ? `Estimated revenue for ${annualYears[index]} using recorded fees` : undefined}
+                    aria-label={grand && group.id === 'projection' && index === 1 ? `${entry} projected learners` : undefined} className={group.id === 'rollover' ? rolloverCell + ' text-right' : cell}>{entry}</td>))}
         </tr>;
     }
 
     return <>
-      <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3 dark:border-slate-700 dark:bg-slate-800/30">
+      <div className="mb-2 rounded-lg border border-slate-200 bg-slate-50/60 p-2 dark:border-slate-700 dark:bg-slate-800/30">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-sm font-semibold">Column groups</h4>
+            {missingRollovers > 0 ? <button type="button" onClick={showRequired}
+                className={`${required} rounded-md px-2 py-1 text-xs font-semibold`}>
+                Review {missingRollovers} missing rollover {missingRollovers === 1 ? 'entry' : 'entries'} →
+            </button> : <h4 className="text-sm font-semibold">Column groups</h4>}
             <div className="flex flex-wrap items-center gap-3 text-xs">
                 <button type="button" className="text-brand-primary hover:underline dark:text-rose-300" onClick={() => setCollapsed([])}>Expand all</button>
-                <button type="button" className="text-brand-primary hover:underline dark:text-rose-300" onClick={() => setCollapsed([...defaultCollapsed])}>Reset view</button>
-                <button type="button" className="text-brand-primary hover:underline dark:text-rose-300" onClick={showManualColumns}>Jump to manual growth</button>
+                <button type="button" className="text-brand-primary hover:underline dark:text-rose-300" onClick={() => setCollapsed([...compactColumns])}>Compact view</button>
+                <button type="button" className="text-brand-primary hover:underline dark:text-rose-300" onClick={showProjection}>Jump to projection</button>
             </div>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex gap-1.5 overflow-x-auto pb-1">
             {availableGroups.map(group => {
                 const expanded = !collapsed.includes(group.id);
                 return <button key={group.id} type="button" className={`${groupToggle} ${expanded ?
@@ -174,74 +209,103 @@ export default function LearnerGrowthTable({ rawRows, results, plan, search, edi
             })}
         </div>
       </div>
+      {visibleGroups.some(group => group.id === 'fees') && <p className="mb-1 text-xs text-slate-600 dark:text-slate-300">
+          Fee totals show revenue for recorded fees.
+      </p>}
       <div id={worksheetId} ref={viewport} className="max-h-[var(--workspace-table-height,calc(100dvh-16rem))] overflow-auto rounded-lg border border-slate-200 dark:border-slate-700" tabIndex={0} role="region" aria-label="Learner growth worksheet">
         <table aria-label="Learner growth worksheet" className="w-max min-w-full border-separate border-spacing-0 text-xs tabular-nums">
             <thead className="sticky top-0 z-10 bg-white dark:bg-slate-900">
                 <tr className="text-sm">
-                    {['Curriculum', 'Grade', 'Mode', 'Class'].map((heading, index) => <th key={heading} rowSpan={2} scope="col"
-                        className={headings + (index === 0 ? ' sticky left-0 z-[1] max-w-48 bg-brand-navy text-white' : ' bg-brand-navy text-white')}>{heading}</th>)}
-                    {visibleGroups.map(group => <th key={group.title} ref={group.id === 'manual' ? manualHeading : undefined} colSpan={group.columns.length} scope="colgroup"
+                    {['Curriculum', 'Grade', 'Mode'].map((heading, index) => <th key={heading} rowSpan={2} scope="col"
+                        className={headings + ' bg-brand-navy text-white ' + identityColumns[index]}>{heading}</th>)}
+                    {visibleGroups.map(group => <th key={group.title} ref={group.id === 'projection' ? projectionHeading : undefined} colSpan={group.columns.length} scope="colgroup"
                         className={`${headings} ${group.colour} border-l`}>{group.title}</th>)}
                 </tr>
                 <tr>{visibleGroups.flatMap(group => group.columns.map((heading, index) => <th key={`${group.title}-${index}`} scope="col"
                     className={`${headings} ${group.colour} ${index === 0 ? 'border-l' : ''}`}>{heading}</th>))}</tr>
             </thead>
             <tbody>
-                {[...sections].map(([curriculum, grades]) => <Fragment key={curriculum}>
+                {[...sections].map(([curriculum, grades]) => {
+                    const colourKey = colourKeys.get(curriculumKey(curriculum)) ?? curriculum;
+                    const colour = displayColour(palette, 'curriculum', colourKey) ?? displayColour(palette, 'curriculum', curriculum)
+                        ?? fallbackColours[curriculumOrder.indexOf(curriculumKey(curriculum)) % fallbackColours.length];
+                    return <Fragment key={curriculum}>
                     {[...grades].map(([grade, entries]) => <Fragment key={grade}>
-                        {entries.map(({ key, row, history: counts, changes, rates, average, projection, input: assumptions, revenue }) => {
-                            const manualInput = (field: 'growth' | 'entrants' | 'manual' | 'fee', description: string, fallback?: number) => projection ?
-                                <input type="number" min={field === 'growth' ? -100 : 0} max={field === 'growth' ? 10000 : field === 'fee' ? 99999999 : 999999}
-                                    step={field === 'growth' || field === 'fee' ? 'any' : 1} className={input} disabled={!editable}
-                                    aria-label={`${description} for ${label(row)}`} value={assumptions?.[field] ?? fallback ?? ''}
-                                    onChange={event => onChange(row, { [field]: event.target.value === '' ? fallback : Number(event.target.value) })} /> : '—';
+                        {entries.map(({ key, row, history: counts, changes, rates, projection, input: settings, annual }) => {
+                            function editAnnual(year: number, changes: Partial<AnnualInput>) {
+                                const annual = { ...settings?.annual, [year]: { ...settings?.annual?.[year], ...changes } };
+                                onChange(row, { annual, ...(year === targetYear && 'fee' in changes ? { fee: undefined } : {}) });
+                            }
+                            function annualInput(year: number, field: 'units' | 'fee' | 'rollover', current?: number) {
+                                const missing = field === 'rollover' && projection?.needsRollover;
+                                const name = { units: 'Units', fee: 'Fee per learner', rollover: 'Incoming rollover' }[field];
+                                return <input type="number" min={0} max={field === 'fee' ? 99999999 : 999999}
+                                    step={field === 'fee' ? '0.01' : 1} className={input + (missing ? ' !border-amber-600' : '')} disabled={!editable}
+                                    title={missing ? 'Enter the incoming count, including 0 if there are no learners.' : undefined}
+                                    required={field === 'rollover'} aria-invalid={missing || undefined} placeholder={missing ? 'Required' : '—'}
+                                    aria-label={`${name} for ${label(row)} in ${year}`} value={current ?? ''}
+                                    onChange={event => {
+                                        const fieldValue = event.target.value === '' ? undefined : Number(event.target.value);
+                                        if (fieldValue === undefined || event.target.validity.valid) editAnnual(year, { [field]: fieldValue });
+                                    }} />;
+                            }
                             const source = sources.get(key);
                             const destination = source && rolloverDestination(source, targets);
                             const rolloverChoices = [
                                 { value: 'auto', label: source?.destination !== undefined ? 'Use automatic rollover' :
-                                    destination ? `Auto · ${label(destination)}` : destination === null ? 'Auto · graduates' : 'Needs destination' },
+                                    destination ? `Auto → ${destination.grade}` : destination === null ? 'Auto · graduates' : 'Needs destination' },
                                 { value: 'graduate', label: 'Graduates or leaves' },
                                 ...(source?.destination && !targets.has(cohortKey(source.destination)) ?
                                     [{ value: cohortKey(source.destination), label: `${label(source.destination)} · unavailable` }] : []),
                                 ...destinationOptions,
                             ];
+                            const needsDestination = !!source?.learners && (destination === undefined ||
+                                (destination !== null && !targets.has(cohortKey(destination))));
+                            const incoming = projection && (projection.automatic !== undefined
+                                ? value(projection.automatic)
+                                : annualInput(targetYear, 'rollover', projection.needsRollover ? undefined : projection.rollover));
                             const cells: Record<ColumnGroup, ReactNode[]> = {
-                                rollover: [source ? <div className="w-52 text-left">
-                                    <SoftDropdown wrap label={`Rollover destination for ${label(source)}`} disabled={!editable}
+                                year: counts.map(value),
+                                rollover: [source ? <div className="w-44 text-left font-normal" title={destination ? label(destination) : undefined}>
+                                    <SoftDropdown wrap={!!source.destination} label={`Rollover destination for ${label(source)}`} disabled={!editable}
                                         value={source.destination === undefined ? 'auto' : source.destination === null ? 'graduate' : cohortKey(source.destination)}
                                         options={rolloverChoices}
                                         onChange={value => onRollover(source, value === 'graduate' ? null : targets.get(value))}
-                                        className={destination === undefined || (destination && !targets.has(cohortKey(destination))) ?
-                                            'border-amber-500 dark:border-amber-500' : 'border-teal-300 dark:border-teal-700'} />
-                                </div> : '—', value(projection?.rollover)],
-                                year: counts.map(value),
+                                        className={needsDestination ? 'border-amber-500 dark:border-amber-500' : 'border-teal-300 dark:border-teal-700'} />
+                                </div> : '—', incoming ?? '—'],
                                 number: changes.map(value),
                                 percent: rates.map(rate),
-                                average: [rate(average), value(projection && average !== undefined ? Math.round(projection.rollover * (1 + average / 100)) : undefined)],
-                                manual: [manualInput('growth', 'Growth percent', 0), manualInput('entrants', 'New learners', 0),
-                                    value(projection?.calculated), manualInput('manual', 'Manual total'), value(projection?.projected)],
-                                capacity: [value(projection?.groups), value(projection?.capacity), value(projection?.unplaced)],
-                                fees: [manualInput('fee', 'Fee per learner'), money(revenue)],
+                                projection: [projection ? <input type="number" min={-100} max={10000} step="any"
+                                    className={input} disabled={!editable} aria-label={`Growth percent for ${label(row)}`}
+                                    placeholder="0" value={settings?.growth || ''}
+                                    onChange={event => {
+                                        if (event.target.validity.valid) onChange(row, { growth: Number(event.target.value) });
+                                    }} /> : '—', projection?.needsRollover ? '—' : value(projection?.projected)],
+                                units: annual.map(({year, unitCount}) => annualInput(year, 'units', unitCount)),
+                                fees: annual.map(({year, fee}) => annualInput(year, 'fee', fee)),
                             };
-                            return <tr key={key} className="odd:bg-white even:bg-slate-50 hover:bg-blue-50 dark:odd:bg-slate-900 dark:even:bg-slate-900/60 dark:hover:bg-slate-800">
-                                <th scope="row" className="sticky left-0 z-[1] max-w-48 border-b border-slate-100 bg-inherit px-3 py-1.5 text-left font-medium dark:border-slate-800">
-                                    <AcademicColourLabel kind="curriculum" value={row.curriculum}>{row.curriculum}</AcademicColourLabel>
+                            return <tr key={key} style={{ '--row-colour': colour } as CSSProperties}
+                                className="bg-[color-mix(in_srgb,var(--row-colour)_11%,white)] dark:bg-[color-mix(in_srgb,var(--row-colour)_22%,#0f172a)]">
+                                <th scope="row" style={{ borderLeftColor: colour }} className={identityColumns[0] + ' border-b border-l-4 border-slate-100 bg-inherit px-3 py-1.5 text-left font-medium dark:border-slate-800'}>
+                                    {row.curriculum}
                                 </th>
-                                <td className={cell}>{row.grade}</td><td className={cell + ' text-left'}><AcademicColourLabel kind="mode" value={row.mode}>{row.mode}</AcademicColourLabel></td>
-                                <td className={cell}>—</td>
-                                {visibleGroups.flatMap(group => cells[group.id].map((content, index) => <td key={`${group.id}-${index}`}
-                                    className={group.id === 'rollover' ? rolloverCell + (index === 1 ? ' text-right font-semibold' : '') :
-                                        cell + (group.id === 'manual' && (index === 0 || index === 4) ? ' bg-rose-50 dark:bg-rose-950/50' :
-                                            group.id === 'capacity' && index === 2 && projection?.unplaced ? ' font-semibold text-amber-800 dark:text-amber-300' : '')}>
-                                    {content}
-                                </td>))}
-
+                                <td className={identityColumns[1] + ' border-b border-slate-100 bg-inherit px-2 py-1 text-center dark:border-slate-800'}>{row.grade}</td>
+                                <td className={identityColumns[2] + ' max-w-36 border-b border-slate-100 bg-inherit px-2 py-1 text-left dark:border-slate-800'}><AcademicColourLabel kind="mode" value={row.mode}>{row.mode}</AcademicColourLabel></td>
+                                {visibleGroups.flatMap(group => cells[group.id].map((content, index) => {
+                                    const missing = group.id === 'rollover' && (index === 0 ? needsDestination : projection?.needsRollover);
+                                    const emphasis = group.id === 'projection' && index === 1 ? ' font-bold text-sm' : '';
+                                    return <td key={`${group.id}-${index}`} data-needs-rollover={missing || undefined}
+                                        className={group.id === 'rollover' ? rolloverCell + ' text-right font-semibold ' + (missing ? required : '') : cell + emphasis}>
+                                        {content}
+                                    </td>;
+                                }))}
                             </tr>;
                         })}
                         {subtotal(`Grade ${grade} total`, entries)}
                     </Fragment>)}
                     {subtotal(`${curriculum} total`, [...grades.values()].flat(), true)}
-                </Fragment>)}
+                </Fragment>;
+                })}
                 {rows.length ? subtotal('Grand total', rows, true, true) : <tr><td colSpan={columnCount} className="p-5 text-center">No cohorts to display.</td></tr>}
             </tbody>
         </table>
