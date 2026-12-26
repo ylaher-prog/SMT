@@ -346,7 +346,19 @@ export default {
                     return respond({ error: 'These workspace changes are too large to sync.' }, 413);
                 }
             }
-            const scope = JSON.stringify(['personal-workspace', identity.email, identity.isSuperAdmin ? 'admin' : 'staff']);
+            const setup = url.searchParams.get('setup');
+            if (setup && setup !== defaultSetupId) {
+                if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(setup)) return respond({ error: 'Choose a saved academic setup.' }, 400);
+                const catalogueObject = env.SENIOR_PLAN.get(env.SENIOR_PLAN.idFromName('academic-setup-2027'));
+                const catalogueUrl = new URL(setup2027Path + '?view=catalogue', url);
+                const catalogueResponse = await catalogueObject.fetch(catalogueUrl.toString());
+                if (!catalogueResponse.ok) return respond({ error: 'The academic setups could not be checked.' }, 503);
+                const catalogue = await catalogueResponse.json<SetupCatalogue>();
+                if (!catalogue.setups.some(entry => entry.id === setup)) return respond({ error: 'This academic setup is no longer available.' }, 404);
+            }
+            const parts = ['personal-workspace', identity.email, identity.isSuperAdmin ? 'admin' : 'staff'];
+            if (setup && setup !== defaultSetupId) parts.push(setup);
+            const scope = JSON.stringify(parts);
             const object = env.SENIOR_PLAN.get(env.SENIOR_PLAN.idFromName(scope));
             return object.fetch(request);
         }

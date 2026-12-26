@@ -1,3 +1,9 @@
+import { defaultSetupId } from './setupCatalogue';
+
+export function workspaceStorageAccount(account: string, setupId?: string) {
+    return setupId && setupId !== defaultSetupId ? JSON.stringify([account, setupId]) : account;
+}
+
 export const workspaceCloudPath = '/api/workspace';
 export const cloudWorkspaceLimit = 24 * 1024 * 1024;
 

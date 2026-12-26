@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
-import { cohortKey, generateLearnerProjection, importMasterRp, importPivotProjection, rolloverDestination, targetCohorts } from '../utils/learnerProjections';
-import { projectionSchema, type Assumption, type Cohort, type LearnerProjection, type Snapshot } from '../utils/learnerProjectionSchema';
+import { aggregateTerm3, cohortKey, generateLearnerProjection, importMasterRpRows, importPivotProjection, rolloverDestination, targetCohorts } from '../utils/learnerProjections';
+import { projectionSchema, type Assumption, type Cohort, type LearnerProjection, type Snapshot, type Term3Row } from '../utils/learnerProjectionSchema';
 import type { ActiveSetup } from '../utils/setupCatalogue';
+import TabButton from './TabButton';
+import Term3Capture from './Term3Capture';
 import { useSaveFeedback } from './SaveFeedback';
 
 const card = 'rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900 sm:p-5';
@@ -22,8 +24,7 @@ export default function LearnerProjections({ setup, onSave }: {
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState('');
     const [search, setSearch] = useState('');
-    const [newCohort, setNewCohort] = useState('');
-    const [newCount, setNewCount] = useState('');
+    const [tab, setTab] = useState<'raw' | 'pivot'>('raw');
     const stored = setup.data?.projection;
     const targetYear = Number(setup.metadata.startDate.slice(0, 4));
     const plan: LearnerProjection = draft?.plan ?? stored ?? { sourceYear: targetYear - 1, baseline: [], assumptions: [], useManual: false, stage: 'draft' };
@@ -37,14 +38,18 @@ export default function LearnerProjections({ setup, onSave }: {
         setDraft({ version: draft?.version ?? setup.version!, plan: { ...plan, ...changes, stage: 'draft' } });
     }
 
+    function capture(rows: Term3Row[]) {
+        edit({ term3: rows, baseline: aggregateTerm3(rows, plan.baseline) });
+    }
+
     async function importFile(file: File, which: 'baseline' | 'assumptions') {
         setBusy(true);
         try {
             if (file.size > 2 * 1024 * 1024) throw new Error('Upload a CSV under 2 MB.');
             const csv = await file.text();
-            if (which === 'baseline') edit({ baseline: importMasterRp(csv, plan.sourceYear) });
+            if (which === 'baseline') capture(importMasterRpRows(csv, plan.sourceYear));
             else edit({ assumptions: importPivotProjection(csv, targetYear) });
-            setMessage('CSV loaded for review. Save inputs to keep these changes.');
+            setMessage('CSV loaded for review. Save inputs or apply the projection to keep these changes.');
         } catch (error) {
             const detail = error instanceof Error ? error.message : 'The CSV could not be opened.';
             setMessage(detail);
@@ -74,7 +79,9 @@ export default function LearnerProjections({ setup, onSave }: {
     const matches = (row: Cohort) => describe(row).toLowerCase().includes(search.trim().toLowerCase());
     const assumptions = new Map<string, Assumption>(plan.assumptions.map(row => [cohortKey(row), row]));
     const editable = !busy && stored?.stage !== 'confirmed';
-    const existing = new Set(plan.baseline.map(cohortKey));
+    const rawRows = plan.term3 ?? plan.baseline.map(({ curriculum, grade, mode, learners }, index) => ({
+        id: `legacy-${index}`, curriculum, grade, mode, learners, group: '',
+    }));
     const cohortOptions = [...targets].sort(([, a], [, b]) => describe(a).localeCompare(describe(b), undefined, { numeric: true }));
     function changeBaseline(index: number, changes: Partial<Snapshot>) {
         edit({ baseline: plan.baseline.map((row, i) => i === index ? { ...row, ...changes } : row) });
@@ -98,7 +105,12 @@ export default function LearnerProjections({ setup, onSave }: {
                 </div>
                 <input className={field} type="search" aria-label="Filter projection rows" placeholder="Search cohorts" value={search} onChange={event => setSearch(event.target.value)} />
             </div>
-            <div className="mt-5 flex flex-wrap items-end gap-3">
+            <nav aria-label="Learner projection tabs" className="mt-4 flex flex-wrap gap-x-3 border-b border-slate-200 dark:border-slate-700">
+                <TabButton underline tabId="raw" label="Term 3 Raw Data" activeTab={tab} setActiveTab={id => setTab(id === 'raw' ? 'raw' : 'pivot')} />
+                <TabButton underline tabId="pivot" label="Pivot Projection" activeTab={tab} setActiveTab={id => setTab(id === 'raw' ? 'raw' : 'pivot')} />
+            </nav>
+            <div className="mt-4 flex flex-wrap items-end gap-3">
+                {tab === 'raw' && <>
                 <label className="grid gap-1 text-sm font-medium">Term 3 source year
                     <input className={field + ' w-28'} type="number" min={2000} max={2199} value={plan.sourceYear}
                         disabled={!editable || plan.baseline.length > 0} onChange={event => edit({ sourceYear: Number(event.target.value) })} />
@@ -107,49 +119,39 @@ export default function LearnerProjections({ setup, onSave }: {
                     <input className="sr-only" type="file" accept=".csv,text/csv" aria-label="Import Master RP" disabled={!editable}
                         onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importFile(file, 'baseline'); }} />
                 </label>
-                <label className={action + ' cursor-pointer'}>Import Pivot Projection
+                </>}
+                {tab === 'pivot' && <label className={action + ' cursor-pointer'}>Import Pivot Projection
                     <input className="sr-only" type="file" accept=".csv,text/csv" aria-label="Import Pivot Projection" disabled={!editable}
                         onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importFile(file, 'assumptions'); }} />
-                </label>
+                </label>}
                 {stored?.stage !== 'tentative' && <button className={action} disabled={!editable || !draft} onClick={() => void save('draft')}>Save inputs</button>}
                 {draft && <button className={action} disabled={busy} onClick={() => { setDraft(undefined); setMessage(''); }}>Discard unsaved edits</button>}
-                {plan.baseline.length > 0 && editable && <button className={action} onClick={() => edit({ baseline: [] })}>Clear draft Term 3 counts</button>}
+                {tab === 'raw' && rawRows.length > 0 && editable && <button className={action} onClick={() => capture([])}>Clear draft Term 3 counts</button>}
+                {tab === 'raw' && <button className={primary} onClick={() => setTab('pivot')}>View Pivot Projection</button>}
             </div>
             {draft && stored?.stage === 'tentative' && <p className="mt-3 text-sm">Apply the revised projection to update Tentative Allocations.</p>}
             {message && <p role="status" className="mt-3 text-sm">{message}</p>}
             {stored?.stage === 'confirmed' && <p className="mt-3 text-sm">Live counts will appear in Allocations once the portal source is connected.</p>}
         </section>
 
-        <section className={card}>
-            <h3 className="text-lg font-semibold">Term 3 counts and rollover</h3>
-            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Check each cohort’s destination. Choose a different grade, curriculum or mode where learners follow another pathway.</p>
-            {editable && <form className="my-3 flex flex-wrap gap-2" onSubmit={event => {
-                event.preventDefault();
-                const cohort = targets.get(newCohort);
-                if (!cohort || existing.has(newCohort) || !newCount) return;
-                edit({ baseline: [...plan.baseline, { ...cohort, learners: Number(newCount) }] });
-                setNewCohort('');
-                setNewCount('');
-            }}>
-                <select aria-label="Cohort to capture" className={field + ' max-w-full'} value={newCohort} onChange={event => setNewCohort(event.target.value)}>
-                    <option value="">Choose cohort</option>
-                    {cohortOptions.filter(([key]) => !existing.has(key)).map(([key, row]) => <option key={key} value={key}>{describe(row)}</option>)}
-                </select>
-                <input className={field + ' w-28'} required type="number" min={0} max={999999} step={1} aria-label="Learners to capture" placeholder="Learners" value={newCount}
-                    onChange={event => setNewCount(event.target.value)} />
-                <button className={action} disabled={!newCohort || !newCount}>Add count</button>
-            </form>}
-            {plan.baseline.length === 0 ? <p className="mt-3 text-sm">Import Master RP or capture the Term 3 counts above.</p> :
+        {tab === 'raw' && <section className={card}>
+            <h3 className="text-lg font-semibold">Capture Term 3 counts</h3>
+            <Term3Capture rows={rawRows} cohorts={[...targets.values()]} search={search} editable={editable} onChange={capture} />
+        </section>}
+        {tab === 'pivot' && <>
+        <details className={card}>
+            <summary className="cursor-pointer text-lg font-semibold">Rollover destinations</summary>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Review the destination grade and mode for each captured cohort. Mark learners leaving at the end of the year.</p>
+            {plan.baseline.length === 0 ? <p className="mt-3 text-sm">Capture Term 3 counts to calculate rollover.</p> :
                 <div className="mt-3 max-h-96 overflow-auto">
                     <table className="w-full text-sm">
-                        <thead className="sticky top-0 bg-slate-100 dark:bg-slate-800"><tr>{['Source cohort', 'Learners', 'Rollover destination', ''].map((label, index) => <th className={header} key={index}>{label}</th>)}</tr></thead>
+                        <thead className="sticky top-0 bg-slate-100 dark:bg-slate-800"><tr>{['Source cohort', 'Learners', 'Rollover destination'].map((label, index) => <th className={header} key={index}>{label}</th>)}</tr></thead>
                         <tbody>{plan.baseline.map((row, index) => {
                             if (!matches(row)) return null;
                             const destination = rolloverDestination(row, targets);
                             return <tr key={cohortKey(row)}>
                                 <td className={cell}>{describe(row)}</td>
-                                <td className={cell}><input className={field + ' w-24'} type="number" min={0} max={999999} disabled={!editable} aria-label={`Term 3 learners for ${describe(row)}`}
-                                    value={row.learners} onChange={event => changeBaseline(index, { learners: Number(event.target.value) })} /></td>
+                                <td className={cell}>{row.learners}</td>
                                 <td className={cell}><select className={field + ' w-full min-w-52'} aria-label={`Rollover destination for ${describe(row)}`} disabled={!editable}
                                     value={row.destination === undefined ? 'auto' : row.destination === null ? 'graduate' : cohortKey(row.destination)}
                                     onChange={event => changeBaseline(index, { destination: event.target.value === 'graduate' ? null : targets.get(event.target.value) })}>
@@ -159,13 +161,12 @@ export default function LearnerProjections({ setup, onSave }: {
                                     {row.destination && !targets.has(cohortKey(row.destination)) && <option value={cohortKey(row.destination)}>{describe(row.destination)} · no longer available</option>}
                                     {cohortOptions.map(([key, target]) => <option key={key} value={key}>{describe(target)}</option>)}
                                 </select></td>
-                                <td className={cell}>{editable && <button className="text-brand-primary dark:text-rose-300" aria-label={`Remove count for ${describe(row)}`}
-                                    onClick={() => edit({ baseline: plan.baseline.filter((_, i) => i !== index) })}>Remove</button>}</td>
+
                             </tr>;
                         })}</tbody>
                     </table>
                 </div>}
-        </section>
+        </details>
 
         <section className={card}>
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -209,5 +210,6 @@ export default function LearnerProjections({ setup, onSave }: {
                 </table>
             </div>}
         </section>
+        </>}
     </div>;
 }

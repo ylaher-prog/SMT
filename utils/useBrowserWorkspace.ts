@@ -16,6 +16,7 @@ type SaveStatus = 'loading' | 'ready' | 'saving' | 'offline' | 'error' | 'confli
 interface WorkspaceSession<State> {
     db: IDBDatabase;
     account: string;
+    setupId?: string;
     record: StoredWorkspace<State>;
     confirmed: State;
     saving: boolean;
@@ -92,7 +93,7 @@ function mergeCloud<State>(record: StoredWorkspace<State>, sections: CloudSectio
 }
 
 export function useBrowserWorkspace<State extends Record<string, unknown>>(account: string | undefined,
-    initialize: () => State, project: (state: State, changed: Partial<State>) => Partial<State>, cloud: boolean) {
+    initialize: () => State, project: (state: State, changed: Partial<State>) => Partial<State>, cloud: boolean, setupId?: string) {
     const announceSave = useSaveFeedback();
     const [state, setState] = useState(initialize);
     const [readyAccount, setReadyAccount] = useState<string>();
@@ -101,7 +102,6 @@ export function useBrowserWorkspace<State extends Record<string, unknown>>(accou
     const [conflicts, setConflicts] = useState<WorkspaceSection[]>([]);
     const session = useRef<WorkspaceSession<State>>(undefined);
     const latest = useRef(state);
-    const initial = useRef(initialize);
     const projection = useRef(project);
 
     useEffect(() => {
@@ -121,7 +121,7 @@ export function useBrowserWorkspace<State extends Record<string, unknown>>(accou
                 let offlineMessage = '';
                 if (cloud) {
                     try {
-                        const remote = await openCloudWorkspace();
+                        const remote = await openCloudWorkspace(setupId);
                         if (!active) return;
                         const merged = mergeCloud<State>(record, remote);
                         // Save the cloud base and migration queue before allowing new local edits.
@@ -135,8 +135,8 @@ export function useBrowserWorkspace<State extends Record<string, unknown>>(accou
                     }
                 }
                 if (!active) return;
-                const data = { ...initial.current(), ...restoreAttachments(record.data) };
-                session.current = { db, account, record, confirmed: data, saving: false, failed: false, blocked: false, sizeLimited: false };
+                const data = { ...initialize(), ...restoreAttachments(record.data) };
+                session.current = { db, account, setupId, record, confirmed: data, saving: false, failed: false, blocked: false, sizeLimited: false };
                 setState(data);
                 setError(offlineMessage);
                 setStatus(offlineMessage ? 'offline' : 'ready');
@@ -153,7 +153,7 @@ export function useBrowserWorkspace<State extends Record<string, unknown>>(accou
             db?.close();
             if (session.current?.account === account) session.current = undefined;
         };
-    }, [account, cloud]);
+    }, [account, cloud, setupId, initialize]);
 
     const flush = useCallback(async () => {
         const current = session.current;
@@ -184,7 +184,7 @@ export function useBrowserWorkspace<State extends Record<string, unknown>>(accou
                     sections[key] = { version: current.record.versions?.[key] ?? 0,
                         content: await encodeWorkspaceSection(current.record.data[key]) };
                 }
-                const versions = await updateCloudWorkspace(sections);
+                const versions = await updateCloudWorkspace(sections, current.setupId);
                 phase = 'browser';
                 current.record = await writeWorkspace(current.db, current.account, {
                     ...current.record, versions: { ...current.record.versions, ...versions }, pending: [],
@@ -254,7 +254,7 @@ export function useBrowserWorkspace<State extends Record<string, unknown>>(accou
         current.saving = true;
         setStatus('saving');
         try {
-            const remote = await openCloudWorkspace();
+            const remote = await openCloudWorkspace(current.setupId);
             if (session.current !== current) return;
             if (latest.current !== current.confirmed) {
                 setStatus('conflict');

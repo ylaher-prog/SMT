@@ -1,5 +1,5 @@
 import { curriculumColourKey } from './utils/curriculumCodes';
-import { academicYearForSetup } from './utils/setupCatalogue';
+import { academicYearForSetup, defaultSetupId } from './utils/setupCatalogue';
 import { academicPortalData, isAcademicSetupGroup, useActiveAcademicSetup } from './utils/activeAcademicSetup';
 /// <reference types="vite/client" />
 import React, { lazy, Suspense, useState, useMemo, useEffect, useCallback, useRef } from 'react';
@@ -20,6 +20,7 @@ import { useSharedAllocationPlan } from './utils/useSharedAllocationPlan';
 import { loadSampleAllocationPlan } from './utils/allocationPlan';
 import { academicSetupDraft, initialAcademicSetup, seniorGroups, type AcademicSetup } from './utils/academicSetup';
 import { seniorPlanScope } from './utils/sharedAllocationPlan';
+import { workspaceStorageAccount } from './utils/workspaceCloud';
 import { clearBrowserWorkspace, useBrowserWorkspace, useWorkspaceField } from './utils/useBrowserWorkspace';
 import { useAcademicSetup } from './utils/useAcademicSetup';
 import { learnerAnalyticsAdminPage, learnerAnalyticsPage } from './utils/learnerAnalytics';
@@ -95,6 +96,20 @@ function createBrowserWorkspace() {
         allAssetAssignments: MOCK_ASSET_ASSIGNMENTS,
         allPrograms: MOCK_PROGRAMS,
         candidates: MOCK_CANDIDATES,
+    };
+}
+
+function createSetupWorkspace(): ReturnType<typeof createBrowserWorkspace> {
+    const defaults = createBrowserWorkspace();
+    return {
+        ...defaults,
+        allAcademicStructure: { ...defaults.allAcademicStructure, curricula: [], subjects: [], academicYears: [] },
+        allPhaseStructures: [], allClassGroups: [], allAllocations: [],
+        allProcurementRequests: [], allParentQueries: [], allTaskBoards: [], allWorkflows: [],
+        allDocuments: [], allChangeRequests: [], allParentQuerySlaSettings: [], allLeavePolicies: [],
+        allVendors: [], allBudgets: [], allRateCards: [], allWorkflowTemplates: [], allVacancies: [],
+        allApplications: [], allInterviews: [], allCpdCourses: [], allTeacherCpdRecords: [],
+        allAssets: [], allAssetAssignments: [], allPrograms: [], candidates: [],
     };
 }
 
@@ -175,15 +190,22 @@ const App: React.FC = () => {
         }
     }, [isDarkMode, announceSave]);
 
-    const workspaceAccount = isHostedSandbox ? sandboxIdentity &&
+    const [currentTenantId, setCurrentTenantId] = useState<string | null>(null);
+    const usesAcademicSetup = currentTenantId === seniorPlanScope.tenantId;
+    const activeAcademic = useActiveAcademicSetup(usesAcademicSetup && (!isHostedSandbox || sessionChecked));
+    const activeSetup = usesAcademicSetup && activeAcademic.active?.data ? activeAcademic.active : undefined;
+    const workspaceSetupId = usesAcademicSetup ? activeAcademic.active?.metadata.id : undefined;
+    const scopedWorkspace = !!workspaceSetupId && workspaceSetupId !== defaultSetupId;
+    const baseWorkspaceAccount = isHostedSandbox ? sandboxIdentity &&
         `${sandboxIdentity.email}:${sandboxIdentity.isSuperAdmin ? 'admin' : 'staff'}` : 'sample';
-    const workspace = useBrowserWorkspace(workspaceAccount, createBrowserWorkspace, (_state, changes) => {
+    const workspaceAccount = baseWorkspaceAccount && workspaceStorageAccount(baseWorkspaceAccount, workspaceSetupId);
+    const workspace = useBrowserWorkspace(workspaceAccount, scopedWorkspace ? createSetupWorkspace : createBrowserWorkspace, (_state, changes) => {
         if (!changes.allTeachers) return changes;
         return { ...changes, allTeachers: changes.allTeachers.map(teacher => {
             const { passwordHash: _passwordHash, ...record } = teacher;
             return record;
         }) };
-    }, isHostedSandbox);
+    }, isHostedSandbox, scopedWorkspace ? workspaceSetupId : undefined);
     const [allTeachers, setAllTeachers] = useWorkspaceField(workspace.state, workspace.setState, 'allTeachers');
     const [allAcademicStructure, setAllAcademicStructure] = useWorkspaceField(workspace.state, workspace.setState, 'allAcademicStructure');
     const [allPhaseStructures, setAllPhaseStructures] = useWorkspaceField(workspace.state, workspace.setState, 'allPhaseStructures');
@@ -231,10 +253,6 @@ const App: React.FC = () => {
     // Mock user & tenant state
     const [currentUser, setCurrentUser] = useState<Teacher | null>(allTeachers.find(t => t.username === 'admin') || allTeachers[0]);
     const [tenants, setTenants] = useState<Tenant[]>(MOCK_TENANTS);
-    const [currentTenantId, setCurrentTenantId] = useState<string | null>(null);
-
-    const activeAcademic = useActiveAcademicSetup(currentTenantId === seniorPlanScope.tenantId && (!isHostedSandbox || sessionChecked));
-    const activeSetup = activeAcademic.active?.data ? activeAcademic.active : undefined;
     const curriculumAliases = useMemo(() => Object.fromEntries((activeSetup?.data?.curricula ?? [])
         .filter(row => row.ColourKey).map(row => [row.ID, curriculumColourKey(row)])), [activeSetup?.data?.curricula]);
     const currentAcademicYear = activeSetup ? academicYearForSetup(activeSetup.metadata) : legacyAcademicYear;
@@ -267,11 +285,11 @@ const App: React.FC = () => {
         setCurrentAcademicYear(previous => setup.academicYears.includes(previous) ? previous : setup.academicYears[0]);
     }, []);
 
-    const academicSetup = useAcademicSetup(isHostedSandbox && !!workspaceAccount && workspace.ready, applyAcademicSetup);
+    const academicSetup = useAcademicSetup(isHostedSandbox && !scopedWorkspace && !!workspaceAccount && workspace.ready, applyAcademicSetup);
     const savedSetup = academicSetup.saved?.setup;
     const sharedGroupIds = useMemo(() => new Set(seniorGroups(savedSetup ?? initialAcademicSetup.setup).map(group => group.id)), [savedSetup]);
     const sharedPlan = useSharedAllocationPlan(
-        isHostedSandbox && academicSetup.saved !== undefined,
+        isHostedSandbox && !scopedWorkspace && academicSetup.saved !== undefined,
         sharedGroupIds,
         academicSetup.saved?.version,
         setAllAllocations,
@@ -363,7 +381,7 @@ const App: React.FC = () => {
     const unsavedSharedSetup = Boolean(savedSetup && currentTenantId === seniorPlanScope.tenantId &&
         setupDraftKey !== JSON.stringify(savedSetup) && setupDraftKey !== academicSetup.lastSavedDraft.current);
     const lastSetupAttempt = useRef('');
-    const canAutosaveShared = isHostedSandbox && sandboxIdentity?.isSuperAdmin === true;
+    const canAutosaveShared = isHostedSandbox && !scopedWorkspace && sandboxIdentity?.isSuperAdmin === true;
 
     useEffect(() => {
         if (!unsavedSharedSetup) lastSetupAttempt.current = '';
@@ -404,7 +422,7 @@ const App: React.FC = () => {
     }, [currentUser, tenantData.academicStructure.positions, canManageSandbox, canViewLearnerAnalytics]);
     
     useEffect(() => {
-        if (!workspace.ready || !currentUser || !currentTenantId) return;
+        if (scopedWorkspace || !workspace.ready || !currentUser || !currentTenantId) return;
 
         // Seed the sample notification once per school.
         const mockInitialNotifications: Notification[] = [
@@ -412,7 +430,7 @@ const App: React.FC = () => {
         ].map(n => ({ ...n, id: `sample-parent-query-${currentTenantId}`, read: false }));
         setAllNotifications(prev => prev.some(n => n.id === mockInitialNotifications[0].id) ? prev : [...prev, ...mockInitialNotifications]);
         
-    }, [workspace.ready, currentUser, currentTenantId, setAllNotifications]);
+    }, [workspace.ready, scopedWorkspace, currentUser, currentTenantId, setAllNotifications]);
 
 
     const sendNotification = useCallback(async (userId: string, type: Notification['type'], data: any) => {
@@ -482,8 +500,10 @@ const App: React.FC = () => {
         if (!workspaceAccount) return;
         try {
             await clearBrowserWorkspace(workspaceAccount);
-            localStorage.removeItem('smt.sample-allocation-plan.v1');
-            if (!isHostedSandbox) localStorage.removeItem('smt.setup-2027.v1');
+            if (!scopedWorkspace) {
+                localStorage.removeItem('smt.sample-allocation-plan.v1');
+                if (!isHostedSandbox) localStorage.removeItem('smt.setup-2027.v1');
+            }
             try { sessionStorage.setItem('smt.workspace-reset-completed', 'yes'); } catch { /* The reset is already complete. */ }
             window.location.reload();
         } catch {
@@ -518,7 +538,7 @@ const App: React.FC = () => {
 
     const renderSettings = () => {
         if (!hasPermission(permissions, 'view:settings')) return <p role="status">Settings require Super Admin access.</p>;
-        return <Settings learnerProjections={activeAcademic.active && <LearnerProjections key={activeAcademic.active.metadata.id} setup={activeAcademic.active} onSave={activeAcademic.saveProjection} />} initialSetupYear={settingsEntryYear} onSetupYearChange={year => { if (year === '2026' || year === '2027') setSettingsEntryYear(year); }} onOpenAllocations={isSeniorWorkspace ? () => setActivePage('allocations') : undefined} key={currentTenantId} sharedSetup={isHostedSandbox && currentTenantId === seniorPlanScope.tenantId ? academicSetup : undefined}
+        return <Settings learnerProjections={usesAcademicSetup && activeAcademic.active && <Suspense fallback={<LoadingFallback />}><LearnerProjections key={activeAcademic.active.metadata.id} setup={activeAcademic.active} onSave={activeAcademic.saveProjection} /></Suspense>} initialSetupYear={settingsEntryYear} onSetupYearChange={year => { if (year === '2026' || year === '2027') setSettingsEntryYear(year); }} onOpenAllocations={isSeniorWorkspace ? () => setActivePage('allocations') : undefined} key={currentTenantId} sharedSetup={isHostedSandbox && currentTenantId === seniorPlanScope.tenantId ? academicSetup : undefined}
                     setupDraft={setupDraft} unsavedSharedSetup={unsavedSharedSetup} teachers={settingsEntryYear === '2026' ? tenantData.teachers : teachers} setTeachers={setAllTeachers} academicStructure={settingsEntryYear === '2026' ? tenantData.academicStructure : academicStructure} setAcademicStructure={setAllAcademicStructure} phaseStructures={settingsEntryYear === '2026' ? tenantData.phaseStructures : phaseStructures} setPhaseStructures={setAllPhaseStructures} classGroups={classGroups} setClassGroups={setAllClassGroups} allocationSettings={allocationSettings} setAllocationSettings={handleSetAllocationSettings} generalSettings={generalSettings} setGeneralSettings={handleSetGeneralSettings} currentUser={currentUser} onResetState={resetStateToDefault} currentAcademicYear={currentAcademicYear} permissions={permissions} auditLog={auditLog} logAction={logAction} allocations={allocations} workloads={workloads} vacancies={vacancies} setVacancies={setAllVacancies} budgets={budgets} currentTenantId={currentTenantId} cpdCourses={cpdCourses} setCpdCourses={setAllCpdCourses} teacherCpdRecords={teacherCpdRecords} programs={programs} setAllPrograms={setAllPrograms} />;
     };
 
@@ -531,6 +551,10 @@ const App: React.FC = () => {
         const updated = typeof update === 'function' ? update(classGroups) : update;
         setAllClassGroups(previous => [...previous.filter(group => !ids.has(group.id)), ...updated]);
     };
+
+    const operationalStaff = activeSetup
+        ? [currentUser, ...teachers.filter(teacher => teacher.id !== currentUser.id)]
+        : allTeachers;
 
     const renderPage = () => {
         switch (activePage) {
@@ -574,10 +598,10 @@ const App: React.FC = () => {
                 return <Timetable timeGrids={timeGrids} setTimeGrids={setAllTimeGrids} timeConstraints={timeConstraints} setTimeConstraints={setAllTimeConstraints} timetableHistory={timetableHistory} setTimetableHistory={setAllTimetableHistory} teachers={teachers} classGroups={classGroups} setClassGroups={setTimetableGroups} allocations={allocations} academicStructure={academicStructure} currentAcademicYear={currentAcademicYear} permissions={permissions} logAction={logAction} currentTenantId={currentTenantId} />;
             case 'tasks':
                 // FIX: Pass currentTenantId to Tasks component
-                return <Tasks boards={taskBoards} setBoards={setAllBoards} allTeachers={allTeachers} currentUser={currentUser} permissions={permissions} workflowTemplates={workflowTemplates} setWorkflowTemplates={setAllWorkflowTemplates} parentQueries={parentQueries} procurementRequests={procurementRequests} observations={observations} currentTenantId={currentTenantId} />;
+                return <Tasks boards={taskBoards} setBoards={setAllBoards} allTeachers={operationalStaff} currentUser={currentUser} permissions={permissions} workflowTemplates={workflowTemplates} setWorkflowTemplates={setAllWorkflowTemplates} parentQueries={parentQueries} procurementRequests={procurementRequests} observations={observations} currentTenantId={currentTenantId} />;
             case 'workflow':
                  // FIX: Pass currentTenantId to Workflow component
-                 return <Workflow workflows={workflows} setWorkflows={setAllWorkflows} allTeachers={allTeachers} taskBoards={taskBoards} permissions={permissions} currentTenantId={currentTenantId} />;
+                 return <Workflow workflows={workflows} setWorkflows={setAllWorkflows} allTeachers={operationalStaff} taskBoards={taskBoards} permissions={permissions} currentTenantId={currentTenantId} />;
             case 'payroll':
                  // FIX: Pass currentTenantId to Payroll component
                  return <Payroll teachers={teachers} permissions={permissions} logAction={logAction} workloads={workloads} rateCards={rateCards} payrollHistory={payrollHistory} setPayrollHistory={setAllPayrollHistory} currentUser={currentUser} currentTenantId={currentTenantId} />;
@@ -693,7 +717,7 @@ const App: React.FC = () => {
             <Suspense fallback={<LoadingFallback />}>
                 {activePage !== 'settings' && (isHostedSandbox && currentTenantId === seniorPlanScope.tenantId && !activeAcademic.active
                     ? <p role={activeAcademic.error ? 'alert' : 'status'}>{activeAcademic.error || 'Opening the active academic setup…'}</p>
-                    : renderPage())}
+                    : <React.Fragment key={workspaceSetupId ?? 'default'}>{renderPage()}</React.Fragment>)}
                 {(settingsVisited || activePage === 'settings') && <div hidden={activePage !== 'settings'}>{renderSettings()}</div>}
             </Suspense>
         </Layout>

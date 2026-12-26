@@ -1,3 +1,4 @@
+import MultiSelectFilter from './MultiSelectFilter';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { academicAllocationModel, allocateProgrammes, type AcademicAllocationChange } from '../utils/allocation2027';
 import { curriculumColourKey } from '../utils/curriculumCodes';
@@ -13,11 +14,12 @@ import SettingsDialog from './SettingsDialog';
 type SavedSet = ActiveSetup & { data: NonNullable<ActiveSetup['data']> };
 const filters = ['Phase', 'Curriculum', 'Grade', 'Department', 'Modes'] as const;
 type Filter = typeof filters[number];
-type Scope = Partial<Record<Filter, string>>;
+type Scope = Partial<Record<Filter, string[]>>;
 type Slot = ReturnType<typeof academicAllocationModel>['slots'][number];
 
 function filterMatrix(all: Slot[], scope: Scope) {
     const options = new Map(filters.map(key => [key, new Map<string, string>()]));
+    const selected = new Map(filters.map(key => [key, new Set(scope[key])]));
     const slots = all.filter(slot => {
         const { programme, group, department } = slot;
         const values: Record<Filter, [string, string][]> = {
@@ -28,7 +30,14 @@ function filterMatrix(all: Slot[], scope: Scope) {
             Modes: [[group.Mode, group.Mode]],
         };
         // Each dropdown respects the other four selections, so it can still be changed directly.
-        const missed = filters.filter(key => scope[key] && !values[key].some(([value]) => value === scope[key]));
+        for (const key of filters) {
+            const active = selected.get(key)!;
+            for (const [value, label] of values[key]) if (active.has(value)) options.get(key)!.set(value, label);
+        }
+        const missed = filters.filter(key => {
+            const active = selected.get(key)!;
+            return active.size > 0 && !values[key].some(([value]) => active.has(value));
+        });
         if (missed.length > 1) return false;
         for (const key of missed.length ? missed : filters) {
             for (const [value, label] of values[key]) if (value) options.get(key)!.set(value, label);
@@ -37,11 +46,13 @@ function filterMatrix(all: Slot[], scope: Scope) {
     });
     const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
     const choices = new Map([...options].map(([key, entries]) =>
-        [key, [...entries].sort((a, b) => byName.compare(a[1], b[1]))]));
+        [key, [
+            ...entries,
+            ...(scope[key] ?? []).filter(value => !entries.has(value)).map(value => [value, value] as const),
+        ].sort((a, b) => byName.compare(a[1], b[1])).map(([id, name]) => ({ id, name }))]));
     return { slots, choices };
 }
 
-const control = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800';
 const secondary = 'rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
 const primary = 'rounded-lg bg-brand-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-50';
 const surface = 'rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900';
@@ -134,7 +145,7 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-lg font-semibold">{confirmed ? 'Allocations' : 'Tentative Allocations'} <span className="ml-1 text-sm font-normal text-slate-600 dark:text-slate-300">{metadata.name}{readOnly && ' · View only'}</span></h2>
                     <div className="flex items-center gap-3 text-sm tabular-nums">
-                        {Object.values(scope).some(Boolean) && <button type="button" className="text-brand-primary hover:underline dark:text-rose-300" onClick={() => setScope({})}>Reset filters</button>}
+                        {filters.some(key => scope[key]?.length) && <button type="button" className="text-brand-primary hover:underline dark:text-rose-300" onClick={() => setScope({})}>Reset filters</button>}
                         {slots.length > 0 && <>
                             <progress className="hidden h-1.5 w-24 overflow-hidden rounded accent-teal-600 sm:block" aria-label="Assignments filled" max={slots.length} value={assigned} />
                             <span>{assigned} of {slots.length} filled</span>
@@ -148,16 +159,10 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
                     {[unplaced > 0 && `${unplaced} projected learners without seats`, awaitingRollover > 0 && `${awaitingRollover} learners awaiting rollover review`].filter(Boolean).join(' · ')}
                 </p>}
                 <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-5">
-                    {filters.map(filter => <label className="min-w-0 space-y-1 text-sm font-medium" key={filter}>
-                        <span>{filter}</span>
-                        <select className={control} value={scope[filter] ?? ''} onChange={event => {
-                            const value = event.target.value;
-                            setScope(previous => ({ ...previous, [filter]: value }));
-                        }}>
-                            <option value="">All</option>
-                            {choices.get(filter)?.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                        </select>
-                    </label>)}
+                    {filters.map(filter => <div key={filter}>
+                        <MultiSelectFilter label={filter} field floating emptyLabel="All" options={choices.get(filter) ?? []}
+                            selected={scope[filter] ?? []} onChange={values => setScope(previous => ({ ...previous, [filter]: values }))} />
+                    </div>)}
                 </div>
                 {error && !preview && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{error}</p>}
             </section>

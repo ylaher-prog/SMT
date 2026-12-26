@@ -8,8 +8,9 @@ export class WorkspaceCloudError extends Error {
     }
 }
 
-async function requestWorkspace<Result>(init?: RequestInit): Promise<Result> {
-    const response = await fetch(workspaceCloudPath, {
+async function requestWorkspace<Result>(setupId?: string, init?: RequestInit): Promise<Result> {
+    const path = setupId ? `${workspaceCloudPath}?setup=${encodeURIComponent(setupId)}` : workspaceCloudPath;
+    const response = await fetch(path, {
         ...init, cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(15_000),
     });
     if (response.type === 'opaqueredirect' || response.status === 401) {
@@ -22,17 +23,17 @@ async function requestWorkspace<Result>(init?: RequestInit): Promise<Result> {
     return result;
 }
 
-export async function openCloudWorkspace() {
-    const result = await requestWorkspace<{ sections: CloudSections }>();
+export async function openCloudWorkspace(setupId?: string) {
+    const result = await requestWorkspace<{ sections: CloudSections }>(setupId);
     return result.sections;
 }
 
-export async function updateCloudWorkspace(sections: CloudSections) {
+export async function updateCloudWorkspace(sections: CloudSections, setupId?: string) {
     const body = JSON.stringify({ sections });
     if (new TextEncoder().encode(body).length > cloudWorkspaceLimit) {
         throw new WorkspaceCloudError('These changes exceed the cloud sync limit. Remove large attachments and try again.', 413);
     }
-    const result = await requestWorkspace<{ versions: CloudVersions }>({
+    const result = await requestWorkspace<{ versions: CloudVersions }>(setupId, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' }, body,
     });
     return result.versions;

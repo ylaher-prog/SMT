@@ -9,11 +9,12 @@ interface MultiSelectFilterProps {
     selected: string[];
     onChange: (selected: string[]) => void;
     field?: boolean;
+    floating?: boolean;
     disabled?: boolean;
     emptyLabel?: string;
 }
 
-export default function MultiSelectFilter({ label, colourKind, options, selected, onChange, field = false, disabled = false, emptyLabel }: MultiSelectFilterProps) {
+export default function MultiSelectFilter({ label, colourKind, options, selected, onChange, field = false, floating = false, disabled = false, emptyLabel }: MultiSelectFilterProps) {
     const id = useId();
     const [open, setOpen] = useState(false);
     const [search, setSearch] = useState('');
@@ -67,7 +68,7 @@ export default function MultiSelectFilter({ label, colourKind, options, selected
                     <path d="m6 9 6 6 6-6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
             </button>
-            {field && selected.length > 0 && <ul aria-label={`Selected ${label.toLowerCase()}`} className="mt-2 flex flex-wrap gap-1.5">
+            {field && !floating && selected.length > 0 && <ul aria-label={`Selected ${label.toLowerCase()}`} className="mt-2 flex flex-wrap gap-1.5">
                 {selected.slice(0, 3).map(optionId => <li key={optionId} className="inline-flex max-w-full items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs dark:bg-slate-800">
                     <span className="truncate">{optionLabel(optionId)}</span>
                     <button type="button" disabled={disabled} onClick={() => remove(optionId)} aria-label={`Remove ${byId.get(optionId)?.name ?? optionId}`}
@@ -76,7 +77,7 @@ export default function MultiSelectFilter({ label, colourKind, options, selected
                 {selected.length > 3 && <li className="px-2 py-1 text-xs text-slate-600 dark:text-slate-300">+{selected.length - 3} more</li>}
             </ul>}
             {expanded && <div id={id} role="group" aria-label={`${label} options`}
-                className={`${field ? 'relative' : 'absolute z-30'} mt-1 w-full rounded-lg border border-slate-200 bg-white text-slate-800 shadow-lg dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100`}>
+                className={`${field && !floating ? 'relative' : 'absolute z-30 min-w-[min(13rem,100%)]'} mt-1 w-full rounded-lg border border-slate-200 bg-white text-slate-800 shadow-lg dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100`}>
                 <div className="border-b border-slate-200 p-2 dark:border-slate-700">
                     <input ref={searchInput} type="search" aria-label={`Search ${label.toLowerCase()}`} placeholder="Search options"
                         value={search} onChange={event => setSearch(event.target.value)}
