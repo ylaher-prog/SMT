@@ -3,7 +3,9 @@ import { cohortKey, withHistoricRows, generateLearnerProjection, importMasterRpR
 import { projectionSchema, type Assumption, type Cohort, type LearnerProjection, type Snapshot, type Term3Row } from '../utils/learnerProjectionSchema';
 import type { ActiveSetup } from '../utils/setupCatalogue';
 import TabButton from './TabButton';
-import HistoricLearnerNumbers from './HistoricLearnerNumbers';
+import HistoricLearnerNumbers, { historicCsvRows, type HistoricRow } from './HistoricLearnerNumbers';
+import CsvPreviewTable from './CsvPreviewTable';
+import SettingsDialog from './SettingsDialog';
 import SettingsDeleteDialog from './SettingsDeleteDialog';
 import { useSaveFeedback } from './SaveFeedback';
 
@@ -23,7 +25,8 @@ export default function LearnerProjections({ setup, onSave }: {
     const notify = useSaveFeedback();
     const [draft, setDraft] = useState<{ version: number; plan: LearnerProjection }>();
     const [busy, setBusy] = useState(false);
-    const [deleteVersion, setDeleteVersion] = useState<number>();
+    const [deletion, setDeletion] = useState<{ version: number; year?: number; rowId?: string }>();
+    const [csvImport, setCsvImport] = useState<{ version: number; filename: string; imported: HistoricRow[]; year?: number }>();
     const [message, setMessage] = useState('');
     const [search, setSearch] = useState('');
     const [tab, setTab] = useState<'raw' | 'pivot'>('raw');
@@ -40,21 +43,15 @@ export default function LearnerProjections({ setup, onSave }: {
         setDraft({ version: draft?.version ?? setup.version!, plan: { ...plan, ...changes, stage: 'draft' } });
     }
 
-    function capture(rows: Term3Row[]) {
-        edit(withHistoricRows(plan, rows));
-    }
-
     async function importFile(file: File, which: 'baseline' | 'assumptions') {
         setBusy(true);
+        setMessage('');
         try {
             if (file.size > 2 * 1024 * 1024) throw new Error('Upload a CSV under 2 MB.');
             const csv = await file.text();
             if (which === 'baseline') {
-                const imported = importMasterRpRows(csv);
-                const years = new Set(imported.map(row => row.year!));
-                const replaced = rawRows.some(row => years.has(row.year));
-                capture([...rawRows.filter(row => !years.has(row.year)), ...imported]);
-                setMessage(`${imported.length} rows from ${years.size} years ready to save.${replaced ? ' Imported years replace the existing rows for those years.' : ''}`);
+                const imported = importMasterRpRows(csv).map(row => ({ ...row, year: row.year! }));
+                setCsvImport({ filename: file.name, version: setup.version!, imported });
             } else {
                 edit({ assumptions: importPivotProjection(csv, targetYear) });
                 setMessage('CSV loaded for review. Save inputs or apply the projection to keep these changes.');
@@ -66,24 +63,41 @@ export default function LearnerProjections({ setup, onSave }: {
         } finally { setBusy(false); }
     }
 
-    async function save(stage: LearnerProjection['stage'], next = plan, successMessage?: string) {
-        const parsed = projectionSchema.safeParse({ ...next, stage });
+    async function persist(next: LearnerProjection, version: number, successMessage: string) {
+        const parsed = projectionSchema.safeParse(next);
         if (!parsed.success) {
             setMessage('Check the source year, learner counts and growth percentages before saving.');
-            return;
+            return false;
         }
         setBusy(true);
         setMessage('');
         try {
-            await onSave(setup.metadata.id, draft?.version ?? setup.version!, parsed.data);
-            setDraft(undefined);
-            notify('Learner Projections', 'saved', successMessage ?? (stage === 'tentative' ? 'Projections applied to Tentative Allocations.' : 'Projection inputs saved.'));
+            await onSave(setup.metadata.id, version, parsed.data);
+            notify('Learner Projections', 'saved', successMessage);
             return true;
         } catch (error) {
             const detail = error instanceof Error ? error.message : 'Could not save the projection.';
             setMessage(detail);
             notify('Learner Projections', 'error', detail);
+            return false;
         } finally { setBusy(false); }
+    }
+
+    async function save(stage: LearnerProjection['stage']) {
+        if (await persist({ ...plan, stage }, draft?.version ?? setup.version!,
+            stage === 'tentative' ? 'Projections applied to Tentative Allocations.' : 'Projection inputs saved.')) setDraft(undefined);
+    }
+
+    async function saveHistory(rows: HistoricRow[], successMessage: string) {
+        const savedPlan = stored ?? plan;
+        const next = withHistoricRows(savedPlan, rows);
+        if (next.stage === 'tentative' && !next.baseline.length) next.stage = 'draft';
+        const version = setup.version!;
+        if (!await persist(next, version, successMessage)) return false;
+        if (draft && draft.version === version) {
+            setDraft({ version: version + 1, plan: withHistoricRows(draft.plan, rows) });
+        }
+        return true;
     }
 
     const matches = (row: Cohort) => describe(row).toLowerCase().includes(search.trim().toLowerCase());
@@ -95,14 +109,35 @@ export default function LearnerProjections({ setup, onSave }: {
     const historicYears = [...new Set(rawRows.map(row => row.year))].sort((a, b) => b - a);
     const years = [...new Set([plan.sourceYear, ...historicYears])].sort((a, b) => b - a);
 
-    const reviewDelete = deleteVersion !== undefined;
-    const staleDelete = reviewDelete && deleteVersion !== setup.version;
-    const savedHistoryCount = stored?.term3?.length ?? stored?.baseline.length ?? 0;
+    const staleDelete = deletion && deletion.version !== setup.version;
+    const toRemove = deletion ? rawRows.filter(row => deletion.rowId ? row.id === deletion.rowId :
+        deletion.year === undefined || row.year === deletion.year) : [];
+    const removedIds = new Set(toRemove.map(row => row.id));
+    const remaining = rawRows.filter(row => !removedIds.has(row.id));
+    const removesSource = toRemove.some(row => row.year === (stored ?? plan).sourceYear);
+    const pausesTentative = stored?.stage === 'tentative' && removesSource &&
+        !withHistoricRows(stored, remaining).baseline.length;
+    const deleteTitle = deletion?.rowId ? 'Remove learner count?' :
+        deletion?.year ? `Delete historic learner numbers for ${deletion.year}?` : 'Delete all historic learner numbers?';
+    const deleteLabel = deletion?.rowId ? 'Remove count' : deletion?.year ? 'Delete selected year' : 'Delete all';
 
     async function deleteHistory() {
-        if (busy || staleDelete || !rawRows.length) return;
-        const stage = stored?.stage === 'confirmed' ? 'confirmed' : 'draft';
-        if (await save(stage, withHistoricRows(plan, []), 'All historic learner numbers deleted.')) setDeleteVersion(undefined);
+        if (busy || !deletion || staleDelete || !toRemove.length) return;
+        const message = deletion.rowId ? 'Learner count removed.' :
+            deletion.year ? `Historic learner numbers for ${deletion.year} deleted.` : 'All historic learner numbers deleted.';
+        if (await saveHistory(remaining, message)) setDeletion(undefined);
+    }
+
+    const fileYears = [...new Set<number>(csvImport?.imported.map((row: HistoricRow) => row.year))].sort((a, b) => b - a);
+    const importRows = csvImport?.imported.filter(row => csvImport.year === undefined || row.year === csvImport.year) ?? [];
+    const uploadYears = new Set(importRows.map(row => row.year));
+    const replacingYears = historicYears.filter(year => uploadYears.has(year));
+    const staleImport = csvImport && csvImport.version !== setup.version;
+
+    async function confirmHistoryImport() {
+        if (!csvImport || staleImport || busy) return;
+        const rows = [...rawRows.filter(row => !uploadYears.has(row.year)), ...importRows];
+        if (await saveHistory(rows, `Imported ${format.format(importRows.length)} historic learner records.`)) setCsvImport(undefined);
     }
     const cohortOptions = [...targets].sort(([, a], [, b]) => describe(a).localeCompare(describe(b), undefined, { numeric: true }));
     function changeBaseline(index: number, changes: Partial<Snapshot>) {
@@ -131,33 +166,23 @@ export default function LearnerProjections({ setup, onSave }: {
                 <TabButton underline tabId="raw" label="Historic Learner Numbers" activeTab={tab} setActiveTab={id => setTab(id === 'raw' ? 'raw' : 'pivot')} />
                 <TabButton underline tabId="pivot" label="Pivot Projection" activeTab={tab} setActiveTab={id => setTab(id === 'raw' ? 'raw' : 'pivot')} />
             </nav>
-            <div className="mt-4 flex flex-wrap items-end gap-3">
-                {tab === 'raw' && <>
-                <label className={action + ' cursor-pointer'}>Import Master RP
-                    <input className="sr-only" type="file" accept=".csv,text/csv" aria-label="Import Master RP" disabled={busy}
-                        onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importFile(file, 'baseline'); }} />
-                </label>
-                <a className={action} download="master-rp-template.csv" href="data:text/csv;charset=utf-8,Year%2CGrade%2CCurriculum%2CMode%2CClass%2CLearners%0D%0A">Download CSV template</a>
-                </>}
-                {tab === 'pivot' && <label className={action + ' cursor-pointer'}>Import Pivot Projection
+            {tab === 'pivot' && <div className="mt-4 flex flex-wrap items-end gap-3">
+                <label className={action + ' cursor-pointer'}>Import Pivot Projection
                     <input className="sr-only" type="file" accept=".csv,text/csv" aria-label="Import Pivot Projection" disabled={!editable}
                         onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importFile(file, 'assumptions'); }} />
-                </label>}
-                {(stored?.stage !== 'tentative' || tab === 'raw') && <button className={action} disabled={busy || !draft}
-                    onClick={() => void save(stored?.stage ?? 'draft')}>Save inputs</button>}
+                </label>
+                {stored?.stage !== 'tentative' && <button className={action} disabled={!editable || !draft} onClick={() => void save('draft')}>Save inputs</button>}
                 {draft && <button className={action} disabled={busy} onClick={() => { setDraft(undefined); setMessage(''); }}>Discard unsaved edits</button>}
-
-                {tab === 'raw' && <button className={primary} onClick={() => setTab('pivot')}>View Pivot Projection</button>}
-                {tab === 'raw' && <button type="button" className={action + ' text-red-700 dark:text-red-300'}
-                    disabled={busy || !rawRows.length} onClick={() => { setMessage(''); setDeleteVersion(draft?.version ?? setup.version); }}>Delete all</button>}
-            </div>
-            {draft && stored?.stage === 'tentative' && <p className="mt-3 text-sm">Apply the revised projection to update Tentative Allocations.</p>}
-            {message && !reviewDelete && <p role="status" className="mt-3 text-sm">{message}</p>}
-            {stored?.stage === 'confirmed' && <p className="mt-3 text-sm">Live counts will appear in Allocations once the portal source is connected.</p>}
+            </div>}
+            {tab === 'pivot' && draft && stored?.stage === 'tentative' && <p className="mt-3 text-sm">Apply the revised projection to update Tentative Allocations.</p>}
+            {message && !deletion && !csvImport && <p role="status" className="mt-3 text-sm">{message}</p>}
+            {tab === 'pivot' && stored?.stage === 'confirmed' && <p className="mt-3 text-sm">Live counts will appear in Allocations once the portal source is connected.</p>}
         </section>
 
         {tab === 'raw' && <section className={card}>
-            <HistoricLearnerNumbers rows={rawRows} sourceYear={plan.sourceYear} cohorts={[...targets.values()]} editable={!busy} onChange={capture} />
+            <HistoricLearnerNumbers rows={rawRows} sourceYear={plan.sourceYear} cohorts={[...targets.values()]}
+                busy={busy} onChange={saveHistory} onImport={file => void importFile(file, 'baseline')}
+                onDelete={(year, rowId) => { setMessage(''); setDeletion({ year, rowId, version: setup.version! }); }} />
         </section>}
         {tab === 'pivot' && <>
         <section className={card}>
@@ -240,16 +265,42 @@ export default function LearnerProjections({ setup, onSave }: {
             </div>}
         </section>
         </>}
-        {reviewDelete && <SettingsDeleteDialog title="Delete all historic learner numbers?" confirmLabel="Delete all"
-            busy={busy} onClose={() => { setDeleteVersion(undefined); setMessage(''); }} onConfirm={() => void deleteHistory()}
-            blocked={staleDelete ? 'This setup changed. Close this dialog and review the latest records before deleting.' : undefined}
-            removed={[
-                `${format.format(rawRows.length)} historic learner records across ${historicYears.length} ${historicYears.length === 1 ? 'year' : 'years'} (${historicYears.join(', ')}). This includes every year, regardless of your filter.`,
-                ...(draft && savedHistoryCount !== rawRows.length ? [`Saving this deletion also clears the ${format.format(savedHistoryCount)} currently saved records.`] : []),
-            ]}
+        {csvImport && <SettingsDialog title="Review CSV import" busy={busy} onClose={() => { setCsvImport(undefined); setMessage(''); }}>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                <p className="break-all text-sm">{csvImport.filename} · {format.format(importRows.length)} records across {uploadYears.size} {uploadYears.size === 1 ? 'year' : 'years'}</p>
+                {fileYears.length > 1 && <label className="flex items-center gap-2 text-sm font-medium">Import year
+                    <select className={field} value={csvImport.year ?? ''} disabled={busy}
+                        onChange={event => setCsvImport({ ...csvImport, year: event.target.value ? Number(event.target.value) : undefined })}>
+                        <option value="">All years in file</option>
+                        {fileYears.map(year => <option key={year} value={year}>{year}</option>)}
+                    </select>
+                </label>}
+            </div>
+            <div key={csvImport.year ?? 'all'}>
+                <CsvPreviewTable header={historicCsvRows([])[0]} rows={historicCsvRows(importRows).slice(1)} />
+            </div>
+            {replacingYears.length > 0 && <p className="mt-3 rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                This import replaces existing records for {replacingYears.join(', ')}.
+            </p>}
+            {(staleImport || message) && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">
+                {staleImport ? 'This setup changed. Open the CSV again to review the latest records.' : message}
+            </p>}
+            <div className="mt-4 flex justify-end gap-2">
+                <button type="button" className={action} disabled={busy} onClick={() => { setCsvImport(undefined); setMessage(''); }}>Cancel</button>
+                <button type="button" className={primary} disabled={busy || staleImport} onClick={() => void confirmHistoryImport()}>{busy ? 'Saving…' : 'Confirm import'}</button>
+            </div>
+        </SettingsDialog>}
+        {deletion && <SettingsDeleteDialog title={deleteTitle} confirmLabel={deleteLabel}
+            busy={busy} onClose={() => { setDeletion(undefined); setMessage(''); }} onConfirm={() => void deleteHistory()}
+            blocked={staleDelete || !toRemove.length ? 'This setup changed. Close this dialog and review the latest records before deleting.' : undefined}
+            removed={[deletion.rowId
+                ? `One historic learner record for ${toRemove[0]?.year ?? 'the selected year'}.`
+                : deletion.year
+                    ? `${format.format(toRemove.length)} historic learner records for ${deletion.year}, covering all grades, curricula and modes in that year.`
+                    : `${format.format(toRemove.length)} historic learner records across ${historicYears.length} ${historicYears.length === 1 ? 'year' : 'years'} (${historicYears.join(', ')}). This includes every year, regardless of your filters.`]}
             linked={[
-                'Historic counts will be removed from Pivot Projection.',
-                ...(stored?.stage === 'tentative' ? ['Tentative Allocations will pause projected learner counts until a new projection is applied.'] : []),
+                ...(removesSource ? ['The deleted counts will be removed from the current Pivot Projection source year.'] : []),
+                ...(pausesTentative ? ['Tentative Allocations will pause projected learner counts until a new projection is applied.'] : []),
             ]} error={message} />}
     </div>;
 }
