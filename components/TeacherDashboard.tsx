@@ -3,6 +3,7 @@ import type { Teacher, TeacherWorkload, TimetableHistoryEntry, TimeGrid, Academi
 import { ArrowRightOnRectangleIcon } from './Icons';
 import TeacherTimetableViewer from './TeacherTimetableViewer';
 import StatusTag from './StatusTag';
+import { WorkspaceFilters, WorkspaceFocus, WorkspaceFocusButton, useWorkspaceFocusPreference } from './WorkspaceFocus';
 
 interface TeacherDashboardProps {
     currentUser: Teacher;
@@ -21,15 +22,19 @@ interface TeacherDashboardProps {
 const TeacherDashboard: React.FC<TeacherDashboardProps> = (props) => {
     const { currentUser, onLogout, workload, timetableHistory, timeGrids, academicStructure, leaveRequests, observations, parentQueries, classGroups, allocations } = props;
     
+    const [focused, setFocused] = useWorkspaceFocusPreference();
     const totalMaxPeriods = Object.values(currentUser.maxPeriodsByMode || {}).reduce((a, b) => a + b, 0);
 
     return (
+        <WorkspaceFocus.Provider value={focused}>
         <div className="min-h-screen bg-brand-bg dark:bg-brand-navy font-sans text-brand-text-dark dark:text-gray-300">
-            <header className="bg-white dark:bg-slate-800/50 shadow-sm p-4 flex justify-between items-center">
+            <header className={`flex items-center justify-between gap-2 bg-white shadow-sm dark:bg-slate-800/50 ${focused ? "p-2" : "p-4"}`}>
                 <div>
                     <h1 className="text-xl font-bold text-brand-navy dark:text-white">Welcome, {currentUser.fullName}</h1>
-                    <p className="text-sm text-brand-text-light dark:text-gray-400">Your Personal Dashboard</p>
+                    {!focused && <p className="text-sm text-brand-text-light dark:text-gray-400">Your Personal Dashboard</p>}
                 </div>
+                <div className="flex shrink-0 items-center gap-2">
+                <WorkspaceFocusButton focused={focused} onToggle={() => setFocused(value => !value)} />
                 <button
                   onClick={onLogout}
                   className="flex items-center gap-2 px-4 py-2 text-sm font-semibold text-gray-700 bg-white border border-gray-300 rounded-md shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-primary dark:bg-slate-700 dark:text-gray-200 dark:border-slate-600 dark:hover:bg-slate-600"
@@ -37,9 +42,11 @@ const TeacherDashboard: React.FC<TeacherDashboardProps> = (props) => {
                   <ArrowRightOnRectangleIcon className="w-4 h-4" />
                   Logout
                 </button>
+                </div>
             </header>
 
-            <main className="p-6 space-y-6">
+            <main className={focused ? "space-y-2 p-2 sm:p-3" : "space-y-6 p-6"}>
+                <WorkspaceFilters label="Workload summary">
                 {/* Workload KPIs */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                     <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl shadow-sm">
@@ -56,8 +63,10 @@ const TeacherDashboard: React.FC<TeacherDashboardProps> = (props) => {
                     </div>
                 </div>
 
+                </WorkspaceFilters>
+
                 {/* Timetable */}
-                <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl shadow-sm">
+                <div className={`rounded-xl bg-white shadow-sm dark:bg-slate-800/50 ${focused ? "p-3" : "p-6"}`}>
                      <h3 className="text-lg font-semibold text-brand-text-dark dark:text-white mb-4">Your Timetable</h3>
                      <TeacherTimetableViewer
                         teacher={currentUser}
@@ -69,6 +78,7 @@ const TeacherDashboard: React.FC<TeacherDashboardProps> = (props) => {
                      />
                 </div>
 
+                <WorkspaceFilters label="Monitoring, leave and parent queries">
                 {/* Other Info */}
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                     <div className="bg-white dark:bg-slate-800/50 p-6 rounded-xl shadow-sm">
@@ -108,8 +118,10 @@ const TeacherDashboard: React.FC<TeacherDashboardProps> = (props) => {
                         </ul>
                     </div>
                 </div>
+                </WorkspaceFilters>
             </main>
         </div>
+        </WorkspaceFocus.Provider>
     );
 };
 

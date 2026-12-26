@@ -236,7 +236,7 @@ const Allocations = ({
         setFilters(previous => ({ ...previous, [name]: selectedValues }));
 
     return (
-        <div className="mx-auto max-w-screen-2xl space-y-4">
+        <div className="workspace-page mx-auto max-w-screen-2xl space-y-4">
             {!(sharedYear && !canEdit) && (
                 <nav aria-label="Allocation views" className="inline-flex flex-wrap rounded-lg bg-slate-100 p-1 dark:bg-slate-800/50">
                     <TabButton label="Allocation Builder" tabId="builder" activeTab={activeView} setActiveTab={() => setActiveTab('builder')} />

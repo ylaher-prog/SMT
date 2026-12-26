@@ -109,3 +109,25 @@ function refreshIfDue(){if((!sourceIsDirect||sheetConnection.isConnected())&&doc
 setInterval(refreshIfDue,1000);
 document.addEventListener('visibilitychange',refreshIfDue);
 window.addEventListener('focus',refreshIfDue);
+
+
+const focusWorkspace = $('focusWorkspace');
+const analyticsFilters = $('analyticsFilters');
+function showAnalyticsFilters(expanded) {
+ document.body.classList.toggle('analytics-filters-open', expanded);
+ analyticsFilters.setAttribute('aria-expanded', String(expanded));
+}
+function setWorkspaceFocus(focused) {
+ document.body.classList.toggle('analytics-focus', focused);
+ focusWorkspace.setAttribute('aria-pressed', String(focused));
+ focusWorkspace.textContent = focused ? 'Restore' : 'Maximise';
+ analyticsFilters.hidden = !focused;
+ showAnalyticsFilters(false);
+}
+try { setWorkspaceFocus(sessionStorage.getItem('smt.workspace-focus') === 'on'); } catch { /* Storage is optional. */ }
+focusWorkspace.addEventListener('click', () => {
+ const focused = focusWorkspace.getAttribute('aria-pressed') !== 'true';
+ setWorkspaceFocus(focused);
+ try { sessionStorage.setItem('smt.workspace-focus', focused ? 'on' : 'off'); } catch { /* Storage is optional. */ }
+});
+analyticsFilters.addEventListener('click', () => showAnalyticsFilters(analyticsFilters.getAttribute('aria-expanded') !== 'true'));

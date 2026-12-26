@@ -1,3 +1,4 @@
+import { WorkspaceFilters } from './WorkspaceFocus';
 import { curriculumColourKey, updateCurriculum } from '../utils/curriculumCodes';
 import DepartmentSubjectPicker from './DepartmentSubjectPicker';
 import { academicAllocationsChanged, academicSetupChanged, defaultSetupId, localSetupKey, readLocalSetup, type SetupMetadata } from '../utils/setupCatalogue';
@@ -587,6 +588,7 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramm
                         setRecentGrades(new Set());
                     }
                 }} />}
+            <WorkspaceFilters label="Search and filters" count={activeFilters + (term ? 1 : 0)}>
             <div className="flex flex-wrap items-end gap-2 border-y border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/60">
                 <label className="min-w-40 grow basis-44 text-xs font-medium">Search
                     <input type="search" placeholder={`Search ${title.toLowerCase()}`} className={`mt-1 ${tableInput}`}
@@ -609,6 +611,7 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramm
                     </label>
                 ))}
             </div>}
+            </WorkspaceFilters>
             {actions && <div className="border-b border-slate-200 px-4 py-3 dark:border-slate-700">{actions}</div>}
             {(editor || entryToRemove) && <SettingsDialog compact={isBaseItem(name) || Boolean(removalImpact)} busy={busy || removing}
                 title={removalImpact ? `Remove ${removalImpact.label}?` : `${editor?.index === -1 ? 'New' : 'Edit'} ${recordLabel}`}

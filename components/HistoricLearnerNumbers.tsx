@@ -1,3 +1,4 @@
+import { WorkspaceFilters } from './WorkspaceFocus';
 import { useRef, useState } from 'react';
 import { aggregateTerm3, cohortKey } from '../utils/learnerProjections';
 import SoftDropdown from './SoftDropdown';
@@ -117,6 +118,7 @@ export default function HistoricLearnerNumbers({ rows, sourceYear, cohorts, busy
             <button type="button" className={action} disabled={busy || !chosenYear} onClick={() => onDelete(Number(chosenYear))} aria-haspopup="dialog">Delete selected year</button>
             <button type="button" className={action} disabled={busy || !rows.length} onClick={() => onDelete()} aria-haspopup="dialog">Delete all</button>
         </div>
+        <WorkspaceFilters label="Filters" count={Object.values(activeFilters).filter(Boolean).length}>
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
             {historyFilters.map(([key, label]) => <div key={key} className="min-w-0 space-y-1 text-sm font-medium">
                 <span>{label}</span>
@@ -126,6 +128,7 @@ export default function HistoricLearnerNumbers({ rows, sourceYear, cohorts, busy
                         ...(options.get(key) ?? []).map(value => ({ value, label: value }))]} />
             </div>)}
         </div>
+        </WorkspaceFilters>
         <p className="mt-3 text-sm tabular-nums text-slate-600 dark:text-slate-300">
             {visible.length === rows.length ? format.format(rows.length) : `${format.format(visible.length)} of ${format.format(rows.length)}`} records
             {total !== undefined && ` · ${format.format(total)} learners for ${chosenYear}`}
@@ -160,7 +163,7 @@ export default function HistoricLearnerNumbers({ rows, sourceYear, cohorts, busy
             </div>
         </form>
         </SettingsDialog>}
-        <div className="mt-3 max-h-[30rem] overflow-auto rounded-lg border border-slate-200 dark:border-slate-700" tabIndex={0} role="region" aria-label="Historic learner numbers table">
+        <div className="mt-3 max-h-[var(--workspace-table-height,30rem)] overflow-auto rounded-lg border border-slate-200 dark:border-slate-700" tabIndex={0} role="region" aria-label="Historic learner numbers table">
             <table aria-label="Historic learner numbers" className="w-full min-w-[39rem] border-separate border-spacing-0 text-sm">
                 <thead className="sticky top-0 z-[1] bg-brand-navy text-left text-white"><tr>
                     {columns.map(([key, label]) => <th key={key} scope="col" className={key === 'learners' ? 'text-right' : ''}

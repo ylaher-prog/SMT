@@ -1,3 +1,17 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+.workspace-focus .workspace-page {
+  max-width: none;
+}
+
+.workspace-hide-table-filters thead > tr:has(.workspace-table-filter) {
+  display: none;
+}
+.workspace-table-filter-toggle {
+  display: none;
+}
+.workspace-focus:has(main thead .workspace-table-filter) .workspace-table-filter-toggle {
+  display: inline-flex;
+}

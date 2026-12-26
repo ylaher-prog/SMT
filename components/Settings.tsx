@@ -1,3 +1,4 @@
+import { useWorkspaceFocus } from './WorkspaceFocus';
 import { AcademicColourLabel } from './AcademicColours';
 
 
@@ -78,6 +79,7 @@ type AcademicSubTab = 'baseItems' | 'subjects' | 'cpdCourses' | 'classGroups' | 
 type GeneralSubTab = 'email' | 'notifications' | 'system';
 
 const Settings: React.FC<SettingsProps> = (props) => {
+  const focused = useWorkspaceFocus();
   const { 
     teachers, setTeachers, 
     academicStructure, setAcademicStructure, 
@@ -207,7 +209,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
   [permissions]);
 
   return (
-    <div className="mx-auto max-w-[100rem] space-y-5">
+    <div className={focused ? 'space-y-2' : 'mx-auto max-w-[100rem] space-y-4'}>
       <nav aria-label="Settings sections" className="flex flex-wrap gap-x-3 border-b border-slate-200 dark:border-slate-700">
         {canViewAcademicSetup && <TabButton underline tabId="academicSetup" label="Academic Setup" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
         {props.learnerProjections && <TabButton underline tabId="projections" label="Learner Projections" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}

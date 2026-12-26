@@ -2,12 +2,17 @@ import { useAcademicColour } from './AcademicColours';
 import React, { useState, useRef, useEffect } from 'react';
 import { BellIcon, PencilSquareIcon, SunIcon, MoonIcon } from './Icons';
 import type { Teacher, AcademicStructure, Notification, Permission, PhaseStructure, Tenant } from '../types';
+import { WorkspaceFilters, WorkspaceFocusButton } from './WorkspaceFocus';
 import EditProfileModal from './EditProfileModal';
 import NotificationCenter from './NotificationCenter';
 import { hasPermission } from '../permissions';
 
 interface HeaderProps {
     pageTitle: string;
+    focused: boolean;
+    tableFilters: boolean;
+    onToggleTableFilters: () => void;
+    onToggleFocus: () => void;
     currentUser: Teacher;
     sandboxProfile?: { name: string; role?: string };
     showAcademicFilters: boolean;
@@ -65,10 +70,15 @@ const Header: React.FC<HeaderProps> = (props) => {
 
   return (
     <>
-      <header className={`shrink-0 border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-700 dark:bg-slate-900 sm:px-6 ${props.hideAcademicYear ? 'sm:flex sm:items-center sm:justify-between sm:gap-4' : ''}`}>
+      <header className={`shrink-0 border-b border-slate-200 bg-white ${props.focused ? 'px-3 py-1.5' : 'px-4 py-3 sm:px-6'} dark:border-slate-700 dark:bg-slate-900 ${props.hideAcademicYear && !props.focused ? 'sm:flex sm:items-center sm:justify-between sm:gap-4' : ''}`}>
         <div className="flex grow items-center justify-between gap-3">
-          <h1 className={`${props.settings ? 'text-3xl' : 'text-2xl'} font-bold tracking-tight text-brand-text-dark dark:text-white`}>{pageTitle}</h1>
+          <h1 className={`${props.focused ? 'truncate text-lg' : props.settings ? 'text-3xl' : 'text-2xl'} font-bold tracking-tight text-brand-text-dark dark:text-white`}>{pageTitle}</h1>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+            <WorkspaceFocusButton focused={props.focused} onToggle={props.onToggleFocus} />
+            {props.focused && <button type="button" aria-pressed={props.tableFilters}
+              className="workspace-table-filter-toggle rounded-md border border-slate-300 px-2 py-1.5 text-xs dark:border-slate-600"
+              onClick={props.onToggleTableFilters}>{props.tableFilters ? 'Hide table filters' : 'Table filters'}</button>}
+            {!props.focused && <>
             {props.saveLabel && <span className="hidden items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-200 md:inline-flex">
               <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-500" />{props.saveLabel}
             </span>}
@@ -107,9 +117,11 @@ const Header: React.FC<HeaderProps> = (props) => {
                 </div>
               )}
             </div>
+            </>}
           </div>
         </div>
-        {!props.settings && (!props.hideAcademicYear || availableTenants.length > 1) && <div className={`mt-3 flex flex-wrap gap-x-3 gap-y-2 ${props.hideAcademicYear ? 'sm:mt-0' : ''}`}>
+        {!props.settings && (!props.hideAcademicYear || availableTenants.length > 1) && <WorkspaceFilters label="School and filters">
+          <div className={`mt-3 flex flex-wrap gap-x-3 gap-y-2 ${props.hideAcademicYear && !props.focused ? 'sm:mt-0' : ''}`}>
           {availableTenants.length > 1 && (
             <label className={`${props.hideAcademicYear ? 'flex items-center gap-2' : 'grid gap-1'} text-xs font-medium text-brand-text-light dark:text-slate-300`}>
               School
@@ -149,7 +161,7 @@ const Header: React.FC<HeaderProps> = (props) => {
               </label>
             </>
           )}
-        </div>}
+        </div></WorkspaceFilters>}
       </header>
       {isEditProfileOpen && <EditProfileModal isOpen onClose={() => setEditProfileOpen(false)} currentUser={currentUser} setTeachers={setTeachers} />}
       {isNotificationCenterOpen && (

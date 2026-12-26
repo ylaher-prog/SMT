@@ -1,3 +1,4 @@
+import { WorkspaceFilters } from './WorkspaceFocus';
 
 import React, { useState, useMemo } from 'react';
 import type { Teacher, Observation, AcademicStructure, PhaseStructure, MonitoringTemplate, Permission, ClassGroup, TeacherAllocation, Subject } from '../types';
@@ -127,6 +128,7 @@ const Monitoring: React.FC<MonitoringProps> = (props) => {
                 </nav>
             </div>
             
+            <WorkspaceFilters label="Monitoring filters" count={filters.phases.length + filters.teachers.length + filters.classGroups.length + filters.subjects.length}>
             <div className="bg-white dark:bg-slate-800/50 p-4 rounded-xl shadow-sm">
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                      <MultiSelectFilter label="Phases" colourKind="phase" options={phaseStructures.map(p => ({id: p.id, name: p.phase}))} selected={filters.phases} onChange={s => handleFilterChange('phases', s)} />
@@ -135,6 +137,7 @@ const Monitoring: React.FC<MonitoringProps> = (props) => {
                      <MultiSelectFilter label="Subjects" options={academicStructure.subjects.map(s => ({id: s.id, name: s.name}))} selected={filters.subjects} onChange={s => handleFilterChange('subjects', s)} />
                 </div>
             </div>
+            </WorkspaceFilters>
 
             <div>
                 {renderContent()}

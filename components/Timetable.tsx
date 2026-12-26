@@ -4,6 +4,7 @@ import { AcademicColourLabel, useAcademicPalette } from './AcademicColours';
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import type { TimeGrid, TimeConstraint, GeneratedTimetable, Teacher, ClassGroup, TeacherAllocation, AcademicStructure, TimetablePeriod, GeneratedSlot, Subject, TimetableHistoryEntry, Conflict, LessonDefinition, Permission } from '../types';
 import TabButton from './TabButton';
+import { useWorkspaceFocus, WorkspaceFilters } from './WorkspaceFocus';
 import { PlusIcon, TrashIcon, XMarkIcon, SparklesIcon, PencilIcon, ArrowDownTrayIcon, CheckIcon, CheckCircleIcon, InformationCircleIcon, LightBulbIcon } from './Icons';
 import { getSubjectPeriods } from '../utils';
 import { SubjectCategory } from '../types';
@@ -1355,6 +1356,7 @@ const GeneratorComponent: React.FC<TimetableProps & { setActiveTab: (tab: Timeta
 };
 
 const ViewerComponent: React.FC<TimetableProps> = (props) => {
+    const focused = useWorkspaceFocus();
     const { timetableHistory, setTimetableHistory, teachers, classGroups, academicStructure, timeGrids, allocations, permissions } = props;
     
     const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(timetableHistory[0]?.id || null);
@@ -1456,8 +1458,9 @@ const ViewerComponent: React.FC<TimetableProps> = (props) => {
     const targetList = viewMode === 'class' ? classGroups : teachers;
 
     return (
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-            <div className="lg:col-span-1 bg-white dark:bg-slate-800/50 p-6 rounded-xl shadow-sm">
+        <div className={focused ? 'grid min-w-0 gap-2' : 'grid grid-cols-1 gap-6 lg:grid-cols-4'}>
+            <WorkspaceFilters label="Timetable history">
+            <div className={focused ? 'rounded-lg bg-white p-3 dark:bg-slate-800/50' : 'lg:col-span-1 bg-white dark:bg-slate-800/50 p-6 rounded-xl shadow-sm'}>
                 <h3 className="text-lg font-semibold">Viewer & History</h3>
                 <div className="mt-4">
                     <label className="text-sm font-semibold">History</label>
@@ -1504,7 +1507,9 @@ const ViewerComponent: React.FC<TimetableProps> = (props) => {
                     </div>
                 )}
             </div>
-            <div className="lg:col-span-3 bg-white dark:bg-slate-800/50 p-6 rounded-xl shadow-sm">
+            </WorkspaceFilters>
+            <div className={focused ? 'min-w-0 rounded-lg bg-white p-2 dark:bg-slate-800/50' : 'min-w-0 lg:col-span-3 bg-white dark:bg-slate-800/50 p-6 rounded-xl shadow-sm'}>
+                <WorkspaceFilters label="Timetable view filters">
                 <div className="flex flex-col sm:flex-row justify-between items-center mb-4">
                     <div className="p-1 bg-gray-100 dark:bg-slate-700/50 rounded-lg flex gap-1">
                         <button onClick={() => setViewMode('class')} className={`px-3 py-1 text-sm font-medium rounded-md ${viewMode === 'class' ? 'bg-brand-primary text-white' : 'text-gray-600 dark:text-gray-300'}`}>Class View</button>
@@ -1514,8 +1519,9 @@ const ViewerComponent: React.FC<TimetableProps> = (props) => {
                          {targetList.map(item => <option key={item.id} value={item.id}>{viewMode === 'class' ? (item as ClassGroup).name : (item as Teacher).fullName}</option>)}
                     </select>
                 </div>
+                </WorkspaceFilters>
                 {activeTimetableData && displayGrid && displayTimetable ? (
-                    <div className="overflow-x-auto border dark:border-slate-700 rounded-lg">
+                    <div className="mt-2 max-h-[var(--workspace-table-height,none)] overflow-auto rounded-lg border dark:border-slate-700">
                         <table className="min-w-full border-collapse text-xs text-center">
                             <thead>
                                 <tr className="bg-gray-50 dark:bg-slate-700/50">

@@ -11,3 +11,21 @@
 .sheet-connection details p{font-size:.9rem}
 .header-actions{flex-wrap:wrap}
 @font-face{font-family:"League Spartan";src:url("/fonts/LeagueSpartan.ttf") format("truetype");font-weight:100 900;font-display:swap}
+
+
+.analytics-focus .shell { margin-left: 0; }
+.analytics-focus main { max-width: none; padding: 12px; }
+.analytics-focus header { height: auto; min-height: 0; padding: 8px 12px; }
+.analytics-focus .header-actions { gap: 6px; }
+.analytics-focus .header-actions > * { padding: 6px 9px; }
+.analytics-focus .intro { margin-bottom: 12px; }
+.analytics-focus .intro .eyebrow,
+.analytics-focus .intro h1 + p,
+.analytics-focus .sidebar .brand,
+.analytics-focus .sidebar .side-foot,
+.analytics-focus .sidebar .nav-label { display: none; }
+.analytics-focus .sidebar { position: static; width: auto; padding: 4px 12px; }
+.analytics-focus #nav { display: flex; gap: 4px; overflow-x: auto; }
+.analytics-focus .nav-item { flex: none; width: auto; white-space: nowrap; }
+.analytics-focus:not(.analytics-filters-open) .sidebar,
+.analytics-focus:not(.analytics-filters-open) .filters { display: none; }

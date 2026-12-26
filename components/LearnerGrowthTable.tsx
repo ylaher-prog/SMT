@@ -132,7 +132,7 @@ export default function LearnerGrowthTable({ rawRows, results, plan, search, edi
     const availableGroups = groups.filter(group => group.columns.length > 0);
     const visibleGroups = availableGroups.filter(group => !collapsed.includes(group.id));
     const columnCount = 4 + visibleGroups.reduce((sum, group) => sum + group.columns.length, 0);
-    function subtotal(title: string, entries: typeof rows, strong = false) {
+    function subtotal(title: string, entries: typeof rows, strong = false, grand = false) {
         const result = totals(entries, years);
         const h = new Map(years.map((year, index) => [year, result.history[index]]));
         const numbers: Record<ColumnGroup, string[]> = {
@@ -148,7 +148,7 @@ export default function LearnerGrowthTable({ rawRows, results, plan, search, edi
         return <tr className={strong ? 'bg-slate-100 font-semibold dark:bg-slate-800' : 'bg-slate-50 font-medium dark:bg-slate-800/60'}>
             <th colSpan={4} scope="row" className="sticky left-0 bg-inherit px-3 py-1.5 text-left">{title}</th>
             {visibleGroups.flatMap(group => numbers[group.id].map((entry, index) =>
-                <td key={`${group.id}-${index}`} className={group.id === 'rollover' ? rolloverCell + ' text-right' : cell}>{entry}</td>))}
+                <td key={`${group.id}-${index}`} aria-label={grand && group.id === 'manual' && index === 4 ? `${entry} projected learners` : undefined} className={group.id === 'rollover' ? rolloverCell + ' text-right' : cell}>{entry}</td>))}
         </tr>;
     }
 
@@ -174,7 +174,7 @@ export default function LearnerGrowthTable({ rawRows, results, plan, search, edi
             })}
         </div>
       </div>
-      <div id={worksheetId} ref={viewport} className="max-h-[34rem] overflow-auto rounded-lg border border-slate-200 dark:border-slate-700" tabIndex={0} role="region" aria-label="Learner growth worksheet">
+      <div id={worksheetId} ref={viewport} className="max-h-[var(--workspace-table-height,calc(100dvh-16rem))] overflow-auto rounded-lg border border-slate-200 dark:border-slate-700" tabIndex={0} role="region" aria-label="Learner growth worksheet">
         <table aria-label="Learner growth worksheet" className="w-max min-w-full border-separate border-spacing-0 text-xs tabular-nums">
             <thead className="sticky top-0 z-10 bg-white dark:bg-slate-900">
                 <tr className="text-sm">
@@ -242,7 +242,7 @@ export default function LearnerGrowthTable({ rawRows, results, plan, search, edi
                     </Fragment>)}
                     {subtotal(`${curriculum} total`, [...grades.values()].flat(), true)}
                 </Fragment>)}
-                {rows.length ? subtotal('Grand total', rows, true) : <tr><td colSpan={columnCount} className="p-5 text-center">No cohorts to display.</td></tr>}
+                {rows.length ? subtotal('Grand total', rows, true, true) : <tr><td colSpan={columnCount} className="p-5 text-center">No cohorts to display.</td></tr>}
             </tbody>
         </table>
       </div>

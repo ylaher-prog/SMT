@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import Sidebar, { pageTitles } from './Sidebar';
 import { Bars3Icon, XMarkIcon } from './Icons';
 import Header from './Header';
+import { WorkspaceFocus, useWorkspaceFocusPreference } from './WorkspaceFocus';
 import { SaveNotifications } from './SaveFeedback';
 // FIX: Import Notification type
 import type { Page, Teacher, AcademicStructure, Notification, PhaseStructure, Tenant } from '../types';
@@ -46,12 +47,15 @@ interface LayoutProps {
 const Layout: React.FC<LayoutProps> = (props) => {
   const { children, activePage, setActivePage, currentUser, setTeachers, isDarkMode, setIsDarkMode, academicStructure, phaseStructures, currentAcademicYear, activeSetupName, setCurrentAcademicYear, permissions, notifications, onUpdateNotifications, selectedPhaseId, setSelectedPhaseId, selectedCurriculum, setSelectedCurriculum, selectedMode, setSelectedMode, tenants, currentTenantId, setCurrentTenantId } = props;
   const [navigationOpen, setNavigationOpen] = useState(false);
+  const [tableFilters, setTableFilters] = useState(false);
+  const [focused, setFocused] = useWorkspaceFocusPreference();
+  const showWorkspaceStatus = !focused || ['offline', 'error', 'conflict'].includes(props.workspaceSave?.status ?? '');
   const settings = activePage === 'settings';
   const matrix = activePage === 'allocations' && Boolean(activeSetupName);
 
-  return (
-    <div className="flex h-dvh flex-col bg-brand-bg font-sans text-brand-text-dark dark:bg-brand-navy dark:text-gray-300 lg:flex-row">
-      <div className="flex items-center justify-between bg-brand-navy px-4 py-2 text-white lg:hidden">
+  return (<WorkspaceFocus.Provider value={focused}>
+    <div className={`flex h-dvh flex-col bg-brand-bg font-sans text-brand-text-dark dark:bg-brand-navy dark:text-gray-300 lg:flex-row ${focused ? `workspace-focus ${tableFilters ? '' : 'workspace-hide-table-filters'}` : ''}`}>
+      {!focused && <div className="flex items-center justify-between bg-brand-navy px-4 py-2 text-white lg:hidden">
         <span className="font-semibold">SMT <span className="ml-1 text-sm font-normal text-slate-300">QOA</span></span>
         <button
           type="button"
@@ -63,8 +67,8 @@ const Layout: React.FC<LayoutProps> = (props) => {
         >
           {navigationOpen ? <XMarkIcon className="h-5 w-5" /> : <Bars3Icon className="h-5 w-5" />}
         </button>
-      </div>
-      <Sidebar
+      </div>}
+      {!focused && <Sidebar
         activePage={activePage}
         setActivePage={page => {
           setActivePage(page);
@@ -72,10 +76,14 @@ const Layout: React.FC<LayoutProps> = (props) => {
         }}
         permissions={permissions}
         mobileOpen={navigationOpen}
-      />
+      />}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <Header
           pageTitle={pageTitles[activePage]}
+          focused={focused}
+          tableFilters={tableFilters}
+          onToggleTableFilters={() => setTableFilters(value => !value)}
+          onToggleFocus={() => { setNavigationOpen(false); setTableFilters(false); setFocused(value => !value); }}
           currentUser={currentUser}
           sandboxProfile={props.sandboxProfile}
           settings={settings}
@@ -104,7 +112,7 @@ const Layout: React.FC<LayoutProps> = (props) => {
           currentTenantId={currentTenantId}
           setCurrentTenantId={setCurrentTenantId}
         />
-        {(!settings || props.workspaceSave?.status === 'conflict') && <div className="border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100 sm:px-6">
+        {showWorkspaceStatus && (!settings || ['offline', 'error', 'conflict'].includes(props.workspaceSave?.status ?? '')) && <div className="border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100 sm:px-6">
           <strong className="mr-2 font-semibold">Sandbox</strong><span>{activePage === 'learner-analytics' ? 'Learner Analytics access' :
             matrix ? 'Academic allocations' : props.sharedSchool && (activePage === 'allocations' || activePage === 'dashboard') ? '2026 Senior Phase workspace' : 'Sample data.'}</span>
           {props.workspaceSave && <span aria-live="polite" className="ml-3">
@@ -123,13 +131,13 @@ const Layout: React.FC<LayoutProps> = (props) => {
             }}>Keep this browser’s edits</button>
           </div>}
         </div>}
-        <main className={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto ${matrix ? 'p-3 sm:p-4' : 'p-4 sm:p-6 lg:p-8'} ${settings ? 'dark:bg-slate-950 lg:pt-4' : ''}`}>
+        <main className={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto ${focused ? 'p-2 sm:p-3 [--workspace-table-height:max(20rem,calc(100dvh-13rem))]' : matrix ? 'p-3 sm:p-4' : 'p-4 sm:p-6 lg:p-8'} ${settings ? 'dark:bg-slate-950' : ''} ${settings && !focused ? 'lg:pt-4' : ''}`}>
           {children}
         </main>
         <SaveNotifications />
       </div>
     </div>
-  );
+  </WorkspaceFocus.Provider>);
 };
 
 export default Layout;

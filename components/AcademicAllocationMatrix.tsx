@@ -1,3 +1,4 @@
+import { WorkspaceFilters } from './WorkspaceFocus';
 import MultiSelectFilter from './MultiSelectFilter';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { academicAllocationModel, allocateProgrammes, type AcademicAllocationChange } from '../utils/allocation2027';
@@ -159,12 +160,14 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
                 {(unplaced > 0 || awaitingRollover > 0) && <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">
                     {[unplaced > 0 && `${unplaced} projected learners without seats`, awaitingRollover > 0 && `${awaitingRollover} learners awaiting rollover review`].filter(Boolean).join(' · ')}
                 </p>}
+                <WorkspaceFilters label="Allocation filters" count={filters.reduce((total, key) => total + (scope[key]?.length ?? 0), 0)}>
                 <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-5">
                     {filters.map(filter => <div key={filter}>
                         <MultiSelectFilter label={filter} field floating emptyLabel="All" options={choices.get(filter) ?? []}
                             selected={scope[filter] ?? []} onChange={values => setScope(previous => ({ ...previous, [filter]: values }))} />
                     </div>)}
                 </div>
+                </WorkspaceFilters>
                 {error && !preview && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{error}</p>}
             </section>
             {slots.length ? <AllocationGrid slots={slots} curriculumKeys={curriculumKeys} model={model} readOnly={readOnly} busy={busy} save={save} /> :

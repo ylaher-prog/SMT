@@ -222,31 +222,15 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
     const total = preview.rows.reduce((sum, row) => sum + row.projected, 0);
     const unplaced = preview.rows.reduce((sum, row) => sum + row.unplaced, 0);
 
-    return <div className="space-y-4">
-        <section className={card}>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                    <h2 className="text-xl font-semibold">Learner Projections</h2>
-                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{setup.metadata.name} · {activeAllocationPlan?.stage === 'confirmed' ? 'Allocations confirmed' : activeAllocationPlan?.stage === 'tentative' ? 'Projections applied' : 'Draft'}</p>
-                </div>
-                {tab === 'pivot' && <input className={field} type="search" aria-label="Filter projection rows" placeholder="Search cohorts" value={search} onChange={event => setSearch(event.target.value)} />}
-            </div>
-            <nav aria-label="Learner projection tabs" className="mt-4 flex flex-wrap gap-x-3 border-b border-slate-200 dark:border-slate-700">
+    return <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 border-b border-slate-200 dark:border-slate-700">
+            <nav aria-label="Learner projection tabs" className="flex flex-wrap gap-x-2">
                 <TabButton underline tabId="raw" label="Historic Learner Numbers" activeTab={tab} setActiveTab={id => setTab(id === 'raw' ? 'raw' : 'pivot')} />
                 <TabButton underline tabId="pivot" label="Learner Growth" activeTab={tab} setActiveTab={id => setTab(id === 'raw' ? 'raw' : 'pivot')} />
             </nav>
-            {tab === 'pivot' && <div className="mt-4 flex flex-wrap items-end gap-3">
-                <label className={action + ' cursor-pointer'}>Import Pivot Projection CSV
-                    <input className="sr-only" type="file" accept=".csv,text/csv" aria-label="Import Pivot Projection" disabled={!editable}
-                        onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importFile(file, 'assumptions'); }} />
-                </label>
-                {stored?.stage !== 'tentative' && stored?.stage !== 'confirmed' && <button className={action} disabled={!editable || !draft} onClick={() => void save('draft')}>Save inputs</button>}
-                {draft && <button className={action} disabled={busy} onClick={() => { setDraft(undefined); setMessage(''); }}>Discard unsaved edits</button>}
-            </div>}
-            {tab === 'pivot' && draft && stored?.stage === 'tentative' && <p className="mt-3 text-sm">Apply the revised projection to update Tentative Allocations.</p>}
-            {message && !deletion && !csvImport && !reviewApply && <p role="status" className="mt-3 text-sm">{message}</p>}
-            {tab === 'pivot' && stored?.stage === 'confirmed' && <p className="mt-3 text-sm">Live counts will appear in Allocations once the portal source is connected.</p>}
-        </section>
+            <span className="text-xs text-slate-600 dark:text-slate-300">{setup.metadata.name} · {activeAllocationPlan?.stage === 'confirmed' ? 'Allocations confirmed' : activeAllocationPlan?.stage === 'tentative' ? 'Projections applied' : 'Draft'}</span>
+        </div>
+        {message && !deletion && !csvImport && !reviewApply && <p role="status" className="text-sm">{message}</p>}
 
         {tab === 'raw' && <section className={card}>
             <HistoricLearnerNumbers rows={rawRows} sourceYear={plan.sourceYear} cohorts={[...targets.values()]}
@@ -254,8 +238,17 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
                 onDelete={(year, rowId) => { setMessage(''); setDeletion({ year, rowId, version: setup.version! }); }} />
         </section>}
         {tab === 'pivot' && <>
-        <section className={card}>
-            <div className="grid items-end gap-3 sm:grid-cols-3 xl:grid-cols-[1fr_1fr_1.5fr_auto]">
+        <section className="relative min-w-0 rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+            <details className="group">
+                <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 py-2 pl-3 pr-3 text-sm font-semibold sm:pr-64">
+                    <span aria-hidden="true" className="text-slate-500 group-open:rotate-90 dark:text-slate-400">▸</span>
+                    Projection settings
+                    <span className="text-xs font-normal text-slate-600 dark:text-slate-300">
+                        {plan.sourceYear} → {projectionYear}{destination && ` · ${destination.metadata.name}`}
+                    </span>
+                </summary>
+                <div className="space-y-3 border-t border-slate-200 p-3 dark:border-slate-700">
+                <div className="grid items-end gap-2 sm:grid-cols-3">
                 <label className="grid gap-1 text-sm font-medium">Projection source year
                     <select className={field} value={plan.sourceYear} disabled={busy}
                         onChange={event => edit(withHistoricRows(plan, rawRows, Number(event.target.value)))}>
@@ -272,35 +265,35 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
                         {(catalogue?.setups ?? [setup.metadata]).map(item => <option key={item.id} value={item.id}>{item.name} · {item.startDate.slice(0, 4)}</option>)}
                     </select>
                 </label>
+                </div>
+                {destination && <p className="text-xs text-slate-600 dark:text-slate-300">Allocation year {allocationYear} · {academicYearForSetup(destination.metadata)}</p>}
+                {!destination && <p role="status" className="text-sm">Opening the destination setup…</p>}
+                {allocationYear !== undefined && allocationYear !== projectionYear && <p className="text-sm text-amber-800 dark:text-amber-300">
+                    To apply the {projectionYear} projection, select a destination setup for {projectionYear}.
+                </p>}
+                <div className="flex flex-wrap items-center gap-2">
+                    <input className={field} type="search" aria-label="Filter projection rows" placeholder="Search cohorts" value={search} onChange={event => setSearch(event.target.value)} />
+                    <label className={action + ' cursor-pointer'}>Import Pivot Projection CSV
+                        <input className="sr-only" type="file" accept=".csv,text/csv" aria-label="Import Pivot Projection" disabled={!editable}
+                            onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importFile(file, 'assumptions'); }} />
+                    </label>
+                    {stored?.stage !== 'tentative' && stored?.stage !== 'confirmed' && <button className={action} disabled={!editable || !draft} onClick={() => void save('draft')}>Save inputs</button>}
+                    {draft && <button className={action} disabled={busy} onClick={() => { setDraft(undefined); setMessage(''); }}>Discard unsaved edits</button>}
+                    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={plan.useManual} disabled={!editable}
+                        onChange={event => edit({ useManual: event.target.checked })} /> Use imported manual totals where provided</label>
+                </div>
+                {preview.unmatchedAssumptions.length > 0 && <details className="text-sm text-amber-800 dark:text-amber-300">
+                    <summary className="cursor-pointer">{preview.unmatchedAssumptions.length} imported rows need a matching programme and mode</summary>
+                    <ul className="list-disc pl-5">{preview.unmatchedAssumptions.map(row => <li key={cohortKey(row)}>{describe(row)}</li>)}</ul>
+                </details>}
+                </div>
+            </details>
+            <div className="px-3 pb-2 sm:absolute sm:right-2 sm:top-1 sm:p-0">
                 <button className={primary} disabled={!canApply}
                     onClick={() => { setMessage(''); setReviewApply({ id: destination!.metadata.id, version: destination!.version!, sourceVersion: draft?.version ?? setup.version! }); }}>Apply to Tentative Allocations</button>
             </div>
-            {destination && <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Allocation year {allocationYear} · {academicYearForSetup(destination.metadata)}</p>}
-            {!destination && <p role="status" className="mt-2 text-sm">Opening the destination setup…</p>}
-            {allocationYear !== undefined && allocationYear !== projectionYear && <p className="mt-2 text-sm text-amber-800 dark:text-amber-300">
-                To apply the {projectionYear} projection, select a destination setup for {projectionYear}.
-            </p>}
         </section>
-        <section className={card}>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                    <h3 className="text-lg font-semibold">{projectionYear} learner growth</h3>
-                    <p className="mt-1 text-sm tabular-nums">{format.format(total)} projected · {format.format(preview.graduates)} leaving · {format.format(unplaced)} without seats</p>
-                </div>
-
-            </div>
-            <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={plan.useManual} disabled={!editable}
-                onChange={event => edit({ useManual: event.target.checked })} /> Use imported manual totals where provided</label>
-            {preview.unresolved.length > 0 && <details className="mt-3 text-sm text-amber-800 dark:text-amber-300">
-                <summary className="cursor-pointer">{preview.unresolved.length} cohorts need a rollover destination</summary>
-                <ul className="list-disc pl-5">{preview.unresolved.map(row => <li key={cohortKey(row)}>{describe(row)} · {row.learners} learners awaiting review</li>)}</ul>
-            </details>}
-            {preview.unmatchedAssumptions.length > 0 && <details className="mt-3 text-sm text-amber-800 dark:text-amber-300">
-                <summary className="cursor-pointer">{preview.unmatchedAssumptions.length} Pivot rows have no matching programme and mode</summary>
-                <ul className="list-disc pl-5">{preview.unmatchedAssumptions.map(row => <li key={cohortKey(row)}>{describe(row)}</li>)}</ul>
-            </details>}
-            {!preview.rows.length && <p className="mt-3 text-sm">Generate programmes and configure delivery modes in Academic Setup to calculate projections.</p>}
-            <p className="my-3 text-sm text-slate-600 dark:text-slate-300">Learners advance one grade from {plan.sourceYear}. The manual growth percentage is applied to the rollover count, then new learners are added.</p>
+        <section className="min-w-0">
             <LearnerGrowthTable rawRows={rawRows} results={preview.rows} plan={plan} search={search} editable={editable}
                 targets={targets} onRollover={changeRollover} onChange={changeAssumption} />
         </section>
@@ -313,7 +306,7 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
                 <dt>Destination setup</dt><dd className="font-semibold">{destination?.metadata.name}</dd>
                 <dt>Allocation year</dt><dd className="font-semibold">{allocationYear} · {destination && academicYearForSetup(destination.metadata)}</dd>
             </dl>
-            <p className="mt-4 text-sm">{format.format(total)} projected learners · {format.format(unplaced)} without seats</p>
+            <p className="mt-4 text-sm">{format.format(total)} projected learners · {format.format(preview.graduates)} leaving · {format.format(unplaced)} without seats</p>
             {(preview.unresolved.length > 0) && <p className="mt-2 text-sm text-amber-800 dark:text-amber-300">{preview.unresolved.length} cohorts still need a rollover destination.</p>}
             {(staleApply || message) && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">
                 {staleApply ? 'An academic setup changed. Close this dialog and review the projection again.' : message}

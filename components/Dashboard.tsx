@@ -84,7 +84,7 @@ const Dashboard = ({
     }, [teachers]);
 
     return (
-        <div className="mx-auto max-w-screen-2xl space-y-5">
+        <div className="workspace-page mx-auto max-w-screen-2xl space-y-5">
             {publishedPlan && (
                 <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-brand-navy p-5 text-white sm:p-6">
                     <div>

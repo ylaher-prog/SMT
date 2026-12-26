@@ -226,7 +226,7 @@ function TeacherTable({ departments, count, modes }: {
             </label>
             <div className="flex gap-1">{controls}</div>
         </div>
-        <div ref={viewport} onScroll={updateScroll} className="max-h-[max(16rem,calc(100dvh-26rem))] overflow-auto" tabIndex={0}>
+        <div ref={viewport} onScroll={updateScroll} className="max-h-[var(--workspace-table-height,max(16rem,calc(100dvh-26rem)))] overflow-auto" tabIndex={0}>
             <table aria-label="Eligible teachers" className="w-full border-separate border-spacing-0 text-sm tabular-nums">
                 <thead className="sticky top-0 z-10 bg-brand-navy text-xs text-white">
                     <tr>
@@ -311,7 +311,7 @@ export default function AllocationGrid({ slots, curriculumKeys, ...props }: Cell
                     {controls}
                 </div>
             </div>
-            <div ref={viewport} onScroll={updateScroll} tabIndex={0} className="max-h-[max(19rem,calc(100dvh-24rem))] overflow-auto [--group-width:8.5rem] sm:[--group-width:11rem]">
+            <div ref={viewport} onScroll={updateScroll} tabIndex={0} className="max-h-[var(--workspace-table-height,max(19rem,calc(100dvh-24rem)))] overflow-auto [--group-width:8.5rem] sm:[--group-width:11rem]">
                 <table aria-label="Group subject assignments" className="w-full table-fixed border-separate border-spacing-0 text-sm"
                     style={{ minWidth: `calc(var(--group-width) + ${columns.length * 168}px)` }}>
                     <thead><tr>
