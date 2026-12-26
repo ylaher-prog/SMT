@@ -1487,4 +1487,23 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await expect(page.getByText('Live learner counts are awaiting a portal connection.')).toBeVisible();
   await expect(science).toHaveText('Devon');
   await expect(matrix.getByRole('rowheader', { name: /Grade 5A/ })).toContainText('Learner count pending · 50 max');
+
+  await button('Settings').click();
+  await button('Learner Projections').click();
+  await historyYear.selectOption('2025');
+  await button('Delete all').click();
+  const deletion = page.getByRole('dialog', { name: 'Delete all historic learner numbers?' });
+  await expect(deletion).toContainText('8 historic learner records across 2 years (2026, 2025)');
+  await deletion.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(raw.getByRole('row', { name: /2025 4 QOA Curriculum Live A 120/ })).toBeVisible();
+  await button('Delete all').click();
+  await deletion.getByRole('button', { name: 'Delete all', exact: true }).click();
+  await expect(page.getByRole('status', { name: 'Save notifications' })).toContainText('All historic learner numbers deleted.');
+  await expect(raw).toContainText('Add a count or import a Master RP CSV');
+  await page.reload();
+  await button('Learner Projections').click();
+  await expect(raw).toContainText('Add a count or import a Master RP CSV');
+  await expect(historyYear.getByRole('option')).toHaveText(['All years']);
+  await button('Allocations').click();
+  await expect(science).toHaveText('Devon');
 });

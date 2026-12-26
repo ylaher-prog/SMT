@@ -4,6 +4,7 @@ import { projectionSchema, type Assumption, type Cohort, type LearnerProjection,
 import type { ActiveSetup } from '../utils/setupCatalogue';
 import TabButton from './TabButton';
 import HistoricLearnerNumbers from './HistoricLearnerNumbers';
+import SettingsDeleteDialog from './SettingsDeleteDialog';
 import { useSaveFeedback } from './SaveFeedback';
 
 const card = 'rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900 sm:p-5';
@@ -22,6 +23,7 @@ export default function LearnerProjections({ setup, onSave }: {
     const notify = useSaveFeedback();
     const [draft, setDraft] = useState<{ version: number; plan: LearnerProjection }>();
     const [busy, setBusy] = useState(false);
+    const [deleteVersion, setDeleteVersion] = useState<number>();
     const [message, setMessage] = useState('');
     const [search, setSearch] = useState('');
     const [tab, setTab] = useState<'raw' | 'pivot'>('raw');
@@ -64,8 +66,8 @@ export default function LearnerProjections({ setup, onSave }: {
         } finally { setBusy(false); }
     }
 
-    async function save(stage: LearnerProjection['stage']) {
-        const parsed = projectionSchema.safeParse({ ...plan, stage });
+    async function save(stage: LearnerProjection['stage'], next = plan, successMessage?: string) {
+        const parsed = projectionSchema.safeParse({ ...next, stage });
         if (!parsed.success) {
             setMessage('Check the source year, learner counts and growth percentages before saving.');
             return;
@@ -75,7 +77,8 @@ export default function LearnerProjections({ setup, onSave }: {
         try {
             await onSave(setup.metadata.id, draft?.version ?? setup.version!, parsed.data);
             setDraft(undefined);
-            notify('Learner Projections', 'saved', stage === 'tentative' ? 'Projections applied to Tentative Allocations.' : 'Projection inputs saved.');
+            notify('Learner Projections', 'saved', successMessage ?? (stage === 'tentative' ? 'Projections applied to Tentative Allocations.' : 'Projection inputs saved.'));
+            return true;
         } catch (error) {
             const detail = error instanceof Error ? error.message : 'Could not save the projection.';
             setMessage(detail);
@@ -89,7 +92,18 @@ export default function LearnerProjections({ setup, onSave }: {
     const rawRows = (plan.term3 ?? plan.baseline.map(({ curriculum, grade, mode, learners }, index) => ({
         id: `legacy-${index}`, curriculum, grade, mode, learners, group: '',
     }))).map(row => ({ ...row, year: 'year' in row ? row.year ?? plan.sourceYear : plan.sourceYear }));
-    const years = [...new Set([plan.sourceYear, ...rawRows.map(row => row.year)])].sort((a, b) => b - a);
+    const historicYears = [...new Set(rawRows.map(row => row.year))].sort((a, b) => b - a);
+    const years = [...new Set([plan.sourceYear, ...historicYears])].sort((a, b) => b - a);
+
+    const reviewDelete = deleteVersion !== undefined;
+    const staleDelete = reviewDelete && deleteVersion !== setup.version;
+    const savedHistoryCount = stored?.term3?.length ?? stored?.baseline.length ?? 0;
+
+    async function deleteHistory() {
+        if (busy || staleDelete || !rawRows.length) return;
+        const stage = stored?.stage === 'confirmed' ? 'confirmed' : 'draft';
+        if (await save(stage, withHistoricRows(plan, []), 'All historic learner numbers deleted.')) setDeleteVersion(undefined);
+    }
     const cohortOptions = [...targets].sort(([, a], [, b]) => describe(a).localeCompare(describe(b), undefined, { numeric: true }));
     function changeBaseline(index: number, changes: Partial<Snapshot>) {
         edit({ baseline: plan.baseline.map((row, i) => i === index ? { ...row, ...changes } : row) });
@@ -134,9 +148,11 @@ export default function LearnerProjections({ setup, onSave }: {
                 {draft && <button className={action} disabled={busy} onClick={() => { setDraft(undefined); setMessage(''); }}>Discard unsaved edits</button>}
 
                 {tab === 'raw' && <button className={primary} onClick={() => setTab('pivot')}>View Pivot Projection</button>}
+                {tab === 'raw' && <button type="button" className={action + ' text-red-700 dark:text-red-300'}
+                    disabled={busy || !rawRows.length} onClick={() => { setMessage(''); setDeleteVersion(draft?.version ?? setup.version); }}>Delete all</button>}
             </div>
             {draft && stored?.stage === 'tentative' && <p className="mt-3 text-sm">Apply the revised projection to update Tentative Allocations.</p>}
-            {message && <p role="status" className="mt-3 text-sm">{message}</p>}
+            {message && !reviewDelete && <p role="status" className="mt-3 text-sm">{message}</p>}
             {stored?.stage === 'confirmed' && <p className="mt-3 text-sm">Live counts will appear in Allocations once the portal source is connected.</p>}
         </section>
 
@@ -224,5 +240,16 @@ export default function LearnerProjections({ setup, onSave }: {
             </div>}
         </section>
         </>}
+        {reviewDelete && <SettingsDeleteDialog title="Delete all historic learner numbers?" confirmLabel="Delete all"
+            busy={busy} onClose={() => { setDeleteVersion(undefined); setMessage(''); }} onConfirm={() => void deleteHistory()}
+            blocked={staleDelete ? 'This setup changed. Close this dialog and review the latest records before deleting.' : undefined}
+            removed={[
+                `${format.format(rawRows.length)} historic learner records across ${historicYears.length} ${historicYears.length === 1 ? 'year' : 'years'} (${historicYears.join(', ')}). This includes every year, regardless of your filter.`,
+                ...(draft && savedHistoryCount !== rawRows.length ? [`Saving this deletion also clears the ${format.format(savedHistoryCount)} currently saved records.`] : []),
+            ]}
+            linked={[
+                'Historic counts will be removed from Pivot Projection.',
+                ...(stored?.stage === 'tentative' ? ['Tentative Allocations will pause projected learner counts until a new projection is applied.'] : []),
+            ]} error={message} />}
     </div>;
 }

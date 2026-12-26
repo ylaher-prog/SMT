@@ -63,6 +63,24 @@ export default function HistoricLearnerNumbers({ rows, sourceYear, cohorts, edit
     }
 
     return <>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm tabular-nums text-slate-600 dark:text-slate-300">
+                {visible.length === rows.length ? format.format(rows.length) : `${format.format(visible.length)} of ${format.format(rows.length)}`} records · {total === undefined ? `${years.length} ${years.length === 1 ? 'year' : 'years'}` : `${format.format(total)} learners for ${chosenYear}`}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2 text-sm font-medium">Year
+                    <select className={field} aria-label="Filter by year" value={chosenYear} onChange={event => {
+                        setYearFilter(event.target.value);
+                        if (!editId && event.target.value) setValues({ ...values, year: event.target.value });
+                    }}>
+                        <option value="">All years</option>
+                        {years.map(year => <option key={year} value={year}>{year}</option>)}
+                    </select>
+                </label>
+                <input className={field + ' max-w-64'} aria-label="Search historic learner numbers" type="search" placeholder="Search year, grade or class"
+                    value={search} onChange={event => setSearch(event.target.value)} />
+            </div>
+        </div>
         {editable && <form ref={editor} className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/50" aria-label="Capture historic learner numbers" onSubmit={event => { event.preventDefault(); submit(); }}>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-[5rem_minmax(0,1fr)_minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
                 {columns.map(([key, label]) => {
@@ -83,25 +101,7 @@ export default function HistoricLearnerNumbers({ rows, sourceYear, cohorts, edit
                 onClick={() => { setEditId(undefined); setValues({ ...blank, year: chosenYear || String(sourceYear) }); setError(''); }}>Cancel edit</button>}
             {error && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{error}</p>}
         </form>}
-        <div className="my-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm tabular-nums text-slate-600 dark:text-slate-300">
-                {visible.length === rows.length ? format.format(rows.length) : `${format.format(visible.length)} of ${format.format(rows.length)}`} records · {total === undefined ? `${years.length} ${years.length === 1 ? 'year' : 'years'}` : `${format.format(total)} learners for ${chosenYear}`}
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-2 text-sm">Year
-                    <select className={field} aria-label="Filter by year" value={chosenYear} onChange={event => {
-                        setYearFilter(event.target.value);
-                        if (!editId && event.target.value) setValues({ ...values, year: event.target.value });
-                    }}>
-                        <option value="">All years</option>
-                        {years.map(year => <option key={year} value={year}>{year}</option>)}
-                    </select>
-                </label>
-            <input className={field + ' max-w-64'} aria-label="Search historic learner numbers" type="search" placeholder="Search year, grade or class"
-                value={search} onChange={event => setSearch(event.target.value)} />
-            </div>
-        </div>
-        <div className="max-h-[30rem] overflow-auto rounded-lg border border-slate-200 dark:border-slate-700" tabIndex={0} role="region" aria-label="Historic learner numbers table">
+        <div className="mt-3 max-h-[30rem] overflow-auto rounded-lg border border-slate-200 dark:border-slate-700" tabIndex={0} role="region" aria-label="Historic learner numbers table">
             <table aria-label="Historic learner numbers" className="w-full min-w-[39rem] border-separate border-spacing-0 text-sm">
                 <thead className="sticky top-0 z-[1] bg-brand-navy text-left text-white"><tr>
                     {columns.map(([key, label]) => <th key={key} scope="col" className={key === 'learners' ? 'text-right' : ''}
