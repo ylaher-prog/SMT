@@ -275,7 +275,6 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
                     To apply the {projectionYear} projection, select a destination setup for {projectionYear}.
                 </p>}
                 <div className="flex flex-wrap items-center gap-2">
-                    <input className={field} type="search" aria-label="Filter projection rows" placeholder="Search cohorts" value={search} onChange={event => setSearch(event.target.value)} />
                     <label className={action + ' cursor-pointer'}>Import Pivot Projection CSV
                         <input className="sr-only" type="file" accept=".csv,text/csv" aria-label="Import Pivot Projection" disabled={!editable}
                             onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importFile(file, 'assumptions'); }} />
@@ -296,7 +295,7 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
         </section>
         <section className="min-w-0">
             {original !== plan && <p className="text-sm text-amber-800 dark:text-amber-300">Applying this worksheet will replace previous manual totals and new learner adjustments with percentage projections.</p>}
-            <LearnerGrowthTable curricula={targetData!.curricula} missingRollovers={missingRollovers} clearSearch={() => setSearch('')} rawRows={rawRows} results={preview.rows} plan={plan} search={search} editable={editable}
+            <LearnerGrowthTable curricula={targetData!.curricula} missingRollovers={missingRollovers} onSearch={setSearch} rawRows={rawRows} results={preview.rows} plan={plan} search={search} editable={editable}
                 targets={targets} onRollover={changeRollover} onChange={changeAssumption} />
         </section>
         </>}

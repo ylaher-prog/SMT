@@ -90,10 +90,11 @@ export function importPivotProjection(csv: string, year: number): Assumption[] {
     const growthColumn = column('growth %');
     const manualColumn = column('manual projection');
     if (growthColumn < 0) throw new Error(`Pivot Projection has no Growth % column for ${year}.`);
-    const annualColumns: { index: number; year: number; field: 'units' | 'fee' }[] = [];
+    const annualColumns: { index: number; year: number; field: keyof AnnualInput }[] = [];
     headers.forEach((header, index) => {
         const name = sections[index]?.trim().toLowerCase();
-        const field = name === 'fees' ? 'fee' : name?.startsWith('no. of units') ? 'units' : undefined;
+        const field = name === 'fees' ? 'fee' : name?.startsWith('no. of units') ? 'units' :
+            name === 'rollover' ? 'rollover' : name === 'growth %' ? 'growth' : undefined;
         const columnYear = Number(header.replace(/[^0-9]/g, ''));
         if (field && historicYearSchema.safeParse(columnYear).success) annualColumns.push({ index, year: columnYear, field });
     });
@@ -111,7 +112,8 @@ export function importPivotProjection(csv: string, year: number): Assumption[] {
         for (const column of annualColumns) {
             const text = cells[column.index]?.trim();
             if (!text || text === '-') continue;
-            const number = column.field === 'units' ? numberCell(text, index + 3) : Number(text.replace(/[R,\s]/gi, ''));
+            const number = column.field === 'units' || column.field === 'rollover'
+                ? numberCell(text, index + 3) : Number(text.replace(/[R,%\s]/gi, ''));
             (annual[column.year] ??= {})[column.field] = number;
         }
         if (!growth && !manual && !Object.keys(annual).length) continue;
@@ -166,6 +168,17 @@ function nextGrade(grade: string) {
     if (key === 'ig2' || key === 'ig3') return 'as';
     if (key === 'as') return 'a2';
     return /^\d+$/.test(key) ? String(Number(key) + 1) : '';
+}
+
+export function historicPredecessor(row: Cohort) {
+    const grade = gradeKey(row.grade);
+    if (grade === 'r') return 'rr';
+    if (grade === '1') return 'r';
+    if (curriculumKey(row.curriculum) === 'bic') {
+        const stages: Record<string, string> = { ig1: '8', ig2: 'ig1', ig3: 'ig2', as: 'ig2', a2: 'as' };
+        if (stages[grade]) return stages[grade];
+    }
+    return /^\d+$/.test(grade) && Number(grade) > 1 ? String(Number(grade) - 1) : undefined;
 }
 
 export function rolloverDestination(row: Snapshot, targets: Map<string, Cohort>) {
