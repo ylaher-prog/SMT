@@ -1,5 +1,6 @@
-import { useId, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { aggregateTerm3, cohortKey } from '../utils/learnerProjections';
+import SoftDropdown from './SoftDropdown';
 import SettingsActions from './SettingsActions';
 import SettingsDialog from './SettingsDialog';
 import { writeCsvRows } from '../utils/subjectPeriods2027';
@@ -49,7 +50,6 @@ export default function HistoricLearnerNumbers({ rows, sourceYear, cohorts, busy
     onImport: (file: File) => void;
     onDelete: (year?: number, rowId?: string) => void;
 }) {
-    const prefix = useId();
     const [values, setValues] = useState({ ...blank, year: String(sourceYear) });
     const [filters, setFilters] = useState<Partial<Record<HistoryFilter, string>>>({});
     const [editorOpen, setEditorOpen] = useState(false);
@@ -118,14 +118,13 @@ export default function HistoricLearnerNumbers({ rows, sourceYear, cohorts, busy
             <button type="button" className={action} disabled={busy || !rows.length} onClick={() => onDelete()} aria-haspopup="dialog">Delete all</button>
         </div>
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-            {historyFilters.map(([key, label]) => <label key={key} className="space-y-1 text-sm font-medium">
+            {historyFilters.map(([key, label]) => <div key={key} className="min-w-0 space-y-1 text-sm font-medium">
                 <span>{label}</span>
-                <select className={field} aria-label={`Filter by ${label.toLowerCase()}`} value={activeFilters[key]}
-                    onChange={event => setFilters({ ...filters, [key]: event.target.value })}>
-                    <option value="">All {key === 'curriculum' ? 'curricula' : `${key}s`}</option>
-                    {options.get(key)?.map(value => <option key={value} value={value}>{value}</option>)}
-                </select>
-            </label>)}
+                <SoftDropdown label={`Filter by ${label.toLowerCase()}`} value={activeFilters[key]}
+                    onChange={value => setFilters({ ...filters, [key]: value })}
+                    options={[{ value: '', label: `All ${key === 'curriculum' ? 'curricula' : `${key}s`}` },
+                        ...(options.get(key) ?? []).map(value => ({ value, label: value }))]} />
+            </div>)}
         </div>
         <p className="mt-3 text-sm tabular-nums text-slate-600 dark:text-slate-300">
             {visible.length === rows.length ? format.format(rows.length) : `${format.format(visible.length)} of ${format.format(rows.length)}`} records
@@ -137,13 +136,19 @@ export default function HistoricLearnerNumbers({ rows, sourceYear, cohorts, busy
                 {columns.map(([key, label]) => {
                     const numeric = key === 'learners' || key === 'year';
                     const suggest = key !== 'group' && !numeric;
+                    const name = key === 'mode' ? 'Delivery mode' : key === 'group' ? 'Class (optional)' : label;
+                    if (suggest) return <div key={key} className="min-w-0 space-y-1 text-sm font-medium">
+                        <span>{name}</span>
+                        <SoftDropdown label={name} name={key} editable disabled={busy} value={values[key]}
+                            onChange={value => setValues({ ...values, [key]: value })}
+                            options={[...new Set(suggestions.map(row => row[key]))].sort().map(value => ({ value, label: value }))} />
+                    </div>;
                     return <label key={key} className="min-w-0 space-y-1 text-sm font-medium">
-                        <span>{key === 'mode' ? 'Delivery mode' : label}{key === 'group' && ' (optional)'}</span>
+                        <span>{name}</span>
                         <input className={field} disabled={busy} name={key} type={numeric ? 'number' : 'text'} required={key !== 'group'} min={key === 'year' ? 2000 : numeric ? 0 : undefined}
                             max={key === 'year' ? 2199 : numeric ? 999999 : undefined} step={numeric ? 1 : undefined} maxLength={numeric ? undefined : 160}
-                            list={suggest ? prefix + key : undefined} value={values[key]}
+                            value={values[key]}
                             onChange={event => setValues({ ...values, [key]: event.target.value })} />
-                        {suggest && <datalist id={prefix + key}>{[...new Set(suggestions.map(row => row[key]))].sort().map(value => <option key={value} value={value} />)}</datalist>}
                     </label>;
                 })}
             </div>

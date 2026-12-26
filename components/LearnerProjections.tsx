@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { cohortKey, withHistoricRows, generateLearnerProjection, importMasterRpRows, importPivotProjection, rolloverDestination, targetCohorts } from '../utils/learnerProjections';
+import { cohortKey, withHistoricRows, generateLearnerProjection, importMasterRpRows, importPivotProjection, targetCohorts } from '../utils/learnerProjections';
 import { projectionSchema, type ApplyGrowth, type Assumption, type Cohort, type LearnerProjection, type Snapshot, type Term3Row } from '../utils/learnerProjectionSchema';
 import { academicYearForSetup, readLocalCatalogue, readLocalSetup, type ActiveSetup, type SetupCatalogue } from '../utils/setupCatalogue';
 import { setup2027Path, type Setup2027 } from '../utils/academicSetup2027';
 import LearnerGrowthTable from './LearnerGrowthTable';
+import SoftDropdown from './SoftDropdown';
 import TabButton from './TabButton';
 import HistoricLearnerNumbers, { historicCsvRows, type HistoricRow } from './HistoricLearnerNumbers';
 import CsvPreviewTable from './CsvPreviewTable';
@@ -15,8 +16,6 @@ const card = 'rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-
 const field = 'min-w-0 rounded-md border border-slate-300 bg-transparent px-2.5 py-2 text-sm dark:border-slate-600 dark:bg-slate-900';
 const action = 'rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-800';
 const primary = 'rounded-md bg-brand-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-50';
-const header = 'whitespace-nowrap px-3 py-2 text-left font-semibold';
-const cell = 'border-t border-slate-200 px-3 py-2 dark:border-slate-700';
 const describe = (row: Cohort) => [row.curriculum, row.grade, row.mode].join(' · ');
 const format = new Intl.NumberFormat();
 
@@ -209,9 +208,9 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
         const rows = [...rawRows.filter(row => !uploadYears.has(row.year)), ...importRows];
         if (await saveHistory(rows, `Imported ${format.format(importRows.length)} historic learner records.`)) setCsvImport(undefined);
     }
-    const cohortOptions = [...targets].sort(([, a], [, b]) => describe(a).localeCompare(describe(b), undefined, { numeric: true }));
-    function changeBaseline(index: number, changes: Partial<Snapshot>) {
-        edit({ baseline: plan.baseline.map((row, i) => i === index ? { ...row, ...changes } : row) });
+    function changeRollover(source: Snapshot, destination: Snapshot['destination']) {
+        const key = cohortKey(source);
+        edit({ baseline: plan.baseline.map(row => cohortKey(row) === key ? { ...row, destination } : row) });
     }
     function changeAssumption(row: Cohort, changes: Partial<Assumption>) {
         const key = cohortKey(row);
@@ -256,7 +255,7 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
         </section>}
         {tab === 'pivot' && <>
         <section className={card}>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid items-end gap-3 sm:grid-cols-3 xl:grid-cols-[1fr_1fr_1.5fr_auto]">
                 <label className="grid gap-1 text-sm font-medium">Projection source year
                     <select className={field} value={plan.sourceYear} disabled={busy}
                         onChange={event => edit(withHistoricRows(plan, rawRows, Number(event.target.value)))}>
@@ -273,6 +272,8 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
                         {(catalogue?.setups ?? [setup.metadata]).map(item => <option key={item.id} value={item.id}>{item.name} · {item.startDate.slice(0, 4)}</option>)}
                     </select>
                 </label>
+                <button className={primary} disabled={!canApply}
+                    onClick={() => { setMessage(''); setReviewApply({ id: destination!.metadata.id, version: destination!.version!, sourceVersion: draft?.version ?? setup.version! }); }}>Apply to Tentative Allocations</button>
             </div>
             {destination && <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Allocation year {allocationYear} · {academicYearForSetup(destination.metadata)}</p>}
             {!destination && <p role="status" className="mt-2 text-sm">Opening the destination setup…</p>}
@@ -280,43 +281,13 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
                 To apply the {projectionYear} projection, select a destination setup for {projectionYear}.
             </p>}
         </section>
-        <details className={card}>
-            <summary className="cursor-pointer text-lg font-semibold">Rollover destinations</summary>
-            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Review the destination grade and mode for each captured cohort. Mark learners leaving at the end of the year.</p>
-            {plan.baseline.length === 0 ? <p className="mt-3 text-sm">Capture historic learner numbers to calculate rollover.</p> :
-                <div className="mt-3 max-h-96 overflow-auto">
-                    <table className="w-full text-sm">
-                        <thead className="sticky top-0 bg-slate-100 dark:bg-slate-800"><tr>{['Source cohort', 'Learners', 'Rollover destination'].map((label, index) => <th className={header} key={index}>{label}</th>)}</tr></thead>
-                        <tbody>{plan.baseline.map((row, index) => {
-                            if (!matches(row)) return null;
-                            const destination = rolloverDestination(row, targets);
-                            return <tr key={cohortKey(row)}>
-                                <td className={cell}>{describe(row)}</td>
-                                <td className={cell}>{row.learners}</td>
-                                <td className={cell}><select className={field + ' w-full min-w-52'} aria-label={`Rollover destination for ${describe(row)}`} disabled={!editable}
-                                    value={row.destination === undefined ? 'auto' : row.destination === null ? 'graduate' : cohortKey(row.destination)}
-                                    onChange={event => changeBaseline(index, { destination: event.target.value === 'graduate' ? null : targets.get(event.target.value) })}>
-                                    <option value="auto">{destination === undefined ? 'Automatic · needs review' :
-                                        row.destination === undefined ? `Automatic · ${destination === null ? 'Graduates' : describe(destination)}` : 'Use automatic rollover'}</option>
-                                    <option value="graduate">Graduates or leaves</option>
-                                    {row.destination && !targets.has(cohortKey(row.destination)) && <option value={cohortKey(row.destination)}>{describe(row.destination)} · no longer available</option>}
-                                    {cohortOptions.map(([key, target]) => <option key={key} value={key}>{describe(target)}</option>)}
-                                </select></td>
-
-                            </tr>;
-                        })}</tbody>
-                    </table>
-                </div>}
-        </details>
-
         <section className={card}>
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                     <h3 className="text-lg font-semibold">{projectionYear} learner growth</h3>
                     <p className="mt-1 text-sm tabular-nums">{format.format(total)} projected · {format.format(preview.graduates)} leaving · {format.format(unplaced)} without seats</p>
                 </div>
-                <button className={primary} disabled={!canApply}
-                    onClick={() => { setMessage(''); setReviewApply({ id: destination!.metadata.id, version: destination!.version!, sourceVersion: draft?.version ?? setup.version! }); }}>Apply to Tentative Allocations</button>
+
             </div>
             <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={plan.useManual} disabled={!editable}
                 onChange={event => edit({ useManual: event.target.checked })} /> Use imported manual totals where provided</label>
@@ -330,7 +301,8 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
             </details>}
             {!preview.rows.length && <p className="mt-3 text-sm">Generate programmes and configure delivery modes in Academic Setup to calculate projections.</p>}
             <p className="my-3 text-sm text-slate-600 dark:text-slate-300">Learners advance one grade from {plan.sourceYear}. The manual growth percentage is applied to the rollover count, then new learners are added.</p>
-            <LearnerGrowthTable rawRows={rawRows} results={preview.rows} plan={plan} search={search} editable={editable} onChange={changeAssumption} />
+            <LearnerGrowthTable rawRows={rawRows} results={preview.rows} plan={plan} search={search} editable={editable}
+                targets={targets} onRollover={changeRollover} onChange={changeAssumption} />
         </section>
         </>}
         {reviewApply && <SettingsDialog title="Apply learner growth to Tentative Allocations" compact busy={busy}
@@ -356,13 +328,12 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
         {csvImport && <SettingsDialog title="Review CSV import" busy={busy} onClose={() => { setCsvImport(undefined); setMessage(''); }}>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <p className="break-all text-sm">{csvImport.filename} · {format.format(importRows.length)} records across {uploadYears.size} {uploadYears.size === 1 ? 'year' : 'years'}</p>
-                {fileYears.length > 1 && <label className="flex items-center gap-2 text-sm font-medium">Import year
-                    <select className={field} value={csvImport.year ?? ''} disabled={busy}
-                        onChange={event => setCsvImport({ ...csvImport, year: event.target.value ? Number(event.target.value) : undefined })}>
-                        <option value="">All years in file</option>
-                        {fileYears.map(year => <option key={year} value={year}>{year}</option>)}
-                    </select>
-                </label>}
+                {fileYears.length > 1 && <div className="min-w-40 space-y-1 text-sm font-medium">
+                    <span>Import year</span>
+                    <SoftDropdown label="Import year" value={String(csvImport.year ?? '')} disabled={busy}
+                        onChange={year => setCsvImport({ ...csvImport, year: year ? Number(year) : undefined })}
+                        options={[{ value: '', label: 'All years in file' }, ...fileYears.map(year => ({ value: String(year), label: String(year) }))]} />
+                </div>}
             </div>
             <div key={csvImport.year ?? 'all'}>
                 <CsvPreviewTable header={historicCsvRows([])[0]} rows={historicCsvRows(importRows).slice(1)} />
