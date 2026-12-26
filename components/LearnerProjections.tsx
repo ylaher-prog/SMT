@@ -34,6 +34,7 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
     const [tab, setTab] = useState<'raw' | 'pivot'>('raw');
     const [catalogue, setCatalogue] = useState<SetupCatalogue>();
     const [destinationId, setDestinationId] = useState(setup.metadata.id);
+    const [pendingDestinationYear, setPendingDestinationYear] = useState<number>();
     const [otherDestination, setOtherDestination] = useState<ActiveSetup>();
     const [reviewApply, setReviewApply] = useState<{ id: string; version: number; sourceVersion: number }>();
     const stored = setup.data?.projection;
@@ -50,7 +51,7 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
     const preview = useMemo(() => targetData ? generateLearnerProjection(targetData, plan) : undefined, [targetData, plan]);
 
     useEffect(() => {
-        if (tab !== 'pivot') return;
+        if (tab !== 'pivot' && pendingDestinationYear === undefined) return;
         const controller = new AbortController();
         async function load() {
             try {
@@ -62,7 +63,13 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
                 } else options = readLocalCatalogue();
                 if (controller.signal.aborted) return;
                 setCatalogue(options);
-                if (destinationId === setup.metadata.id) return;
+                if (pendingDestinationYear !== undefined) {
+                    const matches = options.setups.filter(item => Number(item.startDate.slice(0, 4)) === pendingDestinationYear);
+                    setDestinationId(matches.length === 1 ? matches[0].id : '');
+                    setPendingDestinationYear(undefined);
+                    return;
+                }
+                if (!destinationId || destinationId === setup.metadata.id) return;
                 const metadata = options.setups.find(item => item.id === destinationId);
                 if (!metadata) throw new Error('The selected academic setup is no longer available.');
                 let record: Setup2027;
@@ -73,12 +80,15 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
                 } else record = readLocalSetup(metadata);
                 if (!controller.signal.aborted) setOtherDestination({ metadata, data: record.data, version: record.version });
             } catch (error) {
-                if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : 'Could not open academic setups.');
+                if (!controller.signal.aborted) {
+                    setPendingDestinationYear(undefined);
+                    setMessage(error instanceof Error ? error.message : 'Could not open academic setups.');
+                }
             }
         }
         void load();
         return () => controller.abort();
-    }, [tab, destinationId, setup.metadata.id, setup.version]);
+    }, [tab, destinationId, pendingDestinationYear, setup.metadata.id, setup.version]);
     if (!data || !preview || setup.version === undefined) return <p>Save the active academic setup before capturing learner projections.</p>;
 
     function edit(changes: Partial<LearnerProjection>) {
@@ -131,13 +141,19 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
             stage === 'tentative' ? 'Projections applied to Tentative Allocations.' : 'Projection inputs saved.')) setDraft(undefined);
     }
 
-    async function saveHistory(rows: HistoricRow[], successMessage: string) {
+    async function saveHistory(rows: HistoricRow[], successMessage: string, importedSourceYear?: number) {
         const savedPlan = stored ?? plan;
         const next = withHistoricRows(savedPlan, rows);
         if (next.stage === 'tentative' && !next.baseline.length) next.stage = 'draft';
         const version = setup.version!;
         if (!await persist(next, version, successMessage)) return false;
-        if (draft && draft.version === version) {
+        if (importedSourceYear !== undefined && (!draft || draft.version === version)) {
+            // Move the working projection forward after saving history against the original plan.
+            setDraft({ version: version + 1, plan: withHistoricRows(plan, rows, importedSourceYear) });
+            setOtherDestination(undefined);
+            setDestinationId('');
+            setPendingDestinationYear(importedSourceYear + 1);
+        } else if (draft && draft.version === version) {
             setDraft({ version: version + 1, plan: withHistoricRows(draft.plan, rows) });
         }
         return true;
@@ -208,7 +224,12 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
     async function confirmHistoryImport() {
         if (!csvImport || staleImport || busy) return;
         const rows = [...rawRows.filter(row => !uploadYears.has(row.year)), ...importRows];
-        if (await saveHistory(rows, `Imported ${format.format(importRows.length)} historic learner records.`)) setCsvImport(undefined);
+        const latestYear = importRows.reduce((latest, row) =>
+            row.learners === null ? latest : Math.max(latest, row.year), plan.sourceYear);
+        const importedSourceYear = latestYear > plan.sourceYear ? latestYear : undefined;
+        if (await saveHistory(rows, `Imported ${format.format(importRows.length)} historic learner records.`, importedSourceYear)) {
+            setCsvImport(undefined);
+        }
     }
     function changeRollover(source: Snapshot, destination: Snapshot['destination']) {
         const key = cohortKey(source);
@@ -263,14 +284,18 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
                     <span className={field}>{projectionYear} · next grade</span>
                 </div>
                 <label className="grid gap-1 text-sm font-medium">Destination academic setup
-                    <select className={field} value={destinationId} disabled={busy}
+                    <select className={field} value={destinationId} disabled={busy || pendingDestinationYear !== undefined}
                         onChange={event => { setOtherDestination(undefined); setMessage(''); setDestinationId(event.target.value); }}>
+                        <option value="">Select an academic setup</option>
                         {(catalogue?.setups ?? [setup.metadata]).map(item => <option key={item.id} value={item.id}>{item.name} · {item.startDate.slice(0, 4)}</option>)}
                     </select>
                 </label>
                 </div>
                 {destination && <p className="text-xs text-slate-600 dark:text-slate-300">Allocation year {allocationYear} · {academicYearForSetup(destination.metadata)}</p>}
-                {!destination && <p role="status" className="text-sm">Opening the destination setup…</p>}
+                {!destination && (destinationId || pendingDestinationYear !== undefined) && <p role="status" className="text-sm">Opening the destination setup…</p>}
+                {!destinationId && pendingDestinationYear === undefined && <p className="text-sm text-amber-800 dark:text-amber-300">
+                    Select a destination academic setup for {projectionYear}. If you haven’t created one, add it in Academic Setup.
+                </p>}
                 {allocationYear !== undefined && allocationYear !== projectionYear && <p className="text-sm text-amber-800 dark:text-amber-300">
                     To apply the {projectionYear} projection, select a destination setup for {projectionYear}.
                 </p>}

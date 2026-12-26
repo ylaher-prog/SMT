@@ -1604,7 +1604,7 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await expect(science).toHaveText('Devon');
 });
 
-test('applies next-grade growth to a selected academic setup without moving its history', async ({ page }) => {
+test('selects the next academic setup after importing new historic learner counts', async ({ page }) => {
   const destinationId = '6cbcbe70-23c4-4a48-8d56-9f8b199015ae';
   await page.addInitScript(id => {
     const year = '2028 Pilot';
@@ -1615,8 +1615,8 @@ test('applies next-grade growth to a selected academic setup without moving its 
     const empty = { years: [], curricula: [], grades: [], modes: [], programmes: [], subjects: [], departments: [], groups: [], positions: [], teachers: [], phases: [], allocations: [] };
     const cohort = { grade: '02', curriculum: 'CAPS', mode: 'Live' };
     const record = (data: object) => JSON.stringify({ version: 1, completedAt: null, audit: [], data });
-    localStorage.setItem('smt.setup-2027.v1', record({ ...empty, projection: { sourceYear: 2027, stage: 'draft', useManual: false,
-      baseline: [{ ...cohort, learners: 100 }], assumptions: [], term3: [{ ...cohort, year: 2027, id: 'history', group: 'A', learners: 100 }] } }));
+    localStorage.setItem('smt.setup-2027.v1', record({ ...empty, projection: { sourceYear: 2026, stage: 'confirmed', useManual: false,
+      baseline: [{ ...cohort, learners: 90 }], assumptions: [], term3: [{ ...cohort, year: 2026, id: 'history', group: 'A', learners: 90 }] } }));
     localStorage.setItem(`smt.academic-setup:${id}`, record({ ...empty, academicYear: year,
       programmes: [{ Code: '3', AcademicYear: year, Curriculum: 'CAPS', Grade: '03', SubjectCodes: 'MTH' }],
       subjects: [{ CourseCode: 'MTH', CourseSubjectName: 'Math', Periods: 'Live:4' }],
@@ -1628,11 +1628,16 @@ test('applies next-grade growth to a selected academic setup without moving its 
 
   await page.goto('/?settings=2027');
   await page.getByRole('button', { name: 'Learner Projections', exact: true }).click();
+  await selectCsv(page.getByLabel('Import Master RP'), { name: '2027-actuals.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Year,Grade,Curriculum,Mode,Class,Learners\n2027,02,CAPS,Live,A,100') });
+  await expect(page.getByRole('table', { name: 'Historic learner numbers' })).toContainText('100');
   await page.getByRole('button', { name: 'Learner Growth', exact: true }).click();
   await page.getByText('Projection settings', { exact: false }).first().click();
   const apply = page.getByRole('button', { name: 'Apply to Tentative Allocations', exact: true });
-  await expect(apply).toBeDisabled();
-  await page.getByRole('combobox', { name: 'Destination academic setup' }).selectOption(destinationId);
+  await expect(page.getByRole('combobox', { name: 'Projection source year' })).toHaveValue('2027');
+  await expect(page.getByRole('combobox', { name: 'Destination academic setup' })).toHaveValue(destinationId);
+  await expect(page.getByText('2028 · next grade', { exact: true })).toBeVisible();
+  await expect(apply).toBeEnabled();
   await page.getByRole('spinbutton', { name: 'Growth percent for CAPS · 03 · Live' }).fill('10');
   await expect(page.getByRole('cell', { name: '110 projected learners', exact: true })).toBeVisible();
   await apply.click();
@@ -1646,7 +1651,8 @@ test('applies next-grade growth to a selected academic setup without moving its 
     source: JSON.parse(localStorage.getItem('smt.setup-2027.v1')!),
     destination: JSON.parse(localStorage.getItem(`smt.academic-setup:${id}`)!),
   }), destinationId);
-  expect(saved.source.version).toBe(1);
+  expect(saved.source.data.projection).toMatchObject({ stage: 'confirmed', sourceYear: 2026 });
+  expect(saved.source.data.projection.term3.map((row: { year: number }) => row.year).sort()).toEqual([2026, 2027]);
   expect(saved.destination.data.projection.term3[0].id).toBe('destination-history');
   expect(saved.destination.data.allocationProjection).toMatchObject({ stage: 'tentative', sourceYear: 2027, projectionYear: 2028,
     assumptions: [{ grade: '03', growth: 10 }] });
