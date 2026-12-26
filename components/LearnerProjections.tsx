@@ -3,7 +3,7 @@ import { aggregateTerm3, cohortKey, generateLearnerProjection, importMasterRpRow
 import { projectionSchema, type Assumption, type Cohort, type LearnerProjection, type Snapshot, type Term3Row } from '../utils/learnerProjectionSchema';
 import type { ActiveSetup } from '../utils/setupCatalogue';
 import TabButton from './TabButton';
-import Term3Capture from './Term3Capture';
+import HistoricLearnerNumbers from './HistoricLearnerNumbers';
 import { useSaveFeedback } from './SaveFeedback';
 
 const card = 'rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900 sm:p-5';
@@ -103,15 +103,15 @@ export default function LearnerProjections({ setup, onSave }: {
                     <h2 className="text-xl font-semibold">Learner Projections</h2>
                     <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{setup.metadata.name} · {stored?.stage === 'confirmed' ? 'Allocations confirmed' : stored?.stage === 'tentative' ? 'Projections applied' : 'Draft'}</p>
                 </div>
-                <input className={field} type="search" aria-label="Filter projection rows" placeholder="Search cohorts" value={search} onChange={event => setSearch(event.target.value)} />
+                {tab === 'pivot' && <input className={field} type="search" aria-label="Filter projection rows" placeholder="Search cohorts" value={search} onChange={event => setSearch(event.target.value)} />}
             </div>
             <nav aria-label="Learner projection tabs" className="mt-4 flex flex-wrap gap-x-3 border-b border-slate-200 dark:border-slate-700">
-                <TabButton underline tabId="raw" label="Term 3 Raw Data" activeTab={tab} setActiveTab={id => setTab(id === 'raw' ? 'raw' : 'pivot')} />
+                <TabButton underline tabId="raw" label="Historic Learner Numbers" activeTab={tab} setActiveTab={id => setTab(id === 'raw' ? 'raw' : 'pivot')} />
                 <TabButton underline tabId="pivot" label="Pivot Projection" activeTab={tab} setActiveTab={id => setTab(id === 'raw' ? 'raw' : 'pivot')} />
             </nav>
             <div className="mt-4 flex flex-wrap items-end gap-3">
                 {tab === 'raw' && <>
-                <label className="grid gap-1 text-sm font-medium">Term 3 source year
+                <label className="grid gap-1 text-sm font-medium">Source year
                     <input className={field + ' w-28'} type="number" min={2000} max={2199} value={plan.sourceYear}
                         disabled={!editable || plan.baseline.length > 0} onChange={event => edit({ sourceYear: Number(event.target.value) })} />
                 </label>
@@ -119,6 +119,7 @@ export default function LearnerProjections({ setup, onSave }: {
                     <input className="sr-only" type="file" accept=".csv,text/csv" aria-label="Import Master RP" disabled={!editable}
                         onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importFile(file, 'baseline'); }} />
                 </label>
+                <a className={action} download="master-rp-template.csv" href="data:text/csv;charset=utf-8,Year%2CGrade%2CCurriculum%2CMode%2CClass%2CLearners%0D%0A">Download CSV template</a>
                 </>}
                 {tab === 'pivot' && <label className={action + ' cursor-pointer'}>Import Pivot Projection
                     <input className="sr-only" type="file" accept=".csv,text/csv" aria-label="Import Pivot Projection" disabled={!editable}
@@ -126,7 +127,7 @@ export default function LearnerProjections({ setup, onSave }: {
                 </label>}
                 {stored?.stage !== 'tentative' && <button className={action} disabled={!editable || !draft} onClick={() => void save('draft')}>Save inputs</button>}
                 {draft && <button className={action} disabled={busy} onClick={() => { setDraft(undefined); setMessage(''); }}>Discard unsaved edits</button>}
-                {tab === 'raw' && rawRows.length > 0 && editable && <button className={action} onClick={() => capture([])}>Clear draft Term 3 counts</button>}
+                {tab === 'raw' && rawRows.length > 0 && editable && <button className={action} onClick={() => capture([])}>Clear draft learner numbers</button>}
                 {tab === 'raw' && <button className={primary} onClick={() => setTab('pivot')}>View Pivot Projection</button>}
             </div>
             {draft && stored?.stage === 'tentative' && <p className="mt-3 text-sm">Apply the revised projection to update Tentative Allocations.</p>}
@@ -135,14 +136,13 @@ export default function LearnerProjections({ setup, onSave }: {
         </section>
 
         {tab === 'raw' && <section className={card}>
-            <h3 className="text-lg font-semibold">Capture Term 3 counts</h3>
-            <Term3Capture rows={rawRows} cohorts={[...targets.values()]} search={search} editable={editable} onChange={capture} />
+            <HistoricLearnerNumbers rows={rawRows} year={plan.sourceYear} cohorts={[...targets.values()]} editable={editable} onChange={capture} />
         </section>}
         {tab === 'pivot' && <>
         <details className={card}>
             <summary className="cursor-pointer text-lg font-semibold">Rollover destinations</summary>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Review the destination grade and mode for each captured cohort. Mark learners leaving at the end of the year.</p>
-            {plan.baseline.length === 0 ? <p className="mt-3 text-sm">Capture Term 3 counts to calculate rollover.</p> :
+            {plan.baseline.length === 0 ? <p className="mt-3 text-sm">Capture historic learner numbers to calculate rollover.</p> :
                 <div className="mt-3 max-h-96 overflow-auto">
                     <table className="w-full text-sm">
                         <thead className="sticky top-0 bg-slate-100 dark:bg-slate-800"><tr>{['Source cohort', 'Learners', 'Rollover destination'].map((label, index) => <th className={header} key={index}>{label}</th>)}</tr></thead>

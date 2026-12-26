@@ -191,7 +191,7 @@ export function allocationLearnerCounts(data: SetupData) {
 
 export function updateLearnerProjection(data: SetupData, projection: LearnerProjection): SetupData {
     if (projection.term3) projection = { ...projection, baseline: aggregateTerm3(projection.term3, projection.baseline) };
-    if (projection.stage !== 'draft' && !projection.baseline.length) throw new Error('Capture Term 3 learner counts first.');
+    if (projection.stage !== 'draft' && !projection.baseline.length) throw new Error('Capture historic learner numbers first.');
     if (projection.stage === 'confirmed' && data.projection?.stage !== 'tentative') throw new Error('Apply projections before confirming allocations.');
     return { ...data, projection };
 }
