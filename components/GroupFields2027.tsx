@@ -48,7 +48,7 @@ export default function GroupFields2027({ data, row, onChange }: {
                 <input className={field} required maxLength={2400} value={row.Name ?? ''}
                     onChange={event => onChange({ ...row, Name: event.currentTarget.value })} />
             </label>
-            <label className="text-sm font-medium">Learners
+            <label className="text-sm font-medium">Maximum learners
                 <input className={field} type="number" required min="0" max="99999" step="1" value={row.Learners ?? ''}
                     onChange={event => onChange({ ...row, Learners: event.currentTarget.value })} />
             </label>
