@@ -1,5 +1,5 @@
-import { saveProjectionSchema } from '../utils/learnerProjectionSchema';
-import { updateLearnerProjection } from '../utils/learnerProjections';
+import { applyGrowthSchema, saveProjectionSchema } from '../utils/learnerProjectionSchema';
+import { applyLearnerGrowth, updateLearnerProjection } from '../utils/learnerProjections';
 import { academicAllocationSave, applyAcademicAllocations } from '../utils/allocation2027';
 import { academicYearForSetup, catalogueChangeSchema, catalogueStorageKey, changeCatalogue, createSetupRecord, defaultSetupId, initialCatalogue, setupStorageKey as catalogueSetupKey, sharedActiveSetup, setupDeletionImpact, type SetupCatalogue } from '../utils/setupCatalogue';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
@@ -210,6 +210,32 @@ export class SeniorPhasePlan {
             return respond(view === 'active' ? sharedActiveSetup(metadata, record, true) : normalizeAcademicSetup(record));
         }
         const body = await request.json().catch(() => undefined);
+        if (view === 'apply-growth') {
+            const input = applyGrowthSchema.safeParse(body);
+            if (!input.success) return respond({ error: 'Check the learner growth projection.' }, 400);
+            return this.state.storage.transaction(async transaction => {
+                const latest = await transaction.get<SetupCatalogue>(catalogueStorageKey) ?? initialCatalogue;
+                const source = latest.setups.find(setup => setup.id === input.data.sourceId && setup.id === latest.activeId);
+                const destination = latest.setups.find(setup => setup.id === id);
+                if (!source || !destination) return respond({ error: 'Review the source and destination setups.' }, 409);
+                const key = catalogueSetupKey(id);
+                const current = normalizeAcademicSetup(await transaction.get<Setup2027>(key) ?? initialSetup2027);
+                const sourceVersion = (await transaction.get<Setup2027>(catalogueSetupKey(source.id)) ?? initialSetup2027).version;
+                if (current.version !== input.data.version || sourceVersion !== input.data.sourceVersion) {
+                    return respond({ error: 'An academic setup changed. Refresh and review the projection.' }, 409);
+                }
+                try {
+                    const data = applyLearnerGrowth(current.data, input.data.projection, Number(destination.startDate.slice(0, 4)), source.id !== id);
+                    const version = current.version + 1;
+                    const updated: Setup2027 = { ...current, data, version,
+                        audit: [{ version, at: new Date().toISOString(), action: 'Saved' as const }, ...current.audit].slice(0, 25) };
+                    await transaction.put(key, updated);
+                    return respond(sharedActiveSetup(destination, updated, true));
+                } catch (error) {
+                    return respond({ error: error instanceof Error ? error.message : 'Could not apply learner growth.' }, 400);
+                }
+            });
+        }
         if (view === 'allocations' || view === 'projections') {
             const input = view === 'projections' ? saveProjectionSchema.safeParse(body) : academicAllocationSave.safeParse(body);
             if (!input.success) return respond({ error: 'Check the allocation or projection inputs and try again.' }, 400);
@@ -227,7 +253,7 @@ export class SeniorPhasePlan {
                     const at = new Date().toISOString();
                     const changes = input.data;
                     let data: Setup2027['data'];
-                    if ('projection' in changes && changes.projection) data = updateLearnerProjection(current.data, changes.projection);
+                    if ('projection' in changes && changes.projection) data = updateLearnerProjection(current.data, changes.projection, changes.confirmAllocation);
                     else if ('changes' in changes && changes.changes) data = applyAcademicAllocations(current.data, changes.changes);
                     else return respond({ error: 'No allocation or projection changes were supplied.' }, 400);
                     const updated: Setup2027 = {

@@ -1,5 +1,5 @@
-import { allocationLearnerCounts, updateLearnerProjection } from './learnerProjections';
-import type { LearnerProjection } from './learnerProjectionSchema';
+import { allocationLearnerCounts, applyLearnerGrowth, updateLearnerProjection } from './learnerProjections';
+import type { ApplyGrowth, LearnerProjection } from './learnerProjectionSchema';
 import { applyAcademicAllocations, type AcademicAllocationChange } from './allocation2027';
 import { useEffect, useState } from 'react';
 import { AllocationRole, EmploymentStatus, SubjectCategory, type AcademicStructure, type ClassGroup, type PhaseStructure,
@@ -46,7 +46,7 @@ export function useActiveAcademicSetup(enabled: boolean) {
             window.clearInterval(interval);
         };
     }, [enabled]);
-    async function saveChanges(id: string, version: number, change: { changes: AcademicAllocationChange[] } | { projection: LearnerProjection }) {
+    async function saveChanges(id: string, version: number, change: { changes: AcademicAllocationChange[] } | { projection: LearnerProjection; confirmAllocation?: true }) {
         if (!enabled) throw new Error('Open the active academic setup first.');
         let saved: ActiveSetup;
         if (import.meta.env.PROD) {
@@ -71,7 +71,7 @@ export function useActiveAcademicSetup(enabled: boolean) {
                 throw new Error('This setup changed. Review the latest plan and try again.');
             }
             const at = new Date().toISOString();
-            const updated = { ...current, version: current.version + 1, data: 'projection' in change ? updateLearnerProjection(current.data, change.projection) : applyAcademicAllocations(current.data, change.changes),
+            const updated = { ...current, version: current.version + 1, data: 'projection' in change ? updateLearnerProjection(current.data, change.projection, change.confirmAllocation) : applyAcademicAllocations(current.data, change.changes),
                 audit: [{ version: current.version + 1, at, action: 'Saved' as const }, ...current.audit].slice(0, 25) };
             localStorage.setItem(localSetupKey(id), JSON.stringify(updated));
             saved = sharedActiveSetup(metadata, updated);
@@ -82,8 +82,45 @@ export function useActiveAcademicSetup(enabled: boolean) {
     }
 
     const saveAllocations = (id: string, version: number, changes: AcademicAllocationChange[]) => saveChanges(id, version, { changes });
-    const saveProjection = (id: string, version: number, projection: LearnerProjection) => saveChanges(id, version, { projection });
-    return enabled ? { ...state, saveAllocations, saveProjection } : { saveAllocations, saveProjection };
+    const saveProjection = (id: string, version: number, projection: LearnerProjection, confirmAllocation?: boolean) =>
+        saveChanges(id, version, { projection, confirmAllocation: confirmAllocation ? true : undefined });
+
+    async function applyGrowth(id: string, input: ApplyGrowth) {
+        if (!enabled) throw new Error('Open the active academic setup first.');
+        let saved: ActiveSetup;
+        if (import.meta.env.PROD) {
+            const query = new URLSearchParams({ view: 'apply-growth', id });
+            const response = await fetch(`${setup2027Path}?${query}`, {
+                method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+            });
+            const result = await response.json().catch(() => undefined);
+            if (!response.ok || !result?.data) {
+                if (response.status === 409) window.dispatchEvent(new Event(academicSetupChanged));
+                throw new Error(result?.error || 'Could not apply learner growth.');
+            }
+            saved = result;
+        } else {
+            const catalogue = readLocalCatalogue();
+            const source = catalogue.setups.find(setup => setup.id === input.sourceId && setup.id === catalogue.activeId);
+            const destination = catalogue.setups.find(setup => setup.id === id);
+            if (!source || !destination) throw new Error('Review the source and destination setups.');
+            const current = readLocalSetup(destination);
+            if (current.version !== input.version || readLocalSetup(source).version !== input.sourceVersion) {
+                throw new Error('An academic setup changed. Refresh and review the projection.');
+            }
+            const data = applyLearnerGrowth(current.data, input.projection, Number(destination.startDate.slice(0, 4)), source.id !== id);
+            const version = current.version + 1;
+            const updated = { ...current, data, version,
+                audit: [{ version, at: new Date().toISOString(), action: 'Saved' as const }, ...current.audit].slice(0, 25) };
+            localStorage.setItem(localSetupKey(id), JSON.stringify(updated));
+            saved = sharedActiveSetup(destination, updated);
+        }
+        setState(previous => previous.active?.metadata.id === id ? { active: saved } : previous);
+        window.dispatchEvent(new CustomEvent(academicAllocationsChanged, { detail: id }));
+        window.dispatchEvent(new Event(academicSetupChanged));
+    }
+
+    return enabled ? { ...state, saveAllocations, saveProjection, applyGrowth } : { saveAllocations, saveProjection, applyGrowth };
 }
 
 export function academicPortalData(active: ActiveSetup, tenantId: string, existingTeachers: Teacher[], existingStructure: AcademicStructure, workspaceGroups: ClassGroup[]) {

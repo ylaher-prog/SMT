@@ -1359,19 +1359,23 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await button('Learner Projections').click();
   await expect(raw.getByRole('row', { name: /2026 4 QOA Curriculum Live C 5/ })).toBeVisible();
   await expect(raw.getByRole('row', { name: /2025 4 QOA Curriculum Live A 120/ })).toBeVisible();
-  await button('Pivot Projection').click();
+  await button('Learner Growth').click();
   const projectionYear = page.getByRole('combobox', { name: 'Projection source year' });
   await expect(projectionYear).toHaveValue('2026');
   await projectionYear.selectOption('2025');
+  await expect(button('Apply to Tentative Allocations')).toBeDisabled();
   await expect(page.getByText('120 projected · 0 leaving · 0 without seats')).toBeVisible();
   await projectionYear.selectOption('2026');
   await expect(page.getByText('190 projected · 8 leaving · 0 without seats')).toBeVisible();
   const pivot = 'Curriculum,Grade,Mode,Class,Growth %,Manual Projection\nCurriculum,Grade,Mode,Class,2027,2027\nQOA Curriculum,5,Live Classes Total,,0%,160';
   await page.getByLabel('Import Pivot Projection').setInputFiles({ name: 'Pivot Projection.csv', mimeType: 'text/csv', buffer: Buffer.from(pivot) });
   await expect(page.getByText('190 projected · 8 leaving · 0 without seats')).toBeVisible();
-  await page.getByRole('checkbox', { name: 'Use Pivot manual totals where provided' }).check();
+  await page.getByRole('checkbox', { name: 'Use imported manual totals where provided' }).check();
   await expect(page.getByText('195 projected · 8 leaving · 0 without seats')).toBeVisible();
   await button('Apply to Tentative Allocations').click();
+  const growthReview = page.getByRole('dialog', { name: 'Apply learner growth to Tentative Allocations' });
+  await expect(growthReview).toContainText('2027 SH Jan-Dec');
+  await growthReview.getByRole('button', { name: 'Confirm and apply' }).click();
   await expect(page.getByRole('status', { name: 'Save notifications' })).toContainText('Projections applied');
   await button('Allocations').click();
   await expect(page.getByRole('heading', { name: 'Tentative Allocations' })).toBeVisible();
@@ -1542,4 +1546,61 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await expect(historyYear.getByRole('option')).toHaveText(['All years']);
   await button('Allocations').click();
   await expect(science).toHaveText('Devon');
+});
+
+test('applies next-grade growth to a selected academic setup without moving its history', async ({ page }) => {
+  const destinationId = '6cbcbe70-23c4-4a48-8d56-9f8b199015ae';
+  await page.addInitScript(id => {
+    const year = '2028 Pilot';
+    const original = { id: '2027', name: '2027 SH Jan-Dec', startDate: '2027-01-01', endDate: '2027-12-31', terms: [] };
+    const destination = { id, name: year, startDate: '2028-01-01', endDate: '2028-12-31', terms: [] };
+    if (localStorage.getItem('smt.academic-setups.v1')) return;
+    localStorage.setItem('smt.academic-setups.v1', JSON.stringify({ activeId: original.id, setups: [original, destination] }));
+    const empty = { years: [], curricula: [], grades: [], modes: [], programmes: [], subjects: [], departments: [], groups: [], positions: [], teachers: [], phases: [], allocations: [] };
+    const cohort = { grade: '02', curriculum: 'CAPS', mode: 'Live' };
+    const record = (data: object) => JSON.stringify({ version: 1, completedAt: null, audit: [], data });
+    localStorage.setItem('smt.setup-2027.v1', record({ ...empty, projection: { sourceYear: 2027, stage: 'draft', useManual: false,
+      baseline: [{ ...cohort, learners: 100 }], assumptions: [], term3: [{ ...cohort, year: 2027, id: 'history', group: 'A', learners: 100 }] } }));
+    localStorage.setItem(`smt.academic-setup:${id}`, record({ ...empty, academicYear: year,
+      programmes: [{ Code: '3', AcademicYear: year, Curriculum: 'CAPS', Grade: '03', SubjectCodes: 'MTH' }],
+      subjects: [{ CourseCode: 'MTH', CourseSubjectName: 'Math', Periods: 'Live:4' }],
+      groups: [{ Code: '3A', Name: 'Grade 03A', Programme: '3', Mode: 'Live', Learners: '140' }],
+      projection: { sourceYear: 2026, stage: 'draft', useManual: false, baseline: [], assumptions: [],
+        term3: [{ ...cohort, year: 2026, id: 'destination-history', group: 'A', learners: 80 }] },
+    }));
+  }, destinationId);
+
+  await page.goto('/?settings=2027');
+  await page.getByRole('button', { name: 'Learner Projections', exact: true }).click();
+  await page.getByRole('button', { name: 'Learner Growth', exact: true }).click();
+  const apply = page.getByRole('button', { name: 'Apply to Tentative Allocations', exact: true });
+  await expect(apply).toBeDisabled();
+  await page.getByRole('combobox', { name: 'Destination academic setup' }).selectOption(destinationId);
+  await page.getByRole('spinbutton', { name: 'Growth percent for CAPS · 03 · Live' }).fill('10');
+  await expect(page.getByText('110 projected · 0 leaving · 0 without seats')).toBeVisible();
+  await apply.click();
+  const confirmation = page.getByRole('dialog', { name: 'Apply learner growth to Tentative Allocations' });
+  await expect(confirmation).toContainText('Historic source year2027');
+  await expect(confirmation).toContainText('Projection year2028');
+  await expect(confirmation).toContainText('Destination setup2028 Pilot');
+  await confirmation.getByRole('button', { name: 'Confirm and apply' }).click();
+  await expect(confirmation).toBeHidden();
+  const saved = await page.evaluate(id => ({
+    source: JSON.parse(localStorage.getItem('smt.setup-2027.v1')!),
+    destination: JSON.parse(localStorage.getItem(`smt.academic-setup:${id}`)!),
+  }), destinationId);
+  expect(saved.source.version).toBe(1);
+  expect(saved.destination.data.projection.term3[0].id).toBe('destination-history');
+  expect(saved.destination.data.allocationProjection).toMatchObject({ stage: 'tentative', sourceYear: 2027, projectionYear: 2028,
+    assumptions: [{ grade: '03', growth: 10 }] });
+
+  await page.getByRole('button', { name: 'Academic Setup', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Saved academic setups' }).selectOption(destinationId);
+  await page.getByRole('button', { name: 'Make active', exact: true }).click();
+  await page.getByRole('button', { name: 'Allocations', exact: true }).click();
+  await expect(page.getByRole('rowheader', { name: /Grade 03A/ })).toContainText('110 projected · 140 max');
+  await page.getByRole('button', { name: 'Confirm allocations', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: 'Confirm allocations' });
+  await confirm.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByText('Live learner counts are awaiting a portal connection.')).toBeVisible();
 });

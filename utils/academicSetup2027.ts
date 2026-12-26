@@ -44,7 +44,7 @@ export interface ProgrammeRule {
     grades: { grade: string; modes: string[] }[];
 }
 
-export type SetupData = Record<CollectionName, SetupRow[]> & { programmeRules?: ProgrammeRule[]; academicYear?: string; projection?: LearnerProjection };
+export type SetupData = Record<CollectionName, SetupRow[]> & { programmeRules?: ProgrammeRule[]; academicYear?: string; projection?: LearnerProjection; allocationProjection?: LearnerProjection };
 export const collectionNames = Object.keys(setupCollections) as CollectionName[];
 export const emptySetup = Object.fromEntries(collectionNames.map(name => [name, []])) as unknown as SetupData;
 
@@ -60,6 +60,7 @@ export const setup2027Save = z.object({
         ...lists,
         departments: lists.departments.default([]),
         projection: projectionSchema.optional(),
+        allocationProjection: projectionSchema.optional(),
         academicYear: z.string().trim().min(1).max(120).optional(),
         programmeRules: z.array(z.object({
             curriculumId: z.string().min(1).max(160),

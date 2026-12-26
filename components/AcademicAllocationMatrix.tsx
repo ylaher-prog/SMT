@@ -62,7 +62,7 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
     canEdit: boolean;
     canAutoAllocate: boolean;
     workloadReport: ReactNode;
-    onSaveProjection: (id: string, version: number, plan: LearnerProjection) => Promise<void>;
+    onSaveProjection: (id: string, version: number, plan: LearnerProjection, confirmAllocation?: boolean) => Promise<void>;
     onSave: (id: string, version: number, changes: AcademicAllocationChange[]) => Promise<void>;
 }) {
     const { data, metadata, version } = setup;
@@ -71,7 +71,7 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
     const [scope, setScope] = useState<Scope>({});
     const [busy, setBusy] = useState(false);
     const [confirm, setConfirm] = useState(false);
-    const plan = data.projection;
+    const plan = data.allocationProjection ?? data.projection;
     const confirmed = plan?.stage === 'confirmed';
     const projection = useMemo(() => plan?.stage === 'tentative' ? generateLearnerProjection(data, plan) : undefined, [data, plan]);
     const unplaced = projection?.rows.reduce((sum, row) => sum + row.unplaced, 0) ?? 0;
@@ -111,7 +111,7 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
         setBusy(true);
         setError('');
         try {
-            await onSaveProjection(metadata.id, version, { ...plan, stage: 'confirmed' });
+            await onSaveProjection(metadata.id, version, { ...plan, stage: 'confirmed' }, true);
             setConfirm(false);
             notify('Allocations', 'saved', 'Allocations confirmed.');
         } catch (cause) {
@@ -154,7 +154,8 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
                     </div>
                 </div>
                 <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{confirmed ? 'Live learner counts are awaiting a portal connection.' :
-                    plan?.stage === 'tentative' ? 'Learner counts use the applied projections.' : 'Apply a projection in Settings → Learner Projections to load learner counts.'}</p>
+                    plan?.stage === 'tentative' ? (plan.projectionYear ?
+                        `Learner counts use the ${plan.projectionYear} projection from ${plan.sourceYear} historic counts.` : 'Learner counts use the applied projections.') : 'Apply a projection in Settings → Learner Projections to load learner counts.'}</p>
                 {(unplaced > 0 || awaitingRollover > 0) && <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">
                     {[unplaced > 0 && `${unplaced} projected learners without seats`, awaitingRollover > 0 && `${awaitingRollover} learners awaiting rollover review`].filter(Boolean).join(' · ')}
                 </p>}

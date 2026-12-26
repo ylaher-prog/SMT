@@ -7,9 +7,10 @@ export const historicYearSchema = z.number().int().min(2000).max(2199);
 export const term3RowSchema = cohort.extend({ id: label, group: z.string().trim().max(160), learners: count.nullable(), year: historicYearSchema.optional() });
 export type Term3Row = z.infer<typeof term3RowSchema>;
 const snapshot = cohort.extend({ learners: count, destination: cohort.nullable().optional() });
-export const assumption = cohort.extend({ growth: z.number().min(-100).max(10000), entrants: count, manual: count.optional() });
+export const assumption = cohort.extend({ growth: z.number().min(-100).max(10000), entrants: count, manual: count.optional(), fee: z.number().min(0).max(99999999).optional() });
 export const projectionSchema = z.object({
     sourceYear: historicYearSchema,
+    projectionYear: historicYearSchema.optional(),
     baseline: z.array(snapshot).max(1000),
     term3: z.array(term3RowSchema).max(3000).optional(),
     assumptions: z.array(assumption).max(1000),
@@ -24,4 +25,11 @@ export type Assumption = z.infer<typeof assumption>;
 export const saveProjectionSchema = z.object({
     version: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1),
     projection: projectionSchema,
+    confirmAllocation: z.literal(true).optional(),
 });
+
+export const applyGrowthSchema = saveProjectionSchema.extend({
+    sourceId: z.string(),
+    sourceVersion: z.number().int().nonnegative(),
+});
+export type ApplyGrowth = z.infer<typeof applyGrowthSchema>;

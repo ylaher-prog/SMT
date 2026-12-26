@@ -83,6 +83,8 @@ export function importPivotProjection(csv: string, year: number): Assumption[] {
         sections?.[index]?.trim().toLowerCase() === section) ?? -1;
     const growthColumn = column('growth %');
     const manualColumn = column('manual projection');
+    const feeColumn = headers?.findIndex((header, index) => header.replace(/[^0-9]/g, '') === String(year) &&
+        sections?.[index]?.trim().toLowerCase() === 'fees') ?? -1;
     if (growthColumn < 0 || manualColumn < 0) throw new Error(`Pivot Projection has no Growth % and Manual Projection columns for ${year}.`);
     const result = new Map<string, Assumption>();
     let curriculum = '';
@@ -95,9 +97,10 @@ export function importPivotProjection(csv: string, year: number): Assumption[] {
         const growth = cells[growthColumn]?.trim() ?? '';
         const manual = cells[manualColumn]?.trim() ?? '';
         if (!growth && !manual) continue;
+        const fee = cells[feeColumn]?.trim().replace(/[R,\s]/gi, '');
         const row = assumption.safeParse({ curriculum, grade, mode: rawMode.replace(/\s+total$/i, ''),
             growth: growth ? Number(growth.replace(/%$/, '')) : 0, entrants: 0,
-            manual: manual ? numberCell(manual, index + 3) : undefined });
+            manual: manual ? numberCell(manual, index + 3) : undefined, fee: fee ? Number(fee) : undefined });
         if (!row.success) throw new Error(`Check the growth and learner counts on Pivot Projection row ${index + 3}.`);
         const key = cohortKey(row.data);
         if (result.has(key)) throw new Error(`Pivot Projection row ${index + 3} repeats a cohort.`);
@@ -189,17 +192,38 @@ export function generateLearnerProjection(data: SetupData, plan: LearnerProjecti
             remaining -= extra;
             counts.set(group.Code, Math.min(limits[index], low) + extra);
         });
-        return { ...target, rollover, calculated, projected, capacity, unplaced: projected - placed };
+        return { ...target, rollover, calculated, projected, capacity, groups: groups.length, unplaced: projected - placed };
     });
     return { rows, counts, graduates, unresolved, unmatchedAssumptions: plan.assumptions.filter(row => !targets.has(cohortKey(row))) };
 }
 
 export function allocationLearnerCounts(data: SetupData) {
-    const plan = data.projection;
+    const plan = data.allocationProjection ?? data.projection;
     return plan?.stage === 'tentative' ? generateLearnerProjection(data, plan).counts : new Map<string, number>();
 }
 
-export function updateLearnerProjection(data: SetupData, projection: LearnerProjection): SetupData {
+export function applyLearnerGrowth(data: SetupData, projection: LearnerProjection, allocationYear: number, transfer: boolean): SetupData {
+    if (projection.sourceYear + 1 !== allocationYear) {
+        throw new Error(`Choose a setup for ${projection.sourceYear + 1} to apply this rollover.`);
+    }
+    if ((data.allocationProjection ?? data.projection)?.stage === 'confirmed') {
+        throw new Error('Allocations for the destination setup are already confirmed.');
+    }
+    const tentative = { ...projection, stage: 'tentative' as const, projectionYear: allocationYear };
+    const normalized = tentative.term3 ? withHistoricRows(tentative, tentative.term3) : tentative;
+    if (!normalized.baseline.length || !targetCohorts(data).size) {
+        throw new Error('Capture source year counts and configure programmes and modes in the destination setup.');
+    }
+    return transfer
+        ? { ...data, allocationProjection: { ...normalized, term3: undefined } }
+        : { ...data, projection: normalized, allocationProjection: undefined };
+}
+
+export function updateLearnerProjection(data: SetupData, projection: LearnerProjection, confirmAllocation = false): SetupData {
+    if (confirmAllocation && data.allocationProjection) {
+        if (data.allocationProjection.stage !== 'tentative') throw new Error('Apply projections before confirming allocations.');
+        return { ...data, allocationProjection: { ...data.allocationProjection, stage: 'confirmed' } };
+    }
     if (data.projection?.stage === 'confirmed' && projection.stage === 'confirmed') {
         return { ...data, projection: withHistoricRows(data.projection, projection.term3 ?? []) };
     }
