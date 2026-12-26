@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { aggregateTerm3, cohortKey, generateLearnerProjection, importMasterRpRows, importPivotProjection, rolloverDestination, targetCohorts } from '../utils/learnerProjections';
+import { cohortKey, withHistoricRows, generateLearnerProjection, importMasterRpRows, importPivotProjection, rolloverDestination, targetCohorts } from '../utils/learnerProjections';
 import { projectionSchema, type Assumption, type Cohort, type LearnerProjection, type Snapshot, type Term3Row } from '../utils/learnerProjectionSchema';
 import type { ActiveSetup } from '../utils/setupCatalogue';
 import TabButton from './TabButton';
@@ -39,7 +39,7 @@ export default function LearnerProjections({ setup, onSave }: {
     }
 
     function capture(rows: Term3Row[]) {
-        edit({ term3: rows, baseline: aggregateTerm3(rows, plan.baseline) });
+        edit(withHistoricRows(plan, rows));
     }
 
     async function importFile(file: File, which: 'baseline' | 'assumptions') {
@@ -47,9 +47,16 @@ export default function LearnerProjections({ setup, onSave }: {
         try {
             if (file.size > 2 * 1024 * 1024) throw new Error('Upload a CSV under 2 MB.');
             const csv = await file.text();
-            if (which === 'baseline') capture(importMasterRpRows(csv, plan.sourceYear));
-            else edit({ assumptions: importPivotProjection(csv, targetYear) });
-            setMessage('CSV loaded for review. Save inputs or apply the projection to keep these changes.');
+            if (which === 'baseline') {
+                const imported = importMasterRpRows(csv);
+                const years = new Set(imported.map(row => row.year!));
+                const replaced = rawRows.some(row => years.has(row.year));
+                capture([...rawRows.filter(row => !years.has(row.year)), ...imported]);
+                setMessage(`${imported.length} rows from ${years.size} years ready to save.${replaced ? ' Imported years replace the existing rows for those years.' : ''}`);
+            } else {
+                edit({ assumptions: importPivotProjection(csv, targetYear) });
+                setMessage('CSV loaded for review. Save inputs or apply the projection to keep these changes.');
+            }
         } catch (error) {
             const detail = error instanceof Error ? error.message : 'The CSV could not be opened.';
             setMessage(detail);
@@ -57,7 +64,7 @@ export default function LearnerProjections({ setup, onSave }: {
         } finally { setBusy(false); }
     }
 
-    async function save(stage: 'draft' | 'tentative') {
+    async function save(stage: LearnerProjection['stage']) {
         const parsed = projectionSchema.safeParse({ ...plan, stage });
         if (!parsed.success) {
             setMessage('Check the source year, learner counts and growth percentages before saving.');
@@ -79,9 +86,10 @@ export default function LearnerProjections({ setup, onSave }: {
     const matches = (row: Cohort) => describe(row).toLowerCase().includes(search.trim().toLowerCase());
     const assumptions = new Map<string, Assumption>(plan.assumptions.map(row => [cohortKey(row), row]));
     const editable = !busy && stored?.stage !== 'confirmed';
-    const rawRows = plan.term3 ?? plan.baseline.map(({ curriculum, grade, mode, learners }, index) => ({
+    const rawRows = (plan.term3 ?? plan.baseline.map(({ curriculum, grade, mode, learners }, index) => ({
         id: `legacy-${index}`, curriculum, grade, mode, learners, group: '',
-    }));
+    }))).map(row => ({ ...row, year: 'year' in row ? row.year ?? plan.sourceYear : plan.sourceYear }));
+    const years = [...new Set([plan.sourceYear, ...rawRows.map(row => row.year)])].sort((a, b) => b - a);
     const cohortOptions = [...targets].sort(([, a], [, b]) => describe(a).localeCompare(describe(b), undefined, { numeric: true }));
     function changeBaseline(index: number, changes: Partial<Snapshot>) {
         edit({ baseline: plan.baseline.map((row, i) => i === index ? { ...row, ...changes } : row) });
@@ -111,12 +119,8 @@ export default function LearnerProjections({ setup, onSave }: {
             </nav>
             <div className="mt-4 flex flex-wrap items-end gap-3">
                 {tab === 'raw' && <>
-                <label className="grid gap-1 text-sm font-medium">Source year
-                    <input className={field + ' w-28'} type="number" min={2000} max={2199} value={plan.sourceYear}
-                        disabled={!editable || plan.baseline.length > 0} onChange={event => edit({ sourceYear: Number(event.target.value) })} />
-                </label>
                 <label className={action + ' cursor-pointer'}>Import Master RP
-                    <input className="sr-only" type="file" accept=".csv,text/csv" aria-label="Import Master RP" disabled={!editable}
+                    <input className="sr-only" type="file" accept=".csv,text/csv" aria-label="Import Master RP" disabled={busy}
                         onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importFile(file, 'baseline'); }} />
                 </label>
                 <a className={action} download="master-rp-template.csv" href="data:text/csv;charset=utf-8,Year%2CGrade%2CCurriculum%2CMode%2CClass%2CLearners%0D%0A">Download CSV template</a>
@@ -125,9 +129,10 @@ export default function LearnerProjections({ setup, onSave }: {
                     <input className="sr-only" type="file" accept=".csv,text/csv" aria-label="Import Pivot Projection" disabled={!editable}
                         onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importFile(file, 'assumptions'); }} />
                 </label>}
-                {stored?.stage !== 'tentative' && <button className={action} disabled={!editable || !draft} onClick={() => void save('draft')}>Save inputs</button>}
+                {(stored?.stage !== 'tentative' || tab === 'raw') && <button className={action} disabled={busy || !draft}
+                    onClick={() => void save(stored?.stage ?? 'draft')}>Save inputs</button>}
                 {draft && <button className={action} disabled={busy} onClick={() => { setDraft(undefined); setMessage(''); }}>Discard unsaved edits</button>}
-                {tab === 'raw' && rawRows.length > 0 && editable && <button className={action} onClick={() => capture([])}>Clear draft learner numbers</button>}
+
                 {tab === 'raw' && <button className={primary} onClick={() => setTab('pivot')}>View Pivot Projection</button>}
             </div>
             {draft && stored?.stage === 'tentative' && <p className="mt-3 text-sm">Apply the revised projection to update Tentative Allocations.</p>}
@@ -136,9 +141,17 @@ export default function LearnerProjections({ setup, onSave }: {
         </section>
 
         {tab === 'raw' && <section className={card}>
-            <HistoricLearnerNumbers rows={rawRows} year={plan.sourceYear} cohorts={[...targets.values()]} editable={editable} onChange={capture} />
+            <HistoricLearnerNumbers rows={rawRows} sourceYear={plan.sourceYear} cohorts={[...targets.values()]} editable={!busy} onChange={capture} />
         </section>}
         {tab === 'pivot' && <>
+        <section className={card}>
+            <label className="flex flex-wrap items-center gap-3 text-sm font-medium">Projection source year
+                <select className={field} value={plan.sourceYear} disabled={!editable}
+                    onChange={event => edit(withHistoricRows(plan, rawRows, Number(event.target.value)))}>
+                    {years.map(year => <option key={year} value={year}>{year}</option>)}
+                </select>
+            </label>
+        </section>
         <details className={card}>
             <summary className="cursor-pointer text-lg font-semibold">Rollover destinations</summary>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Review the destination grade and mode for each captured cohort. Mark learners leaving at the end of the year.</p>

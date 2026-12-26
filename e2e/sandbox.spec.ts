@@ -1319,13 +1319,20 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   expect(stored.data.allocations).toEqual(data.allocations);
 
   await button('Learner Projections').click();
-  const master = 'Year,Grade,Curriculum,Mode,Class,Learners\n2026,4,QOA Curriculum,Live,A,70\n2026,4,QOA Curriculum,Live,B,80\n2026,4,QOA Curriculum,Flipped,,25\n2026,4,QOA Curriculum,Self-Paced,,10\n2026,12,QOA Curriculum,Live,,8';
+  const master = 'Year,Grade,Curriculum,Mode,Class,Learners\n2025,4,QOA Curriculum,Live,A,120\n2025,4,QOA Curriculum,Live,D,-\n2026,4,QOA Curriculum,Live,A,70\n2026,4,QOA Curriculum,Live,B,80\n2026,4,QOA Curriculum,Flipped,,25\n2026,4,QOA Curriculum,Self-Paced,,10\n2026,12,QOA Curriculum,Live,,8';
   await page.getByLabel('Import Master RP').setInputFiles({ name: 'Master RP.csv', mimeType: 'text/csv', buffer: Buffer.from(master) });
   const raw = page.getByRole('table', { name: 'Historic learner numbers', exact: true });
   await expect(raw.getByRole('row', { name: /2026 4 QOA Curriculum Live A 70/ })).toBeVisible();
   await expect(raw.getByRole('row', { name: /2026 4 QOA Curriculum Live B 80/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Historic Learner Numbers', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(raw.getByRole('columnheader')).toHaveText(['Year', /Grade/, /Curriculum/, /Mode/, /Class/, /Learners/, 'Actions']);
+  await expect(raw.getByRole('columnheader')).toHaveText([/Year/, /Grade/, /Curriculum/, /Mode/, /Class/, /Learners/, 'Actions']);
+  const historyYear = page.getByRole('combobox', { name: 'Filter by year' });
+  await historyYear.selectOption('2025');
+  await expect(raw.getByRole('row', { name: /2025 4 QOA Curriculum Live A 120/ })).toBeVisible();
+  await expect(raw.getByRole('cell', { name: 'Not recorded', exact: true })).toBeVisible();
+  await expect(raw.getByRole('row')).toHaveCount(3);
+  await historyYear.selectOption('2026');
+  await expect(raw.getByRole('row', { name: /2025/ })).toHaveCount(0);
   const historySearch = page.getByRole('searchbox', { name: 'Search historic learner numbers' });
   await historySearch.fill('2026 4 QOA Curriculum Live A');
   await expect(raw.getByRole('row')).toHaveCount(2);
@@ -1343,7 +1350,13 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await page.reload();
   await button('Learner Projections').click();
   await expect(raw.getByRole('row', { name: /2026 4 QOA Curriculum Live C 5/ })).toBeVisible();
+  await expect(raw.getByRole('row', { name: /2025 4 QOA Curriculum Live A 120/ })).toBeVisible();
   await button('Pivot Projection').click();
+  const projectionYear = page.getByRole('combobox', { name: 'Projection source year' });
+  await expect(projectionYear).toHaveValue('2026');
+  await projectionYear.selectOption('2025');
+  await expect(page.getByText('120 projected · 0 leaving · 0 without seats')).toBeVisible();
+  await projectionYear.selectOption('2026');
   await expect(page.getByText('190 projected · 8 leaving · 0 without seats')).toBeVisible();
   const pivot = 'Curriculum,Grade,Mode,Class,Growth %,Manual Projection\nCurriculum,Grade,Mode,Class,2027,2027\nQOA Curriculum,5,Live Classes Total,,0%,160';
   await page.getByLabel('Import Pivot Projection').setInputFiles({ name: 'Pivot Projection.csv', mimeType: 'text/csv', buffer: Buffer.from(pivot) });

@@ -87,8 +87,8 @@ export function useAcademicColour(kind: AcademicColourKind, value: string) {
 }
 
 /** Use for curriculum, delivery mode, and phase labels so new views inherit the school palette. */
-export function AcademicColourLabel({ kind, value, children }: { kind: AcademicColourKind; value: string; children: ReactNode }) {
-    const colour = useAcademicColour(kind, value);
+export function AcademicColourLabel({ kind, value, children, fallback }: { kind: AcademicColourKind; value: string; children: ReactNode; fallback?: string }) {
+    const colour = useAcademicColour(kind, value) ?? fallback;
     if (!colour) return <>{children}</>;
     return <span data-academic-colour={colour} className="inline-flex max-w-full items-center gap-1.5 rounded-md border px-1.5 py-0.5 align-middle"
         style={{ borderColor: `color-mix(in srgb, ${colour} 40%, transparent)`, backgroundColor: `color-mix(in srgb, ${colour} 12%, transparent)` }}>

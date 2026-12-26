@@ -1,7 +1,7 @@
 import { configuredSetupYear, programmeAllowsMode, programmeModes, type SetupData } from './academicSetup2027';
 import { readCsv } from './readCsv';
 
-import { assumption, term3RowSchema, type Term3Row, type Assumption, type Cohort, type LearnerProjection, type Snapshot } from './learnerProjectionSchema';
+import { assumption, historicYearSchema, term3RowSchema, type Term3Row, type Assumption, type Cohort, type LearnerProjection, type Snapshot } from './learnerProjectionSchema';
 
 const clean = (value: string) => value.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
 function curriculumKey(value: string) {
@@ -27,7 +27,7 @@ function numberCell(text: string, line: number) {
     return Number(value);
 }
 
-export function importMasterRpRows(csv: string, year: number): Term3Row[] {
+export function importMasterRpRows(csv: string): Term3Row[] {
     const [headers, ...rows] = readCsv(csv);
     const fields = ['Year', 'Grade', 'Curriculum', 'Mode', 'Class', 'Learners'].map(name => headers?.findIndex(header => clean(header) === clean(name)) ?? -1);
     if (fields.some(index => index < 0)) throw new Error('Choose the Master RP CSV with Year, Grade, Curriculum, Mode, Class and Learners.');
@@ -35,17 +35,20 @@ export function importMasterRpRows(csv: string, year: number): Term3Row[] {
     const namedRows = new Set<string>();
     for (const [index, cells] of rows.entries()) {
         const [yearCell, grade, curriculum, mode, group, learners] = fields.map(field => cells[field]?.trim() ?? '');
-        if (yearCell !== String(year)) continue;
+        if (![yearCell, grade, curriculum, mode, group, learners].some(Boolean)) continue;
+        const year = Number(yearCell);
+        if (!/^\d{4}$/.test(yearCell) || !historicYearSchema.safeParse(year).success) throw new Error(`CSV row ${index + 2} needs a valid year.`);
         if (!grade || !curriculum || !mode) throw new Error(`CSV row ${index + 2} needs a grade, curriculum and mode.`);
-        const row = term3RowSchema.parse({ id: `csv-${index}`, grade, curriculum, mode, group, learners: numberCell(learners, index + 2) });
+        const row = term3RowSchema.parse({ id: `csv-${year}-${index}`, year, grade, curriculum, mode, group,
+            learners: !learners || learners === '-' ? null : numberCell(learners, index + 2) });
         if (group && !/^total$/i.test(group)) {
-            const key = JSON.stringify([cohortKey(row), clean(group)]);
+            const key = JSON.stringify([year, cohortKey(row), clean(group)]);
             if (namedRows.has(key)) throw new Error(`CSV row ${index + 2} repeats class “${group}”.`);
             namedRows.add(key);
         }
         imported.push(row);
     }
-    if (!imported.length) throw new Error(`Master RP has no records for ${year}.`);
+    if (!imported.length) throw new Error('Master RP contains no learner records.');
     return imported;
 }
 
@@ -54,6 +57,7 @@ export function aggregateTerm3(rows: Term3Row[], previous: Snapshot[] = []): Sna
     const cohorts = new Map<string, { row: Cohort; individualCount: number; hasNamedGroups: boolean; cohortCount: number }>();
     for (const row of rows) {
         const { curriculum, grade, mode, group, learners } = row;
+        if (learners === null) continue;
         const key = cohortKey(row);
         const aggregate = cohorts.get(key) ?? { row: { curriculum, grade, mode }, individualCount: 0, hasNamedGroups: false, cohortCount: 0 };
         if (!group || /^total$/i.test(group)) aggregate.cohortCount += learners;
@@ -65,6 +69,12 @@ export function aggregateTerm3(rows: Term3Row[], previous: Snapshot[] = []): Sna
     }
     return [...cohorts].map(([key, group]) => ({ ...group.row, destination: destinations.get(key),
         learners: group.hasNamedGroups ? group.individualCount : group.cohortCount }));
+}
+
+export function withHistoricRows(plan: LearnerProjection, rows: Term3Row[], sourceYear = plan.sourceYear): LearnerProjection {
+    const term3 = rows.map(row => ({ ...row, year: row.year ?? plan.sourceYear }));
+    return { ...plan, sourceYear, term3, baseline: aggregateTerm3(term3.filter(row => row.year === sourceYear),
+        sourceYear === plan.sourceYear ? plan.baseline : []) };
 }
 
 export function importPivotProjection(csv: string, year: number): Assumption[] {
@@ -190,7 +200,10 @@ export function allocationLearnerCounts(data: SetupData) {
 }
 
 export function updateLearnerProjection(data: SetupData, projection: LearnerProjection): SetupData {
-    if (projection.term3) projection = { ...projection, baseline: aggregateTerm3(projection.term3, projection.baseline) };
+    if (data.projection?.stage === 'confirmed' && projection.stage === 'confirmed') {
+        return { ...data, projection: withHistoricRows(data.projection, projection.term3 ?? []) };
+    }
+    if (projection.term3) projection = withHistoricRows(projection, projection.term3);
     if (projection.stage !== 'draft' && !projection.baseline.length) throw new Error('Capture historic learner numbers first.');
     if (projection.stage === 'confirmed' && data.projection?.stage !== 'tentative') throw new Error('Apply projections before confirming allocations.');
     return { ...data, projection };
