@@ -115,14 +115,25 @@ export function allocateProgrammes(data: SetupData, model: ReturnType<typeof aca
     const open = model.slots.filter(slot => visible.has(slot.key) && !model.assignments.has(slot.key))
         .sort((a, b) => a.eligible.length - b.eligible.length || b.periods - a.periods || a.key.localeCompare(b.key));
     const additions: AcademicAllocationChange[] = [];
+    const blockers: { key: string; reason: string; evidence: string[] }[] = [];
     let unlinked = 0;
     let overCapacity = 0;
     let missingCounts = 0;
     for (const slot of open) {
         const { group, programme, subject, eligible, periods, scheduled } = slot;
-        if (!eligible.length) { unlinked++; continue; }
+        if (!eligible.length) {
+            blockers.push({ key: slot.key, reason: 'No eligible teacher', evidence: [
+                '0 eligible · Check availability, phase, department, subject and mode limits for ' + group.Mode,
+            ] });
+            unlinked++; continue;
+        }
         const count = slot.learnerCount;
-        if (count === undefined || eligible.every(teacher => teacher.unknownLearners)) { missingCounts++; continue; }
+        if (count === undefined || eligible.every(teacher => teacher.unknownLearners)) {
+            blockers.push({ key: slot.key, reason: 'Missing learner counts', evidence: [
+                count === undefined ? 'Group size unknown' : eligible.length + ' eligible teachers with incomplete learner totals',
+            ] });
+            missingCounts++; continue;
+        }
         const programmeSubject = allocationKey(programme.Code, subject.CourseCode);
         const choices = eligible.flatMap(teacher => {
             if (teacher.unknownLearners) return [];
@@ -137,7 +148,17 @@ export function allocateProgrammes(data: SetupData, model: ReturnType<typeof aca
         }).sort((a, b) => a.score - b.score || a.teacher.row.Name.localeCompare(b.teacher.row.Name) ||
             a.teacher.row.Code.localeCompare(b.teacher.row.Code));
         const best = choices[0];
-        if (!best) { overCapacity++; continue; }
+        if (!best) {
+            blockers.push({ key: slot.key, reason: 'Capacity blocked', evidence: eligible.map(teacher => {
+                const load = workloads.get(teacher.row.Code)!;
+                if (teacher.unknownLearners) return teacher.row.Name + ' · unknown learner total';
+                const added = load.groups.has(group.Code) ? 0 : count;
+                const limit = teacher.limits.get(group.Mode) ?? 0;
+                return teacher.row.Name + ' · learners ' + load.learners + ' + ' + added + ' / ' + teacher.maxLearners +
+                    (scheduled ? ' · ' + group.Mode + ' periods ' + (load.byMode.get(group.Mode) ?? 0) + ' + ' + periods + ' / ' + limit : '');
+            }) });
+            overCapacity++; continue;
+        }
         const teacher = best.teacher.row.Code;
         additions.push({ Class: group.Code, Subject: subject.CourseCode, Teacher: teacher });
         best.load.learners = best.learners;
@@ -145,7 +166,7 @@ export function allocateProgrammes(data: SetupData, model: ReturnType<typeof aca
         best.load.byMode.set(group.Mode, best.modePeriods);
         current.set(programmeSubject, teacher);
     }
-    return { additions, unlinked, overCapacity, missingCounts };
+    return { blockers, additions, unlinked, overCapacity, missingCounts };
 }
 
 export function applyAcademicAllocations(data: SetupData, changes: AcademicAllocationChange[]): SetupData {

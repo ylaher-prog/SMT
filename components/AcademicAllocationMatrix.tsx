@@ -1,3 +1,4 @@
+import { Insights } from './PlanningInsights';
 import { WorkspaceFilters } from './WorkspaceFocus';
 import MultiSelectFilter from './MultiSelectFilter';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
@@ -58,10 +59,11 @@ const secondary = 'rounded-lg border border-slate-300 px-3 py-2 text-sm font-med
 const primary = 'rounded-lg bg-brand-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-50';
 const surface = 'rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900';
 
-export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAllocate, workloadReport, onSave, onSaveProjection, onOpenProjections }: {
+export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAllocate, workloadReport, onSave, onSaveProjection, onOpenTeachers, onOpenProjections }: {
     setup: SavedSet;
     canEdit: boolean;
     canAutoAllocate: boolean;
+    onOpenTeachers?: () => void;
     onOpenProjections?: () => void;
     workloadReport: ReactNode;
     onSaveProjection: (id: string, version: number, plan: LearnerProjection, confirmAllocation?: boolean) => Promise<void>;
@@ -85,6 +87,7 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
     const curriculumKeys = new Map(data.curricula.map(row => [row.CurriculumName, curriculumColourKey(row)]));
     const { slots, choices } = useMemo(() => filterMatrix(model.slots, scope), [model, scope]);
     const slotsByKey = useMemo(() => new Map(slots.map(slot => [slot.key, slot])), [slots]);
+    const analysis = useMemo(() => allocateProgrammes(data, model, new Set(slotsByKey.keys())), [data, model, slotsByKey]);
     const assigned = slots.filter(slot => model.assignments.has(slot.key)).length;
     const readOnly = !canEdit || version === undefined;
 
@@ -139,7 +142,7 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
             {tab === 'matrix' && !readOnly && canAutoAllocate && <button type="button" className={`${primary} inline-flex items-center gap-2`} disabled={busy || assigned === slots.length || !slots.some(slot => slot.learnerCount !== undefined)}
                 onClick={() => {
                     setError('');
-                    setPreview({ ...allocateProgrammes(data, model, new Set(slots.map(slot => slot.key))), version: version! });
+                    setPreview({ ...analysis, version: version! });
                 }}><SparklesIcon aria-hidden="true" className="h-4 w-4" />Smart auto-allocate</button>}
             </div>
         </div>
@@ -165,6 +168,34 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
                 {(unplaced > 0 || awaitingRollover > 0) && <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">
                     {[unplaced > 0 && `${unplaced} projected learners without seats`, awaitingRollover > 0 && `${awaitingRollover} learners awaiting rollover review`].filter(Boolean).join(' · ')}
                 </p>}
+                {slots.length > assigned && <Insights summary={analysis.blockers.length + ' blocked · ' + analysis.additions.length + ' possible assignments'}
+                    facts={{ eligibleSuggestions: analysis.additions.length, noEligibleTeacher: analysis.unlinked,
+                        capacityBlocked: analysis.overCapacity, missingCounts: analysis.missingCounts }}>
+                    <p className="py-2">Visible open assignments only. Capacity includes earlier suggestions in this preview. Nothing has been saved.</p>
+                    {!!analysis.additions.length && canAutoAllocate && !readOnly && <button
+                        className="py-2 text-xs font-semibold underline underline-offset-4"
+                        disabled={busy} onClick={() => { setError(''); setPreview({ ...analysis, version: version! }); }}>
+                        Review {analysis.additions.length} proposed assignments
+                    </button>}
+                    {analysis.blockers.map(({key, reason, evidence}) => {
+                        const slot = slotsByKey.get(key)!;
+                        const missing = reason === 'Missing learner counts';
+                        return <div key={key} className="py-2">
+                            <strong>{slot.group.Name} · {slot.subject.CourseSubjectName} — {reason}</strong>
+                            <p>{slot.learnerCount ?? 'Unknown'} learners · {slot.periods} periods · {slot.eligible.length} eligible</p>
+                            {evidence.map((line,i) => <p key={i}>{line}</p>)}
+                            <div className="flex gap-4 text-xs font-semibold underline underline-offset-4">
+                                <button onClick={() => {
+                                    const cell = document.getElementById(key);
+                                    cell?.scrollIntoView({ block: 'center', inline: 'center' });
+                                    (cell?.querySelector('button') ?? cell)?.focus();
+                                }}>Locate assignment</button>
+                                {missing ? !confirmed && onOpenProjections && <button onClick={onOpenProjections}>Review projections</button> :
+                                    onOpenTeachers && <button onClick={onOpenTeachers}>Review teacher settings</button>}
+                            </div>
+                        </div>;
+                    })}
+                </Insights>}
                 <WorkspaceFilters label="Allocation filters" count={filters.reduce((total, key) => total + (scope[key]?.length ?? 0), 0)}>
                 <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-5">
                     {filters.map(filter => <div key={filter}>

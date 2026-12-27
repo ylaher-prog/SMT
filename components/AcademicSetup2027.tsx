@@ -724,7 +724,7 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramm
     );
 }
 
-export default function AcademicSetup2027({ metadata, onPendingChange }: { metadata: SetupMetadata; onPendingChange: (pending: boolean) => void }) {
+export default function AcademicSetup2027({ teacherRequest, metadata, onPendingChange }: { teacherRequest?: number; metadata: SetupMetadata; onPendingChange: (pending: boolean) => void }) {
     const announceSave = useSaveFeedback();
     const hosted = import.meta.env.PROD;
     const storageKey = localSetupKey(metadata.id);
@@ -805,6 +805,14 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
     useEffect(() => {
         if (requestedStep > lastUnlocked) setRequestedStep(lastUnlocked);
     }, [requestedStep, lastUnlocked]);
+
+    const handledRequest = useRef(0);
+    useEffect(() => {
+        if (saved && teacherRequest && teacherRequest !== handledRequest.current) {
+            handledRequest.current = teacherRequest;
+            setRequestedStep(Math.min(lastUnlocked, setupSteps.findIndex(item => item.collections.includes('teachers'))));
+        }
+    }, [teacherRequest, saved, lastUnlocked]);
 
     function selectStep(index: number) {
         if (index < 0 || index > lastUnlocked) return;

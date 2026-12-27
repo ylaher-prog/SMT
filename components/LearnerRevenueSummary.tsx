@@ -1,3 +1,4 @@
+import { RevenueInsights } from './PlanningInsights';
 import { useMemo } from 'react';
 import { buildLearnerGrowthModel, formatProjectedMoney, summarizeRevenue, type GrowthResults, type WorksheetRow } from '../utils/learnerGrowthModel';
 import type { Cohort, LearnerProjection } from '../utils/learnerProjectionSchema';
@@ -7,13 +8,14 @@ import type { HistoricRow } from './HistoricLearnerNumbers';
 type Estimate = ReturnType<typeof summarizeRevenue>;
 const status = (estimate: Estimate) => estimate.incomplete ? 'Incomplete' : estimate.amount === undefined ? 'No estimate' : 'Complete';
 
-export default function LearnerRevenueSummary({ rawRows, plan, results, targets, pendingRollover, hasDraft, onOpenGrowth }: {
+export default function LearnerRevenueSummary({ rawRows, plan, results, targets, pendingRollover, hasDraft, openInput, onOpenGrowth }: {
     rawRows: HistoricRow[];
     plan: LearnerProjection;
     results: GrowthResults;
     targets: Map<string, Cohort>;
     pendingRollover: boolean;
     hasDraft: boolean;
+    openInput: (year: number, label: string, fees: boolean, key?: string) => void;
     onOpenGrowth: () => void;
 }) {
     const { targetYear, planYears, records }: ReturnType<typeof buildLearnerGrowthModel> = useMemo(
@@ -73,6 +75,7 @@ export default function LearnerRevenueSummary({ rawRows, plan, results, targets,
                     onClick={exportCsv}>Export revenue CSV</button>
             </div>
         </header>
+        <RevenueInsights years={planYears} records={active} totals={totals} pending={pendingRollover} open={openInput} />
         <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Revenue comparison">
             <table aria-label="Projected revenue by curriculum and year" className="w-full border-separate border-spacing-0 text-sm">
                 <thead className="bg-brand-navy text-white">

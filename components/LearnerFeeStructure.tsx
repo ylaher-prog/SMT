@@ -33,9 +33,10 @@ function readFeeCsv(csv: string, year: number): FeeEntry[] {
     return [...parsed.values()];
 }
 
-export default function LearnerFeeStructure({ plan, cohorts, initialYear, busy, onSave }: {
+export default function LearnerFeeStructure({ focusKey, plan, cohorts, initialYear, busy, onSave }: {
     plan: LearnerProjection;
     cohorts: Cohort[];
+    focusKey?: string;
     initialYear?: number;
     busy: boolean;
     onSave: (year: number, fees: LearnerFee[]) => Promise<boolean>;
@@ -123,6 +124,7 @@ export default function LearnerFeeStructure({ plan, cohorts, initialYear, busy, 
                     {rows.map(row => <tr key={cohortKey(row)}>
                         <td className="px-3 py-2">{row.curriculum}</td><td className="px-3 py-2">{row.grade}</td><td className="px-3 py-2">{row.mode}</td>
                         <td className="px-3 py-2"><input type="number" min={0} max={99999999} step={0.01} placeholder="—" value={row.value}
+                            autoFocus={focusKey === cohortKey(row)}
                             aria-label={'Fee for ' + [row.curriculum, row.grade, row.mode].join(' · ')} className={field + ' w-28'} disabled={disabled}
                             onChange={event => {
                                 const next = { ...row, value: event.target.value };

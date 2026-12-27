@@ -24,6 +24,7 @@ import { cloudWorkspaceLimit, workspaceCloudPath } from '../utils/workspaceCloud
 import { workspaceRequest } from './workspace';
 
 interface Env {
+    AI?: { run(model: string, input: unknown): Promise<{ response?: string }> };
     ASSETS: Fetcher;
     SENIOR_PLAN: DurableObjectNamespace;
     ACCESS_ISSUER: string;
@@ -340,9 +341,38 @@ function privateAsset(asset: Awaited<ReturnType<Fetcher['fetch']>>) {
     return new Response(asset.body as unknown as BodyInit, { status: asset.status, headers });
 }
 
+const figure = z.number().finite().min(-1e16).max(1e16);
+const count = z.number().int().nonnegative().max(1000000);
+const planningFacts = z.union([
+    z.object({ missingFees: count, missingProjections: count, pendingRollover: z.union([z.literal(0), z.literal(1)]) }).strict(),
+    z.object({ priorZAR: figure, currentZAR: figure, learnerEffect: figure, feeEffect: figure, unmatchedEffect: figure }).strict(),
+    z.object({ eligibleSuggestions: count, noEligibleTeacher: count, capacityBlocked: count, missingCounts: count }).strict(),
+]);
+
+async function explainPlanning(request: WorkerRequest, env: Env) {
+    if (request.method !== 'POST') return respond({}, 405);
+    if (request.headers.get('Origin') !== new URL(request.url).origin) return respond({}, 403);
+    if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/json') return respond({}, 415);
+    if (Number(request.headers.get('Content-Length')) > 1024) return respond({}, 413);
+    const facts = planningFacts.safeParse(await request.json().catch(() => null));
+    if (!facts.success) return respond({}, 400);
+    if (!env.AI) return respond({}, 503);
+    try {
+        const output = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
+            messages: [
+                { role: 'system', content: 'Explain this school planning summary in two short plain English sentences. Give the main driver and one practical next check. Use only the supplied facts. Do not repeat numbers, speculate or use markdown. For missing fees, projections or pending rollover, explain why revenue comparison is incomplete and how to complete it. Revenue effects are signed rand contributions to projected change. Unmatched cohorts lack comparable data. Allocation counts are visible open slots after tentative suggestions. A zero count is not a blocker. Suggest reviewing teacher links for eligibility, workloads for capacity or projections for missing counts.' },
+                { role: 'user', content: JSON.stringify(facts.data) },
+            ], temperature: 0, max_tokens: 150,
+        });
+        if (output.response?.trim()) return respond({ explanation: output.response.trim() });
+    } catch { /* Calculations remain available if inference fails. */ }
+    return respond({}, 503);
+}
+
 export default {
     async fetch(request: WorkerRequest, env: Env) {
         const url = new URL(request.url);
+        const insights = url.pathname === '/api/planning-insights';
         const workspace = url.pathname === workspaceCloudPath;
         const sessionRequest = url.pathname === sandboxSessionPath;
         const sharedPlanRequest = url.pathname === sharedPlanPath;
@@ -354,13 +384,14 @@ export default {
         const learnerPage = url.pathname.replace(/\/$/, '') === learnerAnalyticsPage;
         const learnerAdminPage = url.pathname.replace(/\/$/, '') === learnerAnalyticsAdminPage;
         const learnerAsset = url.pathname.startsWith(learnerAnalyticsAssets);
-        if (!workspace && !learnerAPI && !learnerAdminPage && !learnerPage && !learnerAsset && !sessionRequest && !sharedPlanRequest && !setupRequest && !setup2027Request && !coloursRequest && !settingsAsset) return env.ASSETS.fetch(request);
+        if (!insights && !workspace && !learnerAPI && !learnerAdminPage && !learnerPage && !learnerAsset && !sessionRequest && !sharedPlanRequest && !setupRequest && !setup2027Request && !coloursRequest && !settingsAsset) return env.ASSETS.fetch(request);
 
         const identity = await getIdentity(request, env);
         if (!identity) {
             return respond({ error: 'Sign in to SMT with Cloudflare Access.' }, 401);
         }
 
+        if (insights) return explainPlanning(request, env);
         if (workspace) {
             if (request.method !== 'GET' && request.method !== 'PUT') {
                 return new Response(null, { status: 405, headers: { Allow: 'GET, PUT', ...jsonHeaders } });

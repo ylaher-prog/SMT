@@ -332,7 +332,7 @@ export default function AllocationGrid({ slots, curriculumKeys, ...props }: Cell
                         </th>
                         {columns.map(([key]) => {
                             const slot = cells.get(key);
-                            return slot ? <td key={key} className={`${divider} border-r p-2 align-top`}>
+                            return slot ? <td id={slot.key} tabIndex={-1} key={key} className={`${divider} border-r p-2 align-top`}>
                                 <AssignmentContent slot={slot} {...props} />
                             </td> :
                                 <td key={key} className={`${divider} border-r bg-slate-100/70 text-center text-slate-400 dark:bg-slate-800/60`}>

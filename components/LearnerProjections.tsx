@@ -35,6 +35,7 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth, openG
     const [message, setMessage] = useState('');
     const [search, setSearch] = useState('');
     const [tab, setTab] = useState<'raw' | 'pivot' | 'fees' | 'revenue'>('raw');
+    const [inputTarget, setInputTarget] = useState<{year: number; key?: string}>();
     const [feeYear, setFeeYear] = useState<number>();
     useEffect(() => { if (openGrowthRequest) setTab('pivot'); }, [openGrowthRequest]);
     const [catalogue, setCatalogue] = useState<SetupCatalogue>();
@@ -267,7 +268,7 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth, openG
             <nav aria-label="Learner projection tabs" className="flex flex-wrap gap-x-2">
                 <TabButton underline tabId="raw" label="Historic Learner Numbers" activeTab={tab} setActiveTab={id => setTab(id === 'raw' ? 'raw' : 'pivot')} />
                 <TabButton underline tabId="pivot" label="Learner Growth" activeTab={tab} setActiveTab={id => setTab(id === 'raw' ? 'raw' : 'pivot')} />
-                <TabButton underline tabId="fees" label="Fee Structure" activeTab={tab} setActiveTab={() => { setFeeYear(undefined); setTab('fees'); }} />
+                <TabButton underline tabId="fees" label="Fee Structure" activeTab={tab} setActiveTab={() => { setInputTarget(undefined); setFeeYear(undefined); setTab('fees'); }} />
                 <TabButton underline tabId="revenue" label="Revenue Summary" activeTab={tab} setActiveTab={() => setTab('revenue')} />
             </nav>
             <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">{setup.metadata.name} · {activeAllocationPlan?.stage === 'confirmed' ? 'Allocations confirmed' : activeAllocationPlan?.stage === 'tentative' ? 'Projections applied' : 'Draft'}</span>
@@ -280,11 +281,16 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth, openG
                 onDelete={(year, rowId) => { setMessage(''); setDeletion({ year, rowId, version: setup.version! }); }} />
         </section>}
         {tab === 'fees' && <section className={card}>
-            <LearnerFeeStructure initialYear={feeYear} plan={plan} cohorts={[...rawRows, ...plan.assumptions, ...targets.values()]} busy={busy} onSave={saveFeeStructure} />
+            <LearnerFeeStructure focusKey={inputTarget?.key} initialYear={feeYear} plan={plan} cohorts={[...rawRows, ...plan.assumptions, ...targets.values()]} busy={busy} onSave={saveFeeStructure} />
         </section>}
         {tab === 'revenue' && <LearnerRevenueSummary rawRows={rawRows} plan={plan} results={destination ? preview.rows : []}
             targets={targets} pendingRollover={!destination || missingRollovers > 0}
-            hasDraft={Boolean(draft)} onOpenGrowth={() => setTab('pivot')} />}
+            hasDraft={Boolean(draft)} openInput={(year, label, fees, key) => {
+                setInputTarget({year, key});
+                if (fees) setFeeYear(year);
+                else setSearch(label);
+                setTab(fees ? 'fees' : 'pivot');
+            }} onOpenGrowth={() => { setSearch(''); setInputTarget(undefined); setTab('pivot'); }} />}
         {tab === 'pivot' && <>
         <section className="relative min-w-0 rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
             <details className="group">
@@ -344,9 +350,9 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth, openG
         </section>
         <section className="min-w-0">
             {original !== plan && <p className="text-sm text-amber-800 dark:text-amber-300">Applying this worksheet will replace previous manual totals and new learner adjustments with percentage projections.</p>}
-            <LearnerGrowthTable curricula={targetData!.curricula} missingRollovers={missingRollovers} onSearch={setSearch} rawRows={rawRows} results={preview.rows} plan={plan} search={search} editable={editable}
+            <LearnerGrowthTable initialYear={inputTarget?.year} curricula={targetData!.curricula} missingRollovers={missingRollovers} onSearch={setSearch} rawRows={rawRows} results={preview.rows} plan={plan} search={search} editable={editable}
                 targets={targets} onRollover={changeRollover} onChange={changeAssumption}
-                onOpenFees={year => { setFeeYear(year); setTab('fees'); }} />
+                onOpenFees={year => { setInputTarget(undefined); setFeeYear(year); setTab('fees'); }} />
         </section>
         </>}
         {reviewApply && <SettingsDialog title="Apply learner growth to Tentative Allocations" compact busy={busy}

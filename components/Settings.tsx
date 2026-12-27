@@ -37,6 +37,7 @@ import type { useAcademicSetup } from '../utils/useAcademicSetup';
 
 interface SettingsProps {
   learnerProjections?: React.ReactNode;
+  teacherRequest?: number;
   openGrowthRequest?: number;
   onOpenPlanningAllocations?: () => void;
   teachers: Teacher[];
@@ -101,6 +102,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
   } = props;
   
   const [activeTab, setActiveTab] = useState<SettingsTab>('academicSetup');
+  useEffect(() => { if (props.teacherRequest) setActiveTab('academicSetup'); }, [props.teacherRequest]);
   const { openGrowthRequest } = props;
   useEffect(() => { if (openGrowthRequest) setActiveTab('projections'); }, [openGrowthRequest]);
   const supportsSetup2027 = currentTenantId === seniorPlanScope.tenantId;
@@ -226,7 +228,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
 
       <div hidden={activeTab !== 'projections'}>{props.learnerProjections}</div>
       <div hidden={activeTab !== 'academicSetup' || setupYear !== '2027'}>
-        {canViewAcademicSetup && supportsSetup2027 && setupYear === '2027' && <AcademicSetupCatalogue />}
+        {canViewAcademicSetup && supportsSetup2027 && setupYear === '2027' && <AcademicSetupCatalogue teacherRequest={props.teacherRequest} />}
       </div>
 
       {activeTab === 'academicSetup' && canViewAcademicSetup && setupYear === '2026' && (

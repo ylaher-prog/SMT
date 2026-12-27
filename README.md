@@ -72,3 +72,11 @@ Use `AcademicColourLabel` for curriculum and delivery-mode labels in new views. 
 ### SMT Hub roadmap
 
 See [SMT Hub roadmap](docs/smt-hub-roadmap.md) for the shared setup workflow and the Learner Analytics integration, access and release plan.
+
+## Planning Insights
+
+Open **Learner Projections → Revenue Summary** or the active setup's **Allocations → Matrix** and expand **Planning Insights**.
+
+Revenue compares adjacent planning years. For each matched cohort, the learner effect is the change in count multiplied by the earlier fee. The fee effect is the change in fee multiplied by the later count. Unmatched cohorts contribute the remaining change separately. Incomplete comparisons show gaps and links to the relevant inputs. Allocation blockers use the same filtered, sequential simulation as Smart auto-allocate. Earlier proposals consume capacity in that simulation even before you apply them.
+
+**Explain with AI** sends aggregate numbers on demand to the authenticated Cloudflare Worker at `/api/planning-insights`. The Worker accepts fixed numeric fields only and uses its Workers AI binding. Inference uses the Cloudflare account's AI quota. Review the underlying figures before acting. Local Vite has no AI binding and keeps the calculations and navigation available when inference is unavailable.

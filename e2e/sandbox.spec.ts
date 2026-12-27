@@ -1446,6 +1446,14 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await expect(worksheet.getByRole('cell', { name: /QOA Curriculum · 2027 projected revenue/ })).toHaveText(/5[\s,]?600/);
   await expect(worksheet.getByRole('cell', { name: /Grand total · 2026 projected revenue/ })).toHaveText(/2[\s,]?640/);
   await button('Revenue Summary').click();
+  const insights = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: 'Planning Insights' }) }).last();
+  await insights.locator('summary').click();
+  await expect(insights).toContainText('Incomplete comparison');
+  await expect(insights).toContainText('160 ×');
+  await insights.getByText(/160 ×/).locator('../..').getByRole('button', { name: 'Review fee', exact: true }).first().click();
+  await expect(page.getByRole('spinbutton', { name: 'Fee year' })).toHaveValue('2026');
+  await expect(page.getByRole('spinbutton', { name: /Fee for QOA Curriculum · 5 · Live/ })).toBeFocused();
+  await button('Revenue Summary').click();
   const summary = page.getByRole('table', { name: 'Projected revenue by curriculum and year' });
   await expect(summary.getByRole('columnheader')).toHaveText(['Curriculum', '2026', '2027']);
   await expect(summary.getByRole('cell', { name: /QOA Curriculum · 2027/ })).toHaveText(/5[\s,]?600.*Incomplete/);
@@ -1542,6 +1550,19 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await expect(popup.getByRole('option').nth(1)).toHaveClass(/bg-slate-100/);
   await groupB.press('Escape');
   await expect(popup).toHaveCount(0);
+  await insights.locator('summary').click();
+  await expect(insights).toContainText('1 blocked · 1 possible');
+  await expect(insights).toContainText('Capacity blocked');
+  await expect(insights).toContainText('periods');
+  await page.route('**/api/planning-insights', route => {
+    expect(route.request().postDataJSON()).toEqual({eligibleSuggestions: 1, noEligibleTeacher: 0, capacityBlocked: 1, missingCounts: 0});
+    return route.fulfill({json: {explanation: 'Review workloads.'}});
+  });
+  await insights.getByRole('button', { name: 'Explain with AI' }).click();
+  await expect(insights).toContainText('Review workloads.');
+  await insights.getByRole('button', { name: 'Locate assignment' }).click();
+  await expect(matrix.locator(':focus')).toHaveCount(1);
+  await insights.locator('summary').click();
   await button('Smart auto-allocate').click();
   const preview = page.getByRole('dialog', { name: 'Review auto-allocations' });
   await expect(preview).toContainText('1 suggested · 0 without eligible teachers · 1 without spare capacity');

@@ -132,6 +132,7 @@ const App: React.FC = () => {
             settingsYearFromUrl() ? 'settings' : 'dashboard');
     const [sessionChecked, setSessionChecked] = useState(false);
     const [settingsVisited, setSettingsVisited] = useState(() => Boolean(settingsYearFromUrl()));
+    const [teacherRequest, setTeacherRequest] = useState(0);
     const [openGrowthRequest, setOpenGrowthRequest] = useState(0);
     const [settingsEntryYear, setSettingsEntryYear] = useState<'2026' | '2027'>(() => settingsYearFromUrl() ?? '2027');
     useEffect(() => {
@@ -539,7 +540,7 @@ const App: React.FC = () => {
 
     const renderSettings = () => {
         if (!hasPermission(permissions, 'view:settings')) return <p role="status">Settings require Super Admin access.</p>;
-        return <Settings openGrowthRequest={usesAcademicSetup ? openGrowthRequest : 0}
+        return <Settings teacherRequest={teacherRequest} openGrowthRequest={usesAcademicSetup ? openGrowthRequest : 0}
             onOpenPlanningAllocations={activeSetup?.data && hasPermission(permissions, 'view:allocations') ? () => setActivePage('allocations') : undefined}
             learnerProjections={usesAcademicSetup && activeAcademic.active && <Suspense fallback={<LoadingFallback />}><LearnerProjections openGrowthRequest={openGrowthRequest} key={activeAcademic.active.metadata.id} setup={activeAcademic.active} onSave={activeAcademic.saveProjection} onApplyGrowth={activeAcademic.applyGrowth} /></Suspense>} initialSetupYear={settingsEntryYear} onSetupYearChange={year => { if (year === '2026' || year === '2027') setSettingsEntryYear(year); }} onOpenAllocations={isSeniorWorkspace ? () => setActivePage('allocations') : undefined} key={currentTenantId} sharedSetup={isHostedSandbox && currentTenantId === seniorPlanScope.tenantId ? academicSetup : undefined}
                     setupDraft={setupDraft} unsavedSharedSetup={unsavedSharedSetup} teachers={settingsEntryYear === '2026' ? tenantData.teachers : teachers} setTeachers={setAllTeachers} academicStructure={settingsEntryYear === '2026' ? tenantData.academicStructure : academicStructure} setAcademicStructure={setAllAcademicStructure} phaseStructures={settingsEntryYear === '2026' ? tenantData.phaseStructures : phaseStructures} setPhaseStructures={setAllPhaseStructures} classGroups={classGroups} setClassGroups={setAllClassGroups} allocationSettings={allocationSettings} setAllocationSettings={handleSetAllocationSettings} generalSettings={generalSettings} setGeneralSettings={handleSetGeneralSettings} currentUser={currentUser} onResetState={resetStateToDefault} currentAcademicYear={currentAcademicYear} permissions={permissions} auditLog={auditLog} logAction={logAction} allocations={allocations} workloads={workloads} vacancies={vacancies} setVacancies={setAllVacancies} budgets={budgets} currentTenantId={currentTenantId} cpdCourses={cpdCourses} setCpdCourses={setAllCpdCourses} teacherCpdRecords={teacherCpdRecords} programs={programs} setAllPrograms={setAllPrograms} />;
@@ -583,9 +584,17 @@ const App: React.FC = () => {
                 if (activeSetup?.data) return <AcademicAllocationMatrix key={activeSetup.metadata.id}
                     setup={{ ...activeSetup, data: activeSetup.data }} canEdit={canManageSandbox && hasPermission(permissions, 'edit:allocations')}
                     canAutoAllocate={hasPermission(permissions, 'auto:allocations')}
+                    onOpenTeachers={usesAcademicSetup && canManageSandbox && hasPermission(permissions, 'view:settings') && hasPermission(permissions, 'edit:settings-base') ? () => {
+                        setSettingsEntryYear('2027');
+                        setSettingsVisited(true);
+                        setOpenGrowthRequest(0);
+                        setTeacherRequest(value => value + 1);
+                        setActivePage('settings');
+                    } : undefined}
                     onOpenProjections={usesAcademicSetup && hasPermission(permissions, 'view:settings') ? () => {
                         setSettingsEntryYear('2027');
                         setSettingsVisited(true);
+                        setTeacherRequest(0);
                         setOpenGrowthRequest(value => value + 1);
                         setActivePage('settings');
                     } : undefined}

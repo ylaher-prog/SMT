@@ -19,11 +19,12 @@ const menuButton = 'rounded-md px-3 py-2 text-left text-sm hover:bg-slate-100 di
 const url = `${setup2027Path}?view=catalogue`;
 const blankCalendar: SetupCalendar = { startDate: '', endDate: '', terms: [] };
 
-export default function AcademicSetupCatalogue() {
+export default function AcademicSetupCatalogue({teacherRequest}: {teacherRequest?: number}) {
     const announceSave = useSaveFeedback();
     const hosted = import.meta.env.PROD;
     const [catalogue, setCatalogue] = useState<SetupCatalogue>(initialCatalogue);
     const [selected, setSelected] = useState('');
+    useEffect(() => { if (teacherRequest) setSelected(''); }, [teacherRequest]);
     const [form, setForm] = useState<'create' | 'calendar' | 'rename'>();
     const [calendar, setCalendar] = useState<SetupCalendar>(blankCalendar);
     const [name, setName] = useState('');
@@ -254,7 +255,7 @@ export default function AcademicSetupCatalogue() {
                     </form>
             </SettingsDialog>}
         </section>
-        {ready && <div key={setup.id}><AcademicSetup2027 metadata={setup} onPendingChange={setEditorPending} /></div>}
+        {ready && <div key={setup.id}><AcademicSetup2027 teacherRequest={setup.id === catalogue.activeId ? teacherRequest : 0} metadata={setup} onPendingChange={setEditorPending} /></div>}
     </div>;
 }
 

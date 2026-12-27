@@ -44,7 +44,8 @@ const referenceColours: Record<string, string> = {
     bic: '#0B2042', caps: '#8D1D4B', integratedcurriculum: '#846929', islamicstudies: '#647184',
 };
 
-export default function LearnerGrowthTable({ curricula, missingRollovers, onSearch, rawRows, results, plan, search, editable, targets, onRollover, onChange, onOpenFees }: {
+export default function LearnerGrowthTable({ initialYear, curricula, missingRollovers, onSearch, rawRows, results, plan, search, editable, targets, onRollover, onChange, onOpenFees }: {
+    initialYear?: number;
     curricula: SetupRow[];
     missingRollovers: number;
     onSearch: (search: string) => void;
@@ -60,7 +61,7 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
 }) {
     const { palette } = useAcademicPalette();
     const [curriculumFilter, setCurriculumFilter] = useState('');
-    const [yearFilter, setYearFilter] = useState(0);
+    const [yearFilter, setYearFilter] = useState(initialYear ?? 0);
     const [manualOnly, setManualOnly] = useState(false);
     const [expanded, setExpanded] = useState<Record<string, boolean>>({});
     const [collapsed, setCollapsed] = useState<string[]>([]);
