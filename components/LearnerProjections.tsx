@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { cohortKey, mergeProjectionInputs, percentagePlan, withHistoricRows, generateLearnerProjection, importMasterRpRows, importPivotProjection, targetCohorts } from '../utils/learnerProjections';
-import { projectionSchema, type ApplyGrowth, type Assumption, type Cohort, type LearnerProjection, type Snapshot, type Term3Row } from '../utils/learnerProjectionSchema';
+import { projectionSchema, type ApplyGrowth, type Assumption, type Cohort, type LearnerFee, type LearnerProjection, type Snapshot, type Term3Row } from '../utils/learnerProjectionSchema';
 import { academicYearForSetup, readLocalCatalogue, readLocalSetup, type ActiveSetup, type SetupCatalogue } from '../utils/setupCatalogue';
 import { setup2027Path, type Setup2027 } from '../utils/academicSetup2027';
 import LearnerGrowthTable from './LearnerGrowthTable';
+import LearnerFeeStructure from './LearnerFeeStructure';
 import SoftDropdown from './SoftDropdown';
 import TabButton from './TabButton';
 import HistoricLearnerNumbers, { historicCsvRows, type HistoricRow } from './HistoricLearnerNumbers';
@@ -31,7 +32,7 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
     const [csvImport, setCsvImport] = useState<{ version: number; filename: string; imported: HistoricRow[]; year?: number }>();
     const [message, setMessage] = useState('');
     const [search, setSearch] = useState('');
-    const [tab, setTab] = useState<'raw' | 'pivot'>('raw');
+    const [tab, setTab] = useState<'raw' | 'pivot' | 'fees'>('raw');
     const [catalogue, setCatalogue] = useState<SetupCatalogue>();
     const [destinationId, setDestinationId] = useState(setup.metadata.id);
     const [pendingDestinationYear, setPendingDestinationYear] = useState<number>();
@@ -139,6 +140,17 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
     async function save(stage: LearnerProjection['stage']) {
         if (await persist({ ...plan, stage }, draft?.version ?? setup.version!,
             stage === 'tentative' ? 'Projections applied to Tentative Allocations.' : 'Projection inputs saved.')) setDraft(undefined);
+    }
+
+    async function saveFeeStructure(year: number, fees: LearnerFee[]) {
+        const version = setup.version!;
+        const savedPlan = stored ?? { sourceYear: targetYear - 1, baseline: [], assumptions: [], useManual: false, stage: 'draft' as const };
+        const feeSchedules = { ...savedPlan.feeSchedules, [year]: fees };
+        if (!await persist({ ...savedPlan, feeSchedules }, version, `Fee structure saved for ${year}.`)) return false;
+        if (draft) {
+            setDraft({ version: draft.version === version ? version + 1 : draft.version, plan: { ...draft.plan, feeSchedules } });
+        }
+        return true;
     }
 
     async function saveHistory(rows: HistoricRow[], successMessage: string, importedSourceYear?: number) {
@@ -251,6 +263,7 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
             <nav aria-label="Learner projection tabs" className="flex flex-wrap gap-x-2">
                 <TabButton underline tabId="raw" label="Historic Learner Numbers" activeTab={tab} setActiveTab={id => setTab(id === 'raw' ? 'raw' : 'pivot')} />
                 <TabButton underline tabId="pivot" label="Learner Growth" activeTab={tab} setActiveTab={id => setTab(id === 'raw' ? 'raw' : 'pivot')} />
+                <TabButton underline tabId="fees" label="Fee Structure" activeTab={tab} setActiveTab={() => setTab('fees')} />
             </nav>
             <span className="text-xs text-slate-600 dark:text-slate-300">{setup.metadata.name} · {activeAllocationPlan?.stage === 'confirmed' ? 'Allocations confirmed' : activeAllocationPlan?.stage === 'tentative' ? 'Projections applied' : 'Draft'}</span>
         </div>
@@ -260,6 +273,9 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth }: {
             <HistoricLearnerNumbers rows={rawRows} sourceYear={plan.sourceYear} cohorts={[...targets.values()]}
                 busy={busy} onChange={saveHistory} onImport={file => void importFile(file, 'baseline')}
                 onDelete={(year, rowId) => { setMessage(''); setDeletion({ year, rowId, version: setup.version! }); }} />
+        </section>}
+        {tab === 'fees' && <section className={card}>
+            <LearnerFeeStructure plan={plan} cohorts={[...rawRows, ...plan.assumptions, ...targets.values()]} busy={busy} onSave={saveFeeStructure} />
         </section>}
         {tab === 'pivot' && <>
         <section className="relative min-w-0 rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">

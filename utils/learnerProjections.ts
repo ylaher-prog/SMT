@@ -285,7 +285,8 @@ export function updateLearnerProjection(data: SetupData, projection: LearnerProj
         return { ...data, allocationProjection: { ...data.allocationProjection, stage: 'confirmed' } };
     }
     if (data.projection?.stage === 'confirmed' && projection.stage === 'confirmed') {
-        return { ...data, projection: withHistoricRows(data.projection, projection.term3 ?? []) };
+        const preserved = { ...data.projection, feeSchedules: projection.feeSchedules ?? data.projection.feeSchedules };
+        return { ...data, projection: projection.term3 ? withHistoricRows(preserved, projection.term3) : preserved };
     }
     if (projection.term3) projection = withHistoricRows(projection, projection.term3);
     if (projection.stage !== 'draft' && !projection.baseline.length) throw new Error('Capture historic learner numbers first.');

@@ -106,6 +106,7 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
     const [yearFilter, setYearFilter] = useState(0);
     const [manualOnly, setManualOnly] = useState(false);
     const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+    const [collapsed, setCollapsed] = useState<string[]>([]);
     const [ruleHelp, setRuleHelp] = useState(false);
     const viewport = useRef<HTMLDivElement>(null);
     const targetYear = plan.sourceYear + 1;
@@ -116,6 +117,12 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
     const sources = new Map(plan.baseline.map(row => [cohortKey(row), row]));
     const all = new Map<string, Cohort>([...cohorts, ...sources, ...targets]);
     for (const [key, row] of settings) if (!all.has(key)) all.set(key, row);
+    const feesByYear = new Map(Object.entries(plan.feeSchedules ?? {}).map(([year, schedule]) => [
+        Number(year), new Map(schedule.map(row => [cohortKey(row), row.fee])),
+    ] as const));
+    for (const schedule of Object.values(plan.feeSchedules ?? {})) {
+        for (const row of schedule) if (!all.has(cohortKey(row))) all.set(cohortKey(row), row);
+    }
     const archivedYears = [...new Set(plan.assumptions.flatMap(row =>
         Object.entries(row.annual ?? {}).filter(([, entry]) => entry.rollover !== undefined || entry.growth !== undefined)
             .map(([year]) => Number(year))))].filter(year => year < targetYear).sort((a, b) => a - b);
@@ -123,7 +130,7 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
     const selectedYear = planYears.includes(yearFilter) ? yearFilter : 0;
     const visibleYears = selectedYear ? [selectedYear] : planYears;
     const focusYear = visibleYears[visibleYears.length - 1];
-    const annualYears = selectedYear ? [selectedYear] : [...new Set([...years, targetYear, ...plan.assumptions.flatMap(row =>
+    const annualYears = selectedYear ? [selectedYear] : [...new Set([...years, targetYear, ...feesByYear.keys(), ...plan.assumptions.flatMap(row =>
         Object.keys(row.annual ?? {}).map(Number).filter(year => year <= targetYear))])].sort((a, b) => a - b);
     function colourFor(curriculum: string, index: number) {
         const code = curriculumKey(curriculum);
@@ -155,7 +162,7 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
                     current ? live?.projected : Math.round(rollover * (1 + growth / 100));
                 return { automatic, rollover, growth, projected, active,
                     units: saved?.units ?? (current ? live?.groups : units.get(year)?.get(key)),
-                    fee: saved?.fee ?? (current ? input?.fee : undefined) };
+                    fee: feesByYear.has(year) ? feesByYear.get(year)?.get(key) : saved?.fee ?? (current ? input?.fee : undefined) };
             },
         };
     }).sort((a, b) => order.compare(a.cohort.curriculum, b.cohort.curriculum) ||
@@ -188,19 +195,26 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
     const sections = [
         section('Current learners', years.map(year => ({ id: `actual-${year}`, label: String(year), year, read: row => row.actual(year) }))),
         section('Rollover', visibleYears.map(year => annualColumn(year, 'rollover'))),
-        ...years.filter(year => history.has(year - 1) && (!selectedYear || year === Math.min(selectedYear, plan.sourceYear))).map(year => {
+        section('Growth', years.filter(year => history.has(year - 1) && (!selectedYear || year === Math.min(selectedYear, plan.sourceYear))).flatMap(year => {
             const growth = (a?: number, b?: number) => changePercent(a, b);
-            return section(`Growth · ${year}`, [false, true].map(isRate => ({
-                id: `${isRate ? 'rate' : 'change'}-${year}`, year, label: isRate ? '%' : 'Number', format: isRate ? rate : value,
+            return [false, true].map(isRate => ({
+                id: `${isRate ? 'rate' : 'change'}-${year}`, year, label: `${year} ${isRate ? '%' : 'Number'}`, format: isRate ? rate : value,
                 read: row => (isRate ? growth : change)(row.actual(year), row.actual(year - 1)),
                 summary: entries => (isRate ? growth : change)(sum(entries, row => row.actual(year)), sum(entries, row => row.actual(year - 1))),
-            })));
-        }),
+            }));
+        })),
         section('Projection', visibleYears.flatMap(year => [annualColumn(year, 'growth', `${year} %`), annualColumn(year, 'total', `${year} total`)]), 'bg-[#8d1d4b]'),
         section('No. of units', annualYears.map(year => annualColumn(year, 'units')), 'bg-[#846929]'),
         section('Fees / learner', annualYears.map(year => annualColumn(year, 'fee'))),
     ];
-    const columns = sections.flatMap(group => group.columns);
+    const exportColumns = sections.flatMap(group => group.columns);
+    const visibleSections = sections.map(group => ({
+        ...group,
+        columns: collapsed.includes(group.title) || !group.columns.length
+            ? [{ id: `placeholder-${group.title}`, label: '—', year: focusYear, read: () => undefined } as Column]
+            : group.columns,
+    }));
+    const columns = visibleSections.flatMap(group => group.columns);
     const open = (key: string) => expanded[key] ?? true;
     const toggle = (key: string) => setExpanded(state => ({ ...state, [key]: !open(key) }));
     const destinations = [...targets].map(([value, cohort]) => ({ value, label: label(cohort) }));
@@ -214,7 +228,7 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
         const annual = { ...row.settings?.annual, [column.year]: {
             ...row.settings?.annual?.[column.year], [column.kind!]: entered,
         } };
-        onChange(row.cohort, { annual, ...(column.year === targetYear && column.kind === 'fee' ? { fee: undefined } : {}) });
+        onChange(row.cohort, { annual });
     }
 
     function displayCell(row: WorksheetRow, column: Column) {
@@ -222,14 +236,15 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
         const formatter = column.format ?? value;
         const annual = row.annual(column.year);
         const manual = column.kind === 'rollover' && requiresManual(row, column.year);
-        const acceptsInput = manual || (column.kind === 'growth' && annual.active) || column.kind === 'units' || column.kind === 'fee';
+        const acceptsInput = manual || (column.kind === 'growth' && annual.active) || column.kind === 'units';
+        if (column.kind === 'fee') return <span aria-label={`Fee per learner for ${label(row.cohort)} in ${column.year}`}>{formatter(current)}</span>;
         if (!acceptsInput) return <span className={column.kind === 'total' ? 'font-bold' : ''}>{formatter(current)}</span>;
-        const names = { rollover: 'Incoming rollover', growth: 'Growth percent', units: 'Units', fee: 'Fee per learner' };
+        const names = { rollover: 'Incoming rollover', growth: 'Growth percent', units: 'Units' };
         const name = names[column.kind as keyof typeof names];
         const yearSuffix = column.kind === 'growth' && column.year === targetYear ? '' : ` in ${column.year}`;
         return <input type="number" aria-label={`${name} for ${label(row.cohort)}${yearSuffix}`} disabled={!editable}
-            min={column.kind === 'growth' ? -100 : 0} max={column.kind === 'growth' ? 10000 : column.kind === 'fee' ? 99999999 : 999999}
-            step={column.kind === 'fee' || column.kind === 'growth' ? 'any' : 1} aria-invalid={manual && current === undefined || undefined}
+            min={column.kind === 'growth' ? -100 : 0} max={column.kind === 'growth' ? 10000 : 999999}
+            step={column.kind === 'growth' ? 'any' : 1} aria-invalid={manual && current === undefined || undefined}
             data-needs-rollover={manual && current === undefined || undefined} value={current ?? ''} placeholder="—"
             className={input + (manual ? ' !border-amber-600 !bg-amber-100 !text-amber-950' : '')}
             onChange={event => {
@@ -290,6 +305,7 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
         setCurriculumFilter('');
         setYearFilter(targetYear);
         setManualOnly(true);
+        setCollapsed(groups => groups.filter(title => title !== 'Rollover'));
         onSearch('');
         setExpanded(Object.fromEntries(records.filter(row => row.needsDestination).map(row => [`mode:${row.key}`, true])));
         requestAnimationFrame(() => {
@@ -302,7 +318,7 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
     function exportCsv() {
         const csv = writeCsvRows([
             ['Curriculum', 'Grade', 'Mode', ...sections.flatMap(group => group.columns.map(column => `${group.title} ${column.label}`))],
-            ...visible.map(row => [row.cohort.curriculum, row.cohort.grade, row.cohort.mode, ...columns.map(column => String(column.read(row) ?? ''))]),
+            ...visible.map(row => [row.cohort.curriculum, row.cohort.grade, row.cohort.mode, ...exportColumns.map(column => String(column.read(row) ?? ''))]),
         ]);
         const link = document.createElement('a');
         link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -358,9 +374,16 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
                 <table aria-label="Learner growth worksheet" className="w-max min-w-full border-separate border-spacing-0 text-xs tabular-nums">
                     <thead className="sticky top-0 z-10 bg-brand-navy text-white">
                         <tr><th rowSpan={2} className={sticky + ' px-3 py-2'} scope="col">Curriculum / Grade / Mode</th>
-                            {sections.map(group => <th key={group.title} colSpan={group.columns.length} scope="colgroup" className={`border-l border-white/25 px-2 py-2 ${group.tone}`}>{group.title}</th>)}
+                            {visibleSections.map(group => <th key={group.title} colSpan={group.columns.length} scope="colgroup" className={`border-l border-white/25 px-2 py-2 ${group.tone}`}>
+                                <button type="button" className="whitespace-nowrap rounded px-1 focus-visible:outline focus-visible:outline-white"
+                                    aria-expanded={!collapsed.includes(group.title)}
+                                    onClick={() => setCollapsed(previous => previous.includes(group.title)
+                                        ? previous.filter(title => title !== group.title) : [...previous, group.title])}>
+                                    <span aria-hidden="true">{collapsed.includes(group.title) ? '▸' : '▾'} </span>{group.title}
+                                </button>
+                            </th>)}
                         </tr>
-                        <tr>{sections.flatMap(group => group.columns.map((column, index) => <th key={column.id} scope="col" className={`whitespace-nowrap border-t border-white/20 px-2 py-1.5 ${group.tone} ${index === 0 ? 'border-l' : ''}`}>{column.label}</th>))}</tr>
+                        <tr>{visibleSections.flatMap(group => group.columns.map((column, index) => <th key={column.id} scope="col" className={`whitespace-nowrap border-t border-white/20 px-2 py-1.5 ${group.tone} ${index === 0 ? 'border-l' : ''}`}>{column.label}</th>))}</tr>
                     </thead>
                     <tbody>
                         {[...groups].map(([curriculum, grades]) => {

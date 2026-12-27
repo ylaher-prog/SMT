@@ -1397,11 +1397,16 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await expect(rollover).toHaveCount(0);
   await button('Expand all').click();
   await expect(worksheet.locator('thead tr').first().getByRole('columnheader')).toHaveText([
-    'Curriculum / Grade / Mode', 'Current learners', 'Rollover', 'Growth · 2026', 'Projection', 'No. of units', 'Fees / learner',
+    'Curriculum / Grade / Mode', '▾ Current learners', '▾ Rollover', '▾ Growth', '▾ Projection', '▾ No. of units', '▾ Fees / learner',
   ]);
   await expect(worksheet.locator('thead tr').last().getByRole('columnheader')).toHaveText([
-    '2025', '2026', '2027', 'Number', '%', '2027 %', '2027 total', '2025', '2026', '2027', '2025', '2026', '2027',
+    '2025', '2026', '2027', '2026 Number', '2026 %', '2027 %', '2027 total', '2025', '2026', '2027', '2025', '2026', '2027',
   ]);
+  const rolloverColumns = worksheet.getByRole('button', { name: 'Rollover', exact: true });
+  await rolloverColumns.click();
+  await expect(rolloverColumns).toHaveAttribute('aria-expanded', 'false');
+  await expect(worksheet.getByRole('spinbutton', { name: /Incoming rollover/ })).toHaveCount(0);
+  await rolloverColumns.click();
   const missing = worksheet.getByRole('spinbutton', { name: 'Incoming rollover for QOA Curriculum · 6 · Live in 2027' });
   await expect(missing).toHaveAttribute('aria-invalid', 'true');
   await expect(button('Apply to Tentative Allocations')).toBeDisabled();
@@ -1416,14 +1421,27 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   const pivot = 'Curriculum,Grade,Mode,Class,Growth %,Manual Projection,No. of Units,Fees,Fees,Rollover,Growth %\nCurriculum,Grade,Mode,Class,2027,2027,2026,2026,2027,2026,2026\nQOA Curriculum,5,Live Classes Total,,10%,160,4,R20,R25,100,10%';
   await page.getByLabel('Import Pivot Projection').setInputFiles({ name: 'Pivot Projection.csv', mimeType: 'text/csv', buffer: Buffer.from(pivot) });
   await expect(worksheet.getByLabel('Units for QOA Curriculum · 5 · Live in 2026')).toHaveValue('4');
-  await expect(worksheet.getByLabel('Fee per learner for QOA Curriculum · 5 · Live in 2026')).toHaveValue('20');
-  await expect(worksheet.getByLabel('Fee per learner for QOA Curriculum · 5 · Live in 2027')).toHaveValue('25');
+  await expect(worksheet.getByLabel('Fee per learner for QOA Curriculum · 5 · Live in 2026')).toContainText('20');
+  await expect(worksheet.getByLabel('Fee per learner for QOA Curriculum · 5 · Live in 2027')).toContainText('25');
   await expect(page.getByRole('cell', { name: '206 projected learners', exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: 'Planning year' }).selectOption('2026');
   await expect(page.getByRole('cell', { name: '132 projected learners', exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: 'Planning year' }).selectOption('0');
   await worksheet.getByLabel('Growth percent for QOA Curriculum · 5 · Live', { exact: true }).fill('3.2');
   await expect(page.getByRole('cell', { name: '195 projected learners', exact: true })).toBeVisible();
+  await button('Fee Structure').click();
+  await expect(page.getByRole('spinbutton', { name: 'Fee year' })).toHaveValue('2027');
+  await page.getByLabel('Import fee CSV').setInputFiles({ name: 'fees.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Curriculum,Grade,Mode,Fee\nQOA Curriculum,5,Live,30') });
+  const fee = page.getByRole('spinbutton', { name: 'Fee for QOA Curriculum · 5 · Live', exact: true });
+  await expect(fee).toHaveValue('30');
+  await fee.fill('35');
+  await button('Save fee structure').click();
+  await expect(page.getByRole('status', { name: 'Save notifications' })).toContainText('Fee structure saved for 2027');
+  await button('Learner Growth').click();
+  await expect(worksheet.getByLabel('Fee per learner for QOA Curriculum · 5 · Live in 2027')).toContainText('35');
+  await expect(worksheet.getByLabel('Fee per learner for QOA Curriculum · 5 · Live in 2026')).toContainText('20');
+
   await button('Apply to Tentative Allocations').click();
   const growthReview = page.getByRole('dialog', { name: 'Apply learner growth to Tentative Allocations' });
   await expect(growthReview).toContainText('2027 SH Jan-Dec');
@@ -1554,6 +1572,9 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
 
   await button('Settings').click();
   await button('Learner Projections').click();
+  await button('Fee Structure').click();
+  await expect(page.getByRole('spinbutton', { name: 'Fee for QOA Curriculum · 5 · Live', exact: true })).toHaveValue('35');
+  await button('Historic Learner Numbers').click();
   await pickYear('2025');
   await softSelect(historyMode, 'Filter by mode', 'Flipped');
   await button('Delete selected year').click();

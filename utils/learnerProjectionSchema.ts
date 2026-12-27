@@ -9,6 +9,9 @@ export type Term3Row = z.infer<typeof term3RowSchema>;
 const snapshot = cohort.extend({ learners: count, destination: cohort.nullable().optional() });
 const growth = z.number().min(-100).max(10000);
 const fee = z.number().min(0).max(99999999);
+export const learnerFee = cohort.extend({ fee });
+export type LearnerFee = z.infer<typeof learnerFee>;
+const yearKey = z.string().regex(/^2[01]\d{2}$/);
 const annualInput = z.object({
     units: count.optional(),
     fee: fee.optional(),
@@ -18,7 +21,7 @@ const annualInput = z.object({
 export type AnnualInput = z.infer<typeof annualInput>;
 export const assumption = cohort.extend({
     growth, entrants: count, manual: count.optional(), fee: fee.optional(),
-    annual: z.record(z.string().regex(/^2[01]\d{2}$/), annualInput).optional(),
+    annual: z.record(yearKey, annualInput).optional(),
 });
 export const projectionSchema = z.object({
     sourceYear: historicYearSchema,
@@ -26,6 +29,7 @@ export const projectionSchema = z.object({
     baseline: z.array(snapshot).max(1000),
     term3: z.array(term3RowSchema).max(3000).optional(),
     assumptions: z.array(assumption).max(1000),
+    feeSchedules: z.record(yearKey, z.array(learnerFee).max(1000)).optional(),
     useManual: z.boolean(),
     stage: z.enum(['draft', 'tentative', 'confirmed']),
 });
