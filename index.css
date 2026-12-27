@@ -15,3 +15,44 @@
 .workspace-focus:has(main thead .workspace-table-filter) .workspace-table-filter-toggle {
   display: inline-flex;
 }
+
+.academic-workspace {
+  --academic-control-outline: #0f766e;
+  --academic-control-shadow: 0 2px 8px rgb(11 32 66 / 0.18);
+  --academic-stage-tint: rgb(13 148 136 / 0.08);
+}
+
+.dark .academic-workspace {
+  --academic-control-outline: #5eead4;
+  --academic-control-shadow: 0 2px 8px rgb(0 0 0 / 0.38);
+  --academic-stage-tint: rgb(45 212 191 / 0.10);
+}
+
+.academic-stage-surface {
+  background-image: linear-gradient(105deg, var(--academic-stage-tint), transparent 75%);
+}
+
+:where(.academic-workspace) :where(button, select, summary, a[href], label:has(input[type="file"])):not(:disabled, [aria-disabled="true"], label:has(input:disabled)) {
+  cursor: pointer;
+  transition: box-shadow 140ms ease, background-color 140ms ease, outline-color 140ms ease;
+}
+
+@media (hover: hover) {
+  :where(.academic-workspace) :where(button, select, summary, a[href], label:has(input[type="file"])):not(:disabled, [aria-disabled="true"], label:has(input:disabled)):hover {
+    outline: 1px solid var(--academic-control-outline);
+    outline-offset: 1px;
+    box-shadow: var(--academic-control-shadow);
+  }
+}
+
+:where(.academic-workspace) :where(button, select, summary, a[href], input, textarea):focus-visible,
+:where(.academic-workspace) label:has(input[type="file"]:focus-visible) {
+  outline: 2px solid var(--academic-control-outline);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(.academic-workspace) :where(button, select, summary, a[href], label:has(input[type="file"])) {
+    transition: none;
+  }
+}

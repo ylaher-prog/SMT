@@ -37,6 +37,8 @@ import type { useAcademicSetup } from '../utils/useAcademicSetup';
 
 interface SettingsProps {
   learnerProjections?: React.ReactNode;
+  openGrowthRequest?: number;
+  onOpenPlanningAllocations?: () => void;
   teachers: Teacher[];
   setTeachers: React.Dispatch<React.SetStateAction<Teacher[]>>;
   academicStructure: AcademicStructure;
@@ -99,6 +101,8 @@ const Settings: React.FC<SettingsProps> = (props) => {
   } = props;
   
   const [activeTab, setActiveTab] = useState<SettingsTab>('academicSetup');
+  const { openGrowthRequest } = props;
+  useEffect(() => { if (openGrowthRequest) setActiveTab('projections'); }, [openGrowthRequest]);
   const supportsSetup2027 = currentTenantId === seniorPlanScope.tenantId;
   const setupYear = supportsSetup2027 ? props.initialSetupYear : '2026';
   const [activeAcademicTab, setActiveAcademicTab] = useState<AcademicSubTab>('baseItems');
@@ -209,12 +213,15 @@ const Settings: React.FC<SettingsProps> = (props) => {
   [permissions]);
 
   return (
-    <div className={focused ? 'space-y-2' : 'mx-auto max-w-[100rem] space-y-4'}>
-      <nav aria-label="Settings sections" className="flex flex-wrap gap-x-3 border-b border-slate-200 dark:border-slate-700">
+    <div className={focused ? 'academic-workspace space-y-2' : 'academic-workspace mx-auto max-w-[100rem] space-y-4'}>
+      <nav aria-label="Settings sections" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-200 dark:border-slate-700">
         {canViewAcademicSetup && <TabButton underline tabId="academicSetup" label="Academic Setup" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
         {props.learnerProjections && <TabButton underline tabId="projections" label="Learner Projections" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
         {hasPermission(permissions, 'edit:settings-permissions') && <TabButton underline tabId="permissions" label="Permissions" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
         {hasPermission(permissions, 'edit:settings-general') && <TabButton underline tabId="general" label="System settings" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
+        {activeTab === 'projections' && props.onOpenPlanningAllocations && <button type="button"
+          className="ml-auto my-1 rounded-lg border border-teal-200 px-3 py-1.5 text-sm font-semibold text-teal-800 dark:border-teal-700 dark:text-teal-200"
+          onClick={props.onOpenPlanningAllocations}>Open allocations <span aria-hidden="true">→</span></button>}
       </nav>
 
       <div hidden={activeTab !== 'projections'}>{props.learnerProjections}</div>

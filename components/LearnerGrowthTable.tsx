@@ -71,7 +71,7 @@ type Column = {
     id: string;
     label: string;
     read: (row: WorksheetRow) => number | undefined;
-    kind?: 'rollover' | 'growth' | 'units' | 'fee' | 'total';
+    kind?: 'rollover' | 'growth' | 'units' | 'fee' | 'total' | 'revenue';
     year: number;
     format?: (number?: number) => string;
     summary?: (rows: WorksheetRow[]) => number | undefined;
@@ -82,13 +82,26 @@ const sum = (rows: WorksheetRow[], read: Column['read']) =>
         const count = read(row);
         return count === undefined ? total : (total ?? 0) + count;
     }, undefined);
+function revenue(row: WorksheetRow, year: number) {
+    const { projected, fee } = row.annual(year);
+    if (projected === 0) return 0;
+    return projected === undefined || fee === undefined ? undefined : projected * fee;
+}
+
+function missingFeeCount(rows: WorksheetRow[], year: number) {
+    return rows.filter(row => {
+        const { projected, fee } = row.annual(year);
+        return (projected ?? 0) > 0 && fee === undefined;
+    }).length;
+}
+
 const button = 'rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-800';
 const field = 'min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-900';
 const referenceColours: Record<string, string> = {
     bic: '#0B2042', caps: '#8D1D4B', integratedcurriculum: '#846929', islamicstudies: '#647184',
 };
 
-export default function LearnerGrowthTable({ curricula, missingRollovers, onSearch, rawRows, results, plan, search, editable, targets, onRollover, onChange }: {
+export default function LearnerGrowthTable({ curricula, missingRollovers, onSearch, rawRows, results, plan, search, editable, targets, onRollover, onChange, onOpenFees }: {
     curricula: SetupRow[];
     missingRollovers: number;
     onSearch: (search: string) => void;
@@ -100,6 +113,7 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
     targets: Map<string, Cohort>;
     onRollover: (source: Snapshot, destination: Snapshot['destination']) => void;
     onChange: (row: Cohort, input: Partial<Assumption>) => void;
+    onOpenFees: (year: number) => void;
 }) {
     const { palette } = useAcademicPalette();
     const [curriculumFilter, setCurriculumFilter] = useState('');
@@ -109,6 +123,7 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
     const [collapsed, setCollapsed] = useState<string[]>([]);
     const [ruleHelp, setRuleHelp] = useState(false);
     const viewport = useRef<HTMLDivElement>(null);
+    const revenueHeader = useRef<HTMLButtonElement>(null);
     const targetYear = plan.sourceYear + 1;
     const { history, cohorts, units } = useMemo(() => yearlyCounts(rawRows, plan.sourceYear), [rawRows, plan.sourceYear]);
     const years = [...new Set([...history.keys(), plan.sourceYear])].sort((a, b) => a - b);
@@ -144,27 +159,37 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
         const destination = source && rolloverDestination(source, targets);
         const input = settings.get(key);
         const live = matched.get(key);
+        const byYear = new Map<number, ReturnType<typeof annualForYear>>();
         return {
             key, cohort, source, settings: input,
             needsDestination: Boolean(source?.learners && (destination === undefined || (destination && !targets.has(cohortKey(destination))))),
             actual: year => history.get(year)?.get(key),
             annual: year => {
-                const saved = input?.annual?.[year];
-                const current = year === targetYear;
-                const predecessor = historicPredecessor(cohort);
-                const automatic = current ? live?.automatic : predecessor === undefined ? undefined :
-                    history.get(year - 1)?.get(cohortKey({ ...cohort, grade: predecessor }));
-                const active = current ? Boolean(live) : Boolean(saved?.rollover !== undefined || saved?.growth !== undefined ||
-                    saved?.fee !== undefined || (history.get(year)?.get(key) ?? 0) > 0);
-                const rollover = active ? automatic ?? saved?.rollover : undefined;
-                const growth = active ? (current ? input?.growth : saved?.growth) ?? 0 : undefined;
-                const projected = rollover === undefined || growth === undefined ? undefined :
-                    current ? live?.projected : Math.round(rollover * (1 + growth / 100));
-                return { automatic, rollover, growth, projected, active,
-                    units: saved?.units ?? (current ? live?.groups : units.get(year)?.get(key)),
-                    fee: feesByYear.has(year) ? feesByYear.get(year)?.get(key) : saved?.fee ?? (current ? input?.fee : undefined) };
+                let annual = byYear.get(year);
+                if (!annual) {
+                    annual = annualForYear(year);
+                    byYear.set(year, annual);
+                }
+                return annual;
             },
         };
+
+        function annualForYear(year: number) {
+            const saved = input?.annual?.[year];
+            const current = year === targetYear;
+            const predecessor = historicPredecessor(cohort);
+            const automatic = current ? live?.automatic : predecessor === undefined ? undefined :
+                history.get(year - 1)?.get(cohortKey({ ...cohort, grade: predecessor }));
+            const active = current ? Boolean(live) : Boolean(saved?.rollover !== undefined || saved?.growth !== undefined ||
+                saved?.fee !== undefined || (history.get(year)?.get(key) ?? 0) > 0);
+            const rollover = active ? automatic ?? saved?.rollover : undefined;
+            const growth = active ? (current ? input?.growth : saved?.growth) ?? 0 : undefined;
+            const projected = rollover === undefined || growth === undefined ? undefined :
+                current ? live?.projected : Math.round(rollover * (1 + growth / 100));
+            return { automatic, rollover, growth, projected, active,
+                units: saved?.units ?? (current ? live?.groups : units.get(year)?.get(key)),
+                fee: feesByYear.has(year) ? feesByYear.get(year)?.get(key) : saved?.fee ?? (current ? input?.fee : undefined) };
+        }
     }).sort((a, b) => order.compare(a.cohort.curriculum, b.cohort.curriculum) ||
         order.compare(a.cohort.grade, b.cohort.grade) || order.compare(a.cohort.mode, b.cohort.mode));
     const curriculumNames = [...new Set(records.map(row => row.cohort.curriculum))];
@@ -206,6 +231,10 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
         section('Projection', visibleYears.flatMap(year => [annualColumn(year, 'growth', `${year} %`), annualColumn(year, 'total', `${year} total`)]), 'bg-[#8d1d4b]'),
         section('No. of units', annualYears.map(year => annualColumn(year, 'units')), 'bg-[#846929]'),
         section('Fees / learner', annualYears.map(year => annualColumn(year, 'fee'))),
+        section('Projected revenue', visibleYears.map(year => ({
+            id: `revenue-${year}`, year, kind: 'revenue', label: String(year),
+            read: row => revenue(row, year), format: money,
+        })), 'bg-teal-800'),
     ];
     const exportColumns = sections.flatMap(group => group.columns);
     const visibleSections = sections.map(group => ({
@@ -289,8 +318,15 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
                 const total = column.kind === 'fee' || column.kind === 'growth' ? undefined :
                     column.summary ? column.summary(entries) : sum(entries, column.read);
                 const formatted = (column.format ?? value)(total);
-                return <td key={column.id} className={cell}
-                    aria-label={title === 'Grand total' && column.kind === 'total' && column.year === focusYear ? `${formatted} projected learners` : undefined}>{formatted}</td>;
+                const incompleteRevenue = column.kind === 'revenue' && (missingFeeCount(entries, column.year) > 0 ||
+                    entries.some(row => row.annual(column.year).active && row.annual(column.year).projected === undefined) ||
+                    (title === 'Grand total' && column.year === targetYear && missingRollovers > 0));
+                const totalLabel = title === 'Grand total' && column.kind === 'total' && column.year === focusYear
+                    ? `${formatted} projected learners`
+                    : column.kind === 'revenue' ? `${title} · ${column.year} projected revenue · ${formatted}${incompleteRevenue ? ' · incomplete' : ''}` : undefined;
+                return <td key={column.id} className={cell} aria-label={totalLabel}>
+                    {formatted}{incompleteRevenue && <sup className="ml-0.5" aria-hidden="true">*</sup>}
+                </td>;
             })}
         </tr>;
     }
@@ -315,6 +351,14 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
         });
     }
 
+    function showRevenue() {
+        setCollapsed(current => current.filter(title => title !== 'Projected revenue'));
+        requestAnimationFrame(() => {
+            revenueHeader.current?.scrollIntoView({ block: 'nearest', inline: 'center' });
+            revenueHeader.current?.focus({ preventScroll: true });
+        });
+    }
+
     function exportCsv() {
         const csv = writeCsvRows([
             ['Curriculum', 'Grade', 'Mode', ...sections.flatMap(group => group.columns.map(column => `${group.title} ${column.label}`))],
@@ -329,11 +373,16 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
 
     const sticky = 'sticky left-0 z-[1] w-52 min-w-52 max-w-52 bg-inherit text-left whitespace-normal';
     const pending = visible.filter(row => requiresManual(row, focusYear) && row.annual(focusYear).rollover === undefined).length;
+    const feeGaps = missingFeeCount(visible, focusYear);
+    const revenueYearsWithGaps = visibleYears.filter(year => missingFeeCount(visible, year) ||
+        visible.some(row => row.annual(year).active && row.annual(year).projected === undefined) ||
+        (year === targetYear && missingRollovers > 0));
     const currentCount = sum(visible, row => row.actual(plan.sourceYear));
     const cards = [
         [`Current learners · ${plan.sourceYear}`, value(currentCount)],
         [`Rollover · ${focusYear}`, value(sum(visible, row => row.annual(focusYear).rollover))],
         [`Projected learners · ${focusYear}`, value(sum(visible, row => row.annual(focusYear).projected))],
+        [`Projected revenue · ${focusYear}`, money(sum(visible, row => revenue(row, focusYear)))],
         ['Manual rollover required', value(pending)],
     ];
     return <div className="space-y-3">
@@ -344,10 +393,16 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
                 <button className={button + ' bg-brand-navy text-white hover:!bg-slate-700'} onClick={exportCsv}>↓ Export CSV</button>
             </div>
         </div>
-        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-            {cards.map(([name, count], index) => <div key={name} className={`rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900 ${index === 3 && pending ? 'border-amber-400' : ''}`}>
-                <p className="text-xs text-slate-600 dark:text-slate-300">{name}</p><strong className="text-xl tabular-nums">{count}</strong>
-            </div>)}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+            {cards.map(([name, count], index) => {
+                const style = `rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900 ${index === 4 && pending ? 'border-amber-400' : ''}`;
+                const content = <><span className="block text-xs text-slate-600 dark:text-slate-300">{name}</span><strong className="text-xl tabular-nums">{count}</strong></>;
+                if (index !== 3) return <div key={name} className={style}>{content}</div>;
+                return <button key={name} type="button" onClick={showRevenue} className={style + ' border-l-[3px] border-l-teal-600 text-left dark:border-l-teal-400'}>
+                    <span className="flex items-center justify-between gap-2"><span>{content}</span><span aria-hidden="true" className="text-teal-700 dark:text-teal-300">→</span></span>
+                    {revenueYearsWithGaps.includes(focusYear) && <span className="block text-xs text-amber-800 dark:text-amber-300">Incomplete estimate</span>}
+                </button>;
+            })}
         </div>
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
             <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 p-2.5 dark:border-slate-700">
@@ -366,6 +421,10 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
                     </span>)}
                     <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full border border-amber-500 bg-amber-100" />Manual rollover</span>
                 </div>
+                {revenueYearsWithGaps.length > 0 && <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+                    <span>* Revenue for {revenueYearsWithGaps.join(', ')} is incomplete because some projected counts or fees are missing.</span>
+                    {feeGaps > 0 && <button type="button" className={button} onClick={() => onOpenFees(focusYear)}>Review {focusYear} fees</button>}
+                </div>}
                 {missingRollovers > 0 && <button className="w-full rounded-md bg-amber-100 px-2.5 py-1.5 text-left text-xs font-semibold text-amber-950" onClick={reviewMissing}>
                     Review {missingRollovers} missing rollover {missingRollovers === 1 ? 'entry' : 'entries'} → Current projection totals are partial.
                 </button>}
@@ -375,7 +434,7 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
                     <thead className="sticky top-0 z-10 bg-brand-navy text-white">
                         <tr><th rowSpan={2} className={sticky + ' px-3 py-2'} scope="col">Curriculum / Grade / Mode</th>
                             {visibleSections.map(group => <th key={group.title} colSpan={group.columns.length} scope="colgroup" className={`border-l border-white/25 px-2 py-2 ${group.tone}`}>
-                                <button type="button" className="whitespace-nowrap rounded px-1 focus-visible:outline focus-visible:outline-white"
+                                <button type="button" ref={group.title === 'Projected revenue' ? revenueHeader : undefined} className="whitespace-nowrap rounded px-1 focus-visible:outline focus-visible:outline-white"
                                     aria-expanded={!collapsed.includes(group.title)}
                                     onClick={() => setCollapsed(previous => previous.includes(group.title)
                                         ? previous.filter(title => title !== group.title) : [...previous, group.title])}>
@@ -427,7 +486,7 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
                 <li>Rollover uses the preceding grade’s enrolment in the same curriculum and mode. Amber cells accept manual counts where a match is missing.</li>
                 <li>Growth compares each year with the preceding year. Percentage growth requires a nonzero starting count.</li>
                 <li>Projection multiplies rollover by one plus the growth rate and rounds to the nearest learner.</li>
-                <li>Fees are per learner. The worksheet leaves fee subtotals blank.</li>
+                <li>Projected revenue is projected learners multiplied by the fee per learner. Totals sum the amounts for the selected rows. An asterisk marks an incomplete estimate.</li>
             </ul>
         </SettingsDialog>}
     </div>;

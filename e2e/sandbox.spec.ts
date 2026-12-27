@@ -1397,10 +1397,10 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await expect(rollover).toHaveCount(0);
   await button('Expand all').click();
   await expect(worksheet.locator('thead tr').first().getByRole('columnheader')).toHaveText([
-    'Curriculum / Grade / Mode', '▾ Current learners', '▾ Rollover', '▾ Growth', '▾ Projection', '▾ No. of units', '▾ Fees / learner',
+    'Curriculum / Grade / Mode', '▾ Current learners', '▾ Rollover', '▾ Growth', '▾ Projection', '▾ No. of units', '▾ Fees / learner', '▾ Projected revenue',
   ]);
   await expect(worksheet.locator('thead tr').last().getByRole('columnheader')).toHaveText([
-    '2025', '2026', '2027', '2026 Number', '2026 %', '2027 %', '2027 total', '2025', '2026', '2027', '2025', '2026', '2027',
+    '2025', '2026', '2027', '2026 Number', '2026 %', '2027 %', '2027 total', '2025', '2026', '2027', '2025', '2026', '2027', '2027',
   ]);
   const rolloverColumns = worksheet.getByRole('button', { name: 'Rollover', exact: true });
   await rolloverColumns.click();
@@ -1440,6 +1440,16 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await expect(page.getByRole('status', { name: 'Save notifications' })).toContainText('Fee structure saved for 2027');
   await button('Learner Growth').click();
   await expect(worksheet.getByLabel('Fee per learner for QOA Curriculum · 5 · Live in 2027')).toContainText('35');
+  const revenueTotal = worksheet.getByRole('cell', { name: /Grand total · 2027 projected revenue/ });
+  await expect(revenueTotal).toHaveText(/5[\s,]?600/);
+  await expect(revenueTotal).toHaveAccessibleName(/incomplete/);
+  await expect(worksheet.getByRole('cell', { name: /QOA Curriculum · 2027 projected revenue/ })).toHaveText(/5[\s,]?600/);
+  await expect(worksheet.getByRole('cell', { name: /Grand total · 2026 projected revenue/ })).toHaveText(/2[\s,]?640/);
+  await worksheet.getByRole('button', { name: 'Projected revenue', exact: true }).click();
+  await expect(revenueTotal).toHaveCount(0);
+  await page.getByRole('button', { name: /^Projected revenue · 2027/ }).click();
+  await expect(revenueTotal).toBeVisible();
+
   await expect(worksheet.getByLabel('Fee per learner for QOA Curriculum · 5 · Live in 2026')).toContainText('20');
 
   await button('Apply to Tentative Allocations').click();
@@ -1687,4 +1697,13 @@ test('selects the next academic setup after importing new historic learner count
   const confirm = page.getByRole('dialog', { name: 'Confirm allocations' });
   await confirm.getByRole('button', { name: 'Confirm', exact: true }).click();
   await expect(page.getByText('Live learner counts are awaiting a portal connection.')).toBeVisible();
+
+  const growthLink = page.getByRole('button', { name: 'Open Learner Growth', exact: true });
+  await growthLink.hover();
+  await expect(growthLink).toHaveCSS('outline-style', 'solid');
+  await growthLink.click();
+  await expect(page.getByRole('heading', { name: 'Learner Growth & Projection' })).toBeVisible();
+  await page.getByRole('button', { name: 'Open allocations', exact: true }).click();
+  await expect(page.getByText('Live learner counts are awaiting a portal connection.')).toBeVisible();
+
 });

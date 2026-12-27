@@ -1069,7 +1069,7 @@ export default function AcademicSetup2027({ metadata, onPendingChange }: { metad
 
     return (
         <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
-            <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-5 dark:border-slate-700">
+            <header className="academic-stage-surface flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-5 dark:border-slate-700">
                 <div>
                     <p className="mt-1 text-sm text-slate-600 dark:text-slate-300" role="status">
                         {busy ? (saved ? 'Saving setup…' : 'Opening setup…') : changed ? (saveError ? 'Changes need attention' : 'Saving changes…') : notice || (completed ? 'Setup complete' : saved?.version ? `Saved version ${saved.version}` : (saved ? hosted ? 'No changes have been saved in this setup.' : 'No changes have been saved in this browser.' : 'Saved setup unavailable'))}

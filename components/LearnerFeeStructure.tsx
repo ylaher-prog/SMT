@@ -33,13 +33,14 @@ function readFeeCsv(csv: string, year: number): FeeEntry[] {
     return [...parsed.values()];
 }
 
-export default function LearnerFeeStructure({ plan, cohorts, busy, onSave }: {
+export default function LearnerFeeStructure({ plan, cohorts, initialYear, busy, onSave }: {
     plan: LearnerProjection;
     cohorts: Cohort[];
+    initialYear?: number;
     busy: boolean;
     onSave: (year: number, fees: LearnerFee[]) => Promise<boolean>;
 }) {
-    const [yearText, setYearText] = useState(String(plan.sourceYear + 1));
+    const [yearText, setYearText] = useState(String(initialYear ?? plan.sourceYear + 1));
     const [drafts, setDrafts] = useState<Record<string, FeeEntry[]>>({});
     const [notice, setNotice] = useState('');
     const [importing, setImporting] = useState(false);
