@@ -4,6 +4,7 @@ import { projectionSchema, type ApplyGrowth, type Assumption, type Cohort, type 
 import { academicYearForSetup, readLocalCatalogue, readLocalSetup, type ActiveSetup, type SetupCatalogue } from '../utils/setupCatalogue';
 import { setup2027Path, type Setup2027 } from '../utils/academicSetup2027';
 import LearnerGrowthTable from './LearnerGrowthTable';
+import LearnerRevenueSummary from './LearnerRevenueSummary';
 import LearnerFeeStructure from './LearnerFeeStructure';
 import SoftDropdown from './SoftDropdown';
 import TabButton from './TabButton';
@@ -33,7 +34,7 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth, openG
     const [csvImport, setCsvImport] = useState<{ version: number; filename: string; imported: HistoricRow[]; year?: number }>();
     const [message, setMessage] = useState('');
     const [search, setSearch] = useState('');
-    const [tab, setTab] = useState<'raw' | 'pivot' | 'fees'>('raw');
+    const [tab, setTab] = useState<'raw' | 'pivot' | 'fees' | 'revenue'>('raw');
     const [feeYear, setFeeYear] = useState<number>();
     useEffect(() => { if (openGrowthRequest) setTab('pivot'); }, [openGrowthRequest]);
     const [catalogue, setCatalogue] = useState<SetupCatalogue>();
@@ -55,7 +56,7 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth, openG
     const preview = useMemo(() => targetData ? generateLearnerProjection(targetData, plan) : undefined, [targetData, plan]);
 
     useEffect(() => {
-        if (tab !== 'pivot' && pendingDestinationYear === undefined) return;
+        if (tab !== 'pivot' && tab !== 'revenue' && pendingDestinationYear === undefined) return;
         const controller = new AbortController();
         async function load() {
             try {
@@ -267,6 +268,7 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth, openG
                 <TabButton underline tabId="raw" label="Historic Learner Numbers" activeTab={tab} setActiveTab={id => setTab(id === 'raw' ? 'raw' : 'pivot')} />
                 <TabButton underline tabId="pivot" label="Learner Growth" activeTab={tab} setActiveTab={id => setTab(id === 'raw' ? 'raw' : 'pivot')} />
                 <TabButton underline tabId="fees" label="Fee Structure" activeTab={tab} setActiveTab={() => { setFeeYear(undefined); setTab('fees'); }} />
+                <TabButton underline tabId="revenue" label="Revenue Summary" activeTab={tab} setActiveTab={() => setTab('revenue')} />
             </nav>
             <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">{setup.metadata.name} · {activeAllocationPlan?.stage === 'confirmed' ? 'Allocations confirmed' : activeAllocationPlan?.stage === 'tentative' ? 'Projections applied' : 'Draft'}</span>
         </div>
@@ -280,6 +282,9 @@ export default function LearnerProjections({ setup, onSave, onApplyGrowth, openG
         {tab === 'fees' && <section className={card}>
             <LearnerFeeStructure initialYear={feeYear} plan={plan} cohorts={[...rawRows, ...plan.assumptions, ...targets.values()]} busy={busy} onSave={saveFeeStructure} />
         </section>}
+        {tab === 'revenue' && <LearnerRevenueSummary rawRows={rawRows} plan={plan} results={destination ? preview.rows : []}
+            targets={targets} pendingRollover={!destination || missingRollovers > 0}
+            hasDraft={Boolean(draft)} onOpenGrowth={() => setTab('pivot')} />}
         {tab === 'pivot' && <>
         <section className="relative min-w-0 rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
             <details className="group">

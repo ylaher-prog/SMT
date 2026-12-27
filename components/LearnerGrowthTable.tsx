@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { aggregateTerm3, cohortKey, curriculumKey, historicPredecessor, rolloverDestination, type generateLearnerProjection } from '../utils/learnerProjections';
+import { cohortKey, curriculumKey, rolloverDestination } from '../utils/learnerProjections';
+import { buildLearnerGrowthModel, formatProjectedMoney as money, missingFeeCount, revenue, summarizeRevenue, type GrowthResults, type WorksheetRow } from '../utils/learnerGrowthModel';
 import type { Assumption, Cohort, LearnerProjection, Snapshot } from '../utils/learnerProjectionSchema';
 import type { HistoricRow } from './HistoricLearnerNumbers';
 import SoftDropdown from './SoftDropdown';
@@ -11,61 +12,16 @@ import { writeCsvRows } from '../utils/subjectPeriods2027';
 import type { SetupRow } from '../utils/academicSetup2027';
 
 const fallbackColours = ['#2563eb', '#0d9488', '#9333ea', '#b45309', '#be185d'];
-type Result = ReturnType<typeof generateLearnerProjection>['rows'][number];
 const order = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const integer = new Intl.NumberFormat();
 const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 });
-const rand = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 2 });
 const cell = 'whitespace-nowrap border-b border-slate-100 px-2.5 py-1.5 text-right dark:border-slate-800';
 const input = 'w-[5.5rem] rounded border border-slate-300/80 bg-white/80 px-1.5 py-1 text-right focus:border-teal-600 focus:outline-none focus:ring-1 focus:ring-teal-600 disabled:opacity-70 dark:border-slate-600 dark:bg-slate-900/70';
 const value = (n?: number) => n === undefined ? '—' : integer.format(n);
 const rate = (n?: number) => n === undefined || !Number.isFinite(n) ? '—' : percent.format(n / 100);
-const money = (n?: number) => n === undefined ? '—' : rand.format(n);
 const change = (current?: number, previous?: number) => current === undefined || previous === undefined ? undefined : current - previous;
 const changePercent = (current?: number, previous?: number) => previous ? ((change(current, previous) ?? NaN) / previous) * 100 : undefined;
 const label = (row: Cohort) => [row.curriculum, row.grade, row.mode].join(' · ');
-
-function yearlyCounts(rows: HistoricRow[], sourceYear: number) {
-    const history = new Map<number, Map<string, number>>();
-    const cohorts = new Map<string, Cohort>();
-    const units = new Map<number, Map<string, number>>();
-    const byYear = new Map<number, HistoricRow[]>();
-    for (const row of rows) {
-        if (row.year > sourceYear) continue;
-        const items = byYear.get(row.year) ?? [];
-        items.push(row);
-        byYear.set(row.year, items);
-    }
-    for (const [year, entries] of byYear) {
-        const counts = new Map<string, number>();
-        const classes = new Map<string, Set<string>>();
-        for (const row of entries) {
-            if (!row.group.trim() || /^total$/i.test(row.group.trim()) || row.learners === null) continue;
-            const key = cohortKey(row);
-            const names = classes.get(key) ?? new Set<string>();
-            names.add(row.group.trim().toLowerCase());
-            classes.set(key, names);
-        }
-        units.set(year, new Map([...classes].map(([key, names]) => [key, names.size])));
-        for (const row of aggregateTerm3(entries)) {
-            const key = cohortKey(row);
-            counts.set(key, row.learners);
-            cohorts.set(key, row);
-        }
-        history.set(year, counts);
-    }
-    return { history, cohorts, units };
-}
-
-type WorksheetRow = {
-    key: string;
-    cohort: Cohort;
-    source?: Snapshot;
-    actual: (year: number) => number | undefined;
-    annual: (year: number) => { units?: number; fee?: number; rollover?: number; automatic?: number; growth?: number; projected?: number; active: boolean };
-    needsDestination: boolean;
-    settings?: Assumption;
-};
 
 type Column = {
     id: string;
@@ -82,19 +38,6 @@ const sum = (rows: WorksheetRow[], read: Column['read']) =>
         const count = read(row);
         return count === undefined ? total : (total ?? 0) + count;
     }, undefined);
-function revenue(row: WorksheetRow, year: number) {
-    const { projected, fee } = row.annual(year);
-    if (projected === 0) return 0;
-    return projected === undefined || fee === undefined ? undefined : projected * fee;
-}
-
-function missingFeeCount(rows: WorksheetRow[], year: number) {
-    return rows.filter(row => {
-        const { projected, fee } = row.annual(year);
-        return (projected ?? 0) > 0 && fee === undefined;
-    }).length;
-}
-
 const button = 'rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-800';
 const field = 'min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-900';
 const referenceColours: Record<string, string> = {
@@ -106,7 +49,7 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
     missingRollovers: number;
     onSearch: (search: string) => void;
     rawRows: HistoricRow[];
-    results: Result[];
+    results: GrowthResults;
     plan: LearnerProjection;
     search: string;
     editable: boolean;
@@ -124,24 +67,8 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
     const [ruleHelp, setRuleHelp] = useState(false);
     const viewport = useRef<HTMLDivElement>(null);
     const revenueHeader = useRef<HTMLButtonElement>(null);
-    const targetYear = plan.sourceYear + 1;
-    const { history, cohorts, units } = useMemo(() => yearlyCounts(rawRows, plan.sourceYear), [rawRows, plan.sourceYear]);
-    const years = [...new Set([...history.keys(), plan.sourceYear])].sort((a, b) => a - b);
-    const settings = new Map(plan.assumptions.map(row => [cohortKey(row), row]));
-    const matched = new Map(results.map(row => [cohortKey(row), row]));
-    const sources = new Map(plan.baseline.map(row => [cohortKey(row), row]));
-    const all = new Map<string, Cohort>([...cohorts, ...sources, ...targets]);
-    for (const [key, row] of settings) if (!all.has(key)) all.set(key, row);
-    const feesByYear = new Map(Object.entries(plan.feeSchedules ?? {}).map(([year, schedule]) => [
-        Number(year), new Map(schedule.map(row => [cohortKey(row), row.fee])),
-    ] as const));
-    for (const schedule of Object.values(plan.feeSchedules ?? {})) {
-        for (const row of schedule) if (!all.has(cohortKey(row))) all.set(cohortKey(row), row);
-    }
-    const archivedYears = [...new Set(plan.assumptions.flatMap(row =>
-        Object.entries(row.annual ?? {}).filter(([, entry]) => entry.rollover !== undefined || entry.growth !== undefined)
-            .map(([year]) => Number(year))))].filter(year => year < targetYear).sort((a, b) => a - b);
-    const planYears = [...archivedYears, targetYear];
+    const { targetYear, history, years, planYears, feesByYear, records }: ReturnType<typeof buildLearnerGrowthModel> = useMemo(
+        () => buildLearnerGrowthModel(rawRows, plan, results, targets), [rawRows, plan, results, targets]);
     const selectedYear = planYears.includes(yearFilter) ? yearFilter : 0;
     const visibleYears = selectedYear ? [selectedYear] : planYears;
     const focusYear = visibleYears[visibleYears.length - 1];
@@ -154,44 +81,6 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
             ?? referenceColours[code] ?? fallbackColours[index % fallbackColours.length];
     }
 
-    const records: WorksheetRow[] = [...all].map(([key, cohort]) => {
-        const source = sources.get(key);
-        const destination = source && rolloverDestination(source, targets);
-        const input = settings.get(key);
-        const live = matched.get(key);
-        const byYear = new Map<number, ReturnType<typeof annualForYear>>();
-        return {
-            key, cohort, source, settings: input,
-            needsDestination: Boolean(source?.learners && (destination === undefined || (destination && !targets.has(cohortKey(destination))))),
-            actual: year => history.get(year)?.get(key),
-            annual: year => {
-                let annual = byYear.get(year);
-                if (!annual) {
-                    annual = annualForYear(year);
-                    byYear.set(year, annual);
-                }
-                return annual;
-            },
-        };
-
-        function annualForYear(year: number) {
-            const saved = input?.annual?.[year];
-            const current = year === targetYear;
-            const predecessor = historicPredecessor(cohort);
-            const automatic = current ? live?.automatic : predecessor === undefined ? undefined :
-                history.get(year - 1)?.get(cohortKey({ ...cohort, grade: predecessor }));
-            const active = current ? Boolean(live) : Boolean(saved?.rollover !== undefined || saved?.growth !== undefined ||
-                saved?.fee !== undefined || (history.get(year)?.get(key) ?? 0) > 0);
-            const rollover = active ? automatic ?? saved?.rollover : undefined;
-            const growth = active ? (current ? input?.growth : saved?.growth) ?? 0 : undefined;
-            const projected = rollover === undefined || growth === undefined ? undefined :
-                current ? live?.projected : Math.round(rollover * (1 + growth / 100));
-            return { automatic, rollover, growth, projected, active,
-                units: saved?.units ?? (current ? live?.groups : units.get(year)?.get(key)),
-                fee: feesByYear.has(year) ? feesByYear.get(year)?.get(key) : saved?.fee ?? (current ? input?.fee : undefined) };
-        }
-    }).sort((a, b) => order.compare(a.cohort.curriculum, b.cohort.curriculum) ||
-        order.compare(a.cohort.grade, b.cohort.grade) || order.compare(a.cohort.mode, b.cohort.mode));
     const curriculumNames = [...new Set(records.map(row => row.cohort.curriculum))];
     const query = search.trim().toLowerCase();
     const requiresManual = (row: WorksheetRow, year: number) => {
@@ -315,12 +204,12 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
         return <tr className={className} style={style}>
             <th scope="row" className={sticky + ' px-3 py-2.5'}>{titleCell}</th>
             {columns.map(column => {
-                const total = column.kind === 'fee' || column.kind === 'growth' ? undefined :
+                const estimate = column.kind === 'revenue' ? summarizeRevenue(entries, column.year,
+                    title === 'Grand total' && column.year === targetYear && missingRollovers > 0) : undefined;
+                const total = estimate ? estimate.amount : column.kind === 'fee' || column.kind === 'growth' ? undefined :
                     column.summary ? column.summary(entries) : sum(entries, column.read);
                 const formatted = (column.format ?? value)(total);
-                const incompleteRevenue = column.kind === 'revenue' && (missingFeeCount(entries, column.year) > 0 ||
-                    entries.some(row => row.annual(column.year).active && row.annual(column.year).projected === undefined) ||
-                    (title === 'Grand total' && column.year === targetYear && missingRollovers > 0));
+                const incompleteRevenue = estimate?.incomplete;
                 const totalLabel = title === 'Grand total' && column.kind === 'total' && column.year === focusYear
                     ? `${formatted} projected learners`
                     : column.kind === 'revenue' ? `${title} · ${column.year} projected revenue · ${formatted}${incompleteRevenue ? ' · incomplete' : ''}` : undefined;
@@ -374,15 +263,14 @@ export default function LearnerGrowthTable({ curricula, missingRollovers, onSear
     const sticky = 'sticky left-0 z-[1] w-52 min-w-52 max-w-52 bg-inherit text-left whitespace-normal';
     const pending = visible.filter(row => requiresManual(row, focusYear) && row.annual(focusYear).rollover === undefined).length;
     const feeGaps = missingFeeCount(visible, focusYear);
-    const revenueYearsWithGaps = visibleYears.filter(year => missingFeeCount(visible, year) ||
-        visible.some(row => row.annual(year).active && row.annual(year).projected === undefined) ||
-        (year === targetYear && missingRollovers > 0));
+    const revenueYearsWithGaps = visibleYears.filter(year =>
+        summarizeRevenue(visible, year, year === targetYear && missingRollovers > 0).incomplete);
     const currentCount = sum(visible, row => row.actual(plan.sourceYear));
     const cards = [
         [`Current learners · ${plan.sourceYear}`, value(currentCount)],
         [`Rollover · ${focusYear}`, value(sum(visible, row => row.annual(focusYear).rollover))],
         [`Projected learners · ${focusYear}`, value(sum(visible, row => row.annual(focusYear).projected))],
-        [`Projected revenue · ${focusYear}`, money(sum(visible, row => revenue(row, focusYear)))],
+        [`Projected revenue · ${focusYear}`, money(summarizeRevenue(visible, focusYear).amount)],
         ['Manual rollover required', value(pending)],
     ];
     return <div className="space-y-3">

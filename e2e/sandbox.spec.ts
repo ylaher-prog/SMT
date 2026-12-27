@@ -1445,6 +1445,18 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await expect(revenueTotal).toHaveAccessibleName(/incomplete/);
   await expect(worksheet.getByRole('cell', { name: /QOA Curriculum · 2027 projected revenue/ })).toHaveText(/5[\s,]?600/);
   await expect(worksheet.getByRole('cell', { name: /Grand total · 2026 projected revenue/ })).toHaveText(/2[\s,]?640/);
+  await button('Revenue Summary').click();
+  const summary = page.getByRole('table', { name: 'Projected revenue by curriculum and year' });
+  await expect(summary.getByRole('columnheader')).toHaveText(['Curriculum', '2026', '2027']);
+  await expect(summary.getByRole('cell', { name: /QOA Curriculum · 2027/ })).toHaveText(/5[\s,]?600.*Incomplete/);
+  await expect(summary.getByRole('cell', { name: /Grand total · 2026/ })).toHaveText(/2[\s,]?640/);
+  const revenueExport = page.waitForEvent('download');
+  await button('Export revenue CSV').click();
+  const revenueCsv = await readFile((await (await revenueExport).path())!, 'utf8');
+  expect(revenueCsv).toContain('"2026 projected revenue (ZAR)"');
+  expect(revenueCsv).toMatch(/"Grand total","2640\.00","(?:Complete|Incomplete)","5600\.00","Incomplete"/);
+  await button('Open Learner Growth').click();
+
   await worksheet.getByRole('button', { name: 'Projected revenue', exact: true }).click();
   await expect(revenueTotal).toHaveCount(0);
   await page.getByRole('button', { name: /^Projected revenue · 2027/ }).click();
