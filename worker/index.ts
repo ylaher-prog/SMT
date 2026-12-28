@@ -1,3 +1,4 @@
+import { publishedSetup } from './phaseChanges';
 import { phaseWorkflow, phaseData, ledPhases, type MailConfig } from './phaseApprovals';
 import { applyGrowthSchema, saveProjectionSchema } from '../utils/learnerProjectionSchema';
 import { applyLearnerGrowth, updateLearnerProjection } from '../utils/learnerProjections';
@@ -208,7 +209,8 @@ export class SeniorPhasePlan {
             if (view === 'catalogue') return respond(catalogue);
             const metadata = catalogue.setups.find(setup => setup.id === (view === 'active' ? catalogue.activeId : id));
             if (!metadata) return respond({ error: 'This academic setup could not be found.' }, 404);
-            const record = await this.state.storage.get<Setup2027>(catalogueSetupKey(metadata.id)) ?? initialSetup2027;
+            const raw = await this.state.storage.get<Setup2027>(catalogueSetupKey(metadata.id)) ?? initialSetup2027;
+            const record = view==='active' ? await publishedSetup(this.state.storage,metadata.id,normalizeAcademicSetup(raw)) : raw;
             if (view === 'delete-impact') return respond(setupDeletionImpact(metadata, record, catalogue.activeId));
             if (view === 'active' && request.headers.get('X-Smt-Admin') !== '1') {
                 const normalized = normalizeAcademicSetup(record);

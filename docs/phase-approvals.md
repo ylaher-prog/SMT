@@ -30,3 +30,15 @@ Saved schedules reserve shared teachers across phases, including drafts. Other P
 The PH submits a complete matrix and clash-free timetable together. SMT can switch between the matrix and timetable during review. SMT can return it with feedback or approve. Reopening an approved matrix requires another review. The Worker checks the active setup, authenticated role, phase, current revision, assignments and recipient information on each action. Approval applies to the reviewed phase only. After tentative email acceptance the PH starts final preparation and requests another review. The Worker stores each accepted release separately with the allocation rows, timetable, counts, review and provider receipt.
 
 Provider acceptance does not confirm inbox delivery. A retry uses the same idempotency key for up to 23 hours. After that, an administrator must reconcile the provider receipt with the saved batch before attempting any manual recovery. This release does not include a recovery console.
+
+## Changes after final distribution
+
+Open **Allocations → Changes & overrides** on the hosted sandbox once final email has been accepted. Select the date to view the published matrix and week for that day. Active portal allocations follow South African calendar dates. The underlying final release stays archived.
+
+1. Choose **New change**. The date shown above the form is the first day of cover. Maternity leave and temporary replacement include the last day selected. A resignation runs through the end of this academic setup. These dates control the phase's teaching plan, without writing to HR records.
+2. Choose the outgoing teacher and a replacement. The eligibility count shows how many assignments the replacement can take. Eligible assignments transfer automatically. Use the matrix to cover remaining classes with other staff. Existing lesson times carry over where possible. Review any remaining clashes in Timetable.
+3. Check each teacher's added and removed assignments and lesson times. Request SMT approval. The reviewer can return the proposal with feedback or approve it. Any further edits require reopening and a new review.
+4. Send the approved updates. The phase plan changes only after the email provider accepts the batch. Teachers receive their own changes, effective dates and updated week. The PH and relevant subject heads are copied. Inactive and exited teachers are excluded as direct recipients. The reason and review notes stay out of email.
+5. Use **Published changes** to inspect previous releases. After temporary cover ends, the previously applicable plan resumes automatically. No second email is triggered.
+
+Each phase can prepare one proposal at a time. A request must cover a period with a single existing plan. Split changes at existing effective-date boundaries so each proposal has an unambiguous comparison. Shared-teacher checks consider other phases' schedules over the proposed dates. The change request, approval, recipient codes, schedule and delivery receipt are retained separately from the final plan.

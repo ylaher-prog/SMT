@@ -60,7 +60,7 @@ const primary = 'rounded-lg bg-brand-primary px-4 py-2 text-sm font-semibold tex
 const surface = 'rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900';
 
 export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, canAutoAllocate, workloadReport, onSave, onSaveProjection, onOpenTeachers, onOpenProjections }: {
-    phaseView?: { stage: 'tentative' | 'final'; counts: [string, number][] };
+    phaseView?: { stage: 'tentative' | 'final' | 'change'; counts: [string, number][] };
     setup: SavedSet;
     canEdit: boolean;
     canAutoAllocate: boolean;
@@ -150,7 +150,7 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
         {tab === 'workloads' ? workloadReport : <>
             <section className={`${surface} academic-stage-surface px-4 py-3`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-lg font-semibold">{phaseView?.stage === 'final' ? 'Final Allocations' : confirmed ? 'Allocations' : 'Tentative Allocations'} <span className="ml-1 text-sm font-normal text-slate-600 dark:text-slate-300">{metadata.name}{readOnly && ' · View only'}</span></h2>
+                    <h2 className="text-lg font-semibold">{phaseView?.stage === 'change' ? 'Proposed allocation changes' : phaseView?.stage === 'final' ? 'Final Allocations' : confirmed ? 'Allocations' : 'Tentative Allocations'} <span className="ml-1 text-sm font-normal text-slate-600 dark:text-slate-300">{metadata.name}{readOnly && ' · View only'}</span></h2>
                     <div className="flex items-center gap-3 text-sm tabular-nums">
                         {filters.some(key => scope[key]?.length) && <button type="button" className="text-brand-primary hover:underline dark:text-rose-300" onClick={() => setScope({})}>Reset filters</button>}
                         {slots.length > 0 && <>
