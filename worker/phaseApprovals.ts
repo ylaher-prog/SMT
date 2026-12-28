@@ -1,3 +1,4 @@
+import { lessonsFor, reservations, slotLabel, timetable, type Bookings, type Lesson } from '../utils/phaseTimetable';
 import type { DurableObjectStorage, Request as WorkerRequest } from '@cloudflare/workers-types';
 import { z } from 'zod';
 import { phaseIncludesProgramme, phaseHeadTeachers, splitValues, isTeacherAvailable, normalizeAcademicSetup, initialSetup2027, type SetupData, type Setup2027 } from '../utils/academicSetup2027';
@@ -42,15 +43,22 @@ type Stage = 'tentative' | 'final';
 type Status = 'draft' | 'pending' | 'returned' | 'approved' | 'sending' | 'sent';
 type Review = { stage: Stage; status: Status; revision: number; fingerprint: string; note?: string;
     requester?: string; reviewer?: string; requestedAt?: string; reviewedAt?: string; sentAt?: string; batch?: string; started?: number };
+type StoredWeek = { signature:string; times:number[]; busy:Bookings };
+const weekKey = (id:string, phase:string) => 'phase-week:' + JSON.stringify([id,phase]);
+async function digest(value:unknown) {
+    const bytes = new TextEncoder().encode(JSON.stringify(value));
+    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join('.');
+}
 const command = academicAllocationSave.pick({version:true}).extend({
     revision: z.number().int().nonnegative(), stage: z.enum(['tentative','final']),
-    action: z.enum(['save','request','approve','return','withdraw','send','startFinal']),
+    action: z.enum(['generate','fill','move','save','request','approve','return','withdraw','send','startFinal']),
+    lesson:z.number().int().nonnegative().optional(), slot:z.number().int().min(-1).max(239).optional(),
     changes: academicAllocationSave.shape.changes.optional(), note: z.string().trim().max(500).optional(),
 }).strict();
 export interface MailConfig { RESEND_API_KEY?: string; ALLOCATION_FROM?: string }
 const escapeHtml = (s: string) => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 
-function distribution(data: SetupData, scoped: SetupData, stage: Stage, from: string) {
+function distribution(data: SetupData, scoped: SetupData, stage: Stage, from: string, lessons:Lesson[], times:number[]) {
     const phase = scoped.phases[0];
     const members = new Set(scoped.teachers.map(t => t.Code));
     const team = data.teachers.filter(t => members.has(t.Code) && isTeacherAvailable(t));
@@ -72,6 +80,10 @@ function distribution(data: SetupData, scoped: SetupData, stage: Stage, from: st
             const subject = scoped.subjects.find(s => s.CourseCode === a.Subject)!;
             return '<tr><td style="padding:10px">' + escapeHtml(group.Name) + '</td><td>' + escapeHtml(subject.CourseSubjectName) + '</td><td>' + escapeHtml(group.Mode) + '</td></tr>';
         });
+        const weekly = lessons.map((lesson,i)=>({...lesson,time:times[i]})).filter(l=>l.teachers.includes(code))
+            .sort((a,b)=>a.time-b.time).map(l=>'<tr><td style="padding:8px">'+slotLabel(l.time)+'</td><td>'+
+                escapeHtml(scoped.groups.find(g=>g.Code===l.group)!.Name)+'</td><td>'+
+                escapeHtml(scoped.subjects.find(s=>s.CourseCode===l.subject)!.CourseSubjectName)+'</td></tr>');
         copies.delete(emailOf(teacher));
         return {from, to:[emailOf(teacher)], ...(copies.size ? {cc:[...copies]} : {}),
             subject: title + ' · ' + phase.Name,
@@ -79,7 +91,9 @@ function distribution(data: SetupData, scoped: SetupData, stage: Stage, from: st
                 title + ' · ' + escapeHtml(phase.Name) + '</h2><p>Hello ' + escapeHtml(teacher.Name) +
                 ',</p><p>SMT has approved your ' + stage + ' teaching allocation. Please contact your phase head with any questions.</p>' +
                 '<table style="width:100%;text-align:left;background:#eef9f7"><tr><th>Group</th><th>Subject</th><th>Mode</th></tr>' +
-                rows.join('') + '</table></div>' };
+                rows.join('') + '</table><h3>Weekly timetable</h3>' +
+                (weekly.length ? '<table style="width:100%;text-align:left"><tr><th>Day and time</th><th>Group</th><th>Subject</th></tr>' +
+                    weekly.join('') + '</table>' : '<p>No scheduled periods.</p>') + '</div>' };
     });
 }
 
@@ -117,8 +131,31 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
             !slots.length && 'No teaching slots have been configured.', open > 0 && open + ' open teaching slots.'].filter(Boolean);
         const reviewKey = 'phase-review:' + JSON.stringify([metadata.id,phase.Code]);
         const saved = await tx.get<Review>(reviewKey);
-        const material = JSON.stringify([scoped,counts,data.teachers.filter(t => staff.has(t.Code)).map(emailOf),issues]);
-        const fingerprint = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(material)))).join('.');
+        const ready = !issues.length;
+        let lessons:Lesson[];
+        try { lessons = lessonsFor(scoped); }
+        catch { return deny('Check weekly periods in Academic Setup before timetabling.',400); }
+        const signature = await digest(lessons.map(l=>[l.group,l.subject,l.teachers,l.occurrence]));
+        const scheduleKey = weekKey(metadata.id,phase.Code);
+        const week = await tx.get<StoredWeek>(scheduleKey);
+        const generated = week?.signature === signature;
+        const external = new Map<string,Set<number>>();
+        for (const other of data.phases) {
+            if (other.Code===phase.Code || !data.teachers.some(t=>staff.has(t.Code) && splitValues(t.Phases).includes(other.Code))) continue;
+            const otherWeek = await tx.get<StoredWeek>(weekKey(metadata.id,other.Code));
+            for (const [code,periods] of otherWeek?.busy ?? []) {
+                if (!staff.has(code)) continue;
+                const used = external.get(code) ?? new Set<number>();
+                periods.forEach(t=>used.add(t));
+                external.set(code,used);
+            }
+        }
+        const blocked:Bookings = [...external].map(([code,periods])=>[code,[...periods]]);
+        const checked = timetable(lessons,generated ? week.times : [],blocked);
+        const schedule = {generated, times:checked.times, blocked};
+        if (lessons.length && !generated) issues.push('Generate the timetable for the current allocations.');
+        else if (checked.missing) issues.push(checked.missing + ' unscheduled periods. Resolve clashes before review.');
+        const fingerprint = await digest([scoped,counts,data.teachers.filter(t => staff.has(t.Code)).map(emailOf),issues,schedule.times]);
         const stage = saved?.stage ?? 'tentative';
         const review: Review = saved && (saved.fingerprint === fingerprint || ['sent','sending'].includes(saved.status)) ? saved :
             {stage, fingerprint, revision: saved?.revision ?? 0, status:'draft'};
@@ -129,7 +166,7 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
                 const entry = await tx.get<Review>('phase-review:' + JSON.stringify([metadata.id,p.Code]));
                 return {code:p.Code, name:p.Name, pending: entry?.status === 'pending'};
             }));
-            return reply({setup, counts, phases, admin, stage, issues, changed, mailReady, editable: !admin && !overlapping &&
+            return reply({setup, ready, schedule, counts, phases, admin, stage, issues, changed, mailReady, editable: !admin && !overlapping &&
                 ['draft','returned'].includes(review.status), review: {revision:review.revision,status:review.status,note:review.note,
                     requestedAt:review.requestedAt, reviewedAt:review.reviewedAt, sentAt:review.sentAt}});
         }
@@ -142,12 +179,25 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
             if (action.action === 'return' && !action.note) return deny('Explain what the phase head should change.',400);
             if (action.action === 'approve' && issues.length) return deny('Resolve the open issues before approval.',409);
             Object.assign(next,{status:action.action === 'approve' ? 'approved' : 'returned',note:action.note,reviewer:email,reviewedAt:now});
+        } else if (['generate','move','fill'].includes(action.action) && !overlapping &&
+            ['draft','returned'].includes(review.status) && !invalid && !open && slots.length) {
+            const candidate = action.action==='generate' ? [] : [...schedule.times];
+            if (action.action==='move') {
+                if (!generated || action.lesson===undefined || !lessons[action.lesson] || action.slot===undefined)
+                    return deny('Reload the timetable and select a lesson.',409);
+                candidate[action.lesson]=action.slot;
+            }
+            const proposed = timetable(lessons,candidate,blocked,action.action!=='move');
+            if (proposed.conflicts.length) return deny('This period is unavailable for the teacher, group or mode.',409);
+            await tx.put(scheduleKey,{signature,times:proposed.times,busy:reservations(lessons,proposed.times)});
+            next.status='draft';
         } else if (action.action === 'save' && action.changes && !overlapping && ['draft','returned'].includes(review.status)) {
             if (action.changes.some(a => !slots.some(s => s.key === allocationKey(a.Class,a.Subject)) ||
                 (a.Teacher && !staff.has(a.Teacher)) || full.assignments.get(allocationKey(a.Class,a.Subject))?.some(t => !staff.has(t.Teacher)))) return deny('This assignment is outside your phase.');
             try {
                 const updated = applyAcademicAllocations(data,action.changes);
                 const version = record.version+1;
+                await tx.delete(scheduleKey);
                 await tx.put(key,{...record,version,data:updated,audit:[{version,at:now,action:'Saved'},...record.audit].slice(0,25)});
             } catch { return deny('Check teacher eligibility and the selected assignments.',400); }
         } else if (action.action === 'request' && ['draft','returned'].includes(review.status) && !issues.length) {
@@ -161,20 +211,20 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
             if (!mailReady) return deny('SMT must configure email delivery first.',503);
             if (review.started && Date.now()-review.started > 23*3600000) return deny('Ask SMT to reconcile delivery before retrying.',409);
             try {
-                const messages = distribution(data,scoped,stage,env.ALLOCATION_FROM!);
+                const messages = distribution(data,scoped,stage,env.ALLOCATION_FROM!,lessons,schedule.times);
                 if (!messages.length || messages.length > 100) return deny('Email batches require 1–100 teachers.',400);
                 next.status='sending';
                 next.batch ||= crypto.randomUUID();
                 next.started ||= Date.now();
                 await tx.put(reviewKey,next);
-                return {messages,next,reviewKey,scoped,counts};
+                return {messages,next,reviewKey,scoped,counts,lessons,times:schedule.times};
             } catch (error) { return deny(error instanceof Error ? error.message : 'Check the phase contacts.',400); }
         } else return deny('This step is locked. Check the current SMT review status.');
         await tx.put(reviewKey,next);
         return reply({ok:true});
     });
     if (!('messages' in result)) return result;
-    const {messages,next,reviewKey,scoped,counts} = result;
+    const {messages,next,reviewKey,scoped,counts,lessons,times} = result;
     try {
         const response = await fetch('https://api.resend.com/emails/batch',{method:'POST',
             headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':next.batch!},
@@ -187,7 +237,7 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
                     const current = await tx.get<Review>(reviewKey);
                     if (current?.batch !== next.batch || current.status !== 'sending') return;
                     await tx.put(reviewKey,sent);
-                    await tx.put(reviewKey+':'+next.stage,{sent,receipt,allocations:scoped.allocations,counts});
+                    await tx.put(reviewKey+':'+next.stage,{sent,receipt,allocations:scoped.allocations,counts,times,lessons:lessons.map(({group,subject,teachers})=>({group,subject,teachers}))});
                 });
                 return reply({ok:true});
             }

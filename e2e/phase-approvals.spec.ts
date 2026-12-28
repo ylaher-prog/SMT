@@ -21,10 +21,13 @@ test('phase access, independent review and separate distribution gates', async (
             HeadDepartments:Code==='sh'?'D':'',MaxPeriods:'Live:8',MaxLearners:'0-100'})),
         allocations:[{Class:'C',Subject:'M',Teacher:'teacher'}],
     };
+    data.groups.push({Code:'Z',Name:'Second class',Programme:'P',Mode:'Live',Learners:'30'});
+    data.allocations.push({Class:'Z',Subject:'M',Teacher:'sh'});
+    data.teachers[1].Phases = 'A;B';
     const db = new Map<string,unknown>();
     db.set(catalogueStorageKey,initialCatalogue);
     db.set(setupStorageKey(id),{...initialSetup2027,data});
-    const tx = {get:async (k:string)=>db.get(k),put:async(k:string,v:unknown)=>{db.set(k,v);}};
+    const tx = {delete:async(k:string)=>db.delete(k),get:async (k:string)=>db.get(k),put:async(k:string,v:unknown)=>{db.set(k,v);}};
     const storage = {transaction:async (fn:(t:typeof tx)=>Promise<unknown>)=>fn(tx)};
     let version = 0;
     const send = async (who:string, action='', revision=0, stage='tentative', phase='A', extra={}) => {
@@ -44,35 +47,85 @@ test('phase access, independent review and separate distribution gates', async (
     const batches: string[] = [];
     globalThis.fetch = async (_,init) => {
         batches.push(String(init?.body));
-        return Response.json({data:[{id:'test'}]});
+        return Response.json({data:[{id:'test'},{id:'sh'}]});
     };
     try {
         const save = {changes:[{Class:'C',Subject:'M',Teacher:'teacher'}]};
         expect((await send('head','save',0,'tentative','A',save)).status).toBe(200);
         version++;
         expect((await send('head','send',1)).status).toBe(403);
-        expect((await send('head','request',1)).status).toBe(200);
-        expect((await send('head','approve',2)).status).toBe(403);
-        expect((await send('head','save',2,'tentative','A',save)).status).toBe(403);
-        expect((await send('smt','approve',1)).status).toBe(409);
-        expect((await send('smt','return',2,'tentative','A',{note:'Check the group'})).status).toBe(200);
-        expect((await send('head','send',3)).status).toBe(403);
-        expect((await send('head','request',3)).status).toBe(200);
-        expect((await send('smt','approve',4)).status).toBe(200);
+        expect((await send('head','request',1)).status).toBe(403);
+        expect((await send('head','generate',1)).status).toBe(200);
+        const week = (await (await send('head')).json()).schedule;
+        expect(week.times).toHaveLength(8);
+        expect(new Set(week.times.slice(0,4)).size).toBe(4);
+        db.set('phase-week:'+JSON.stringify([id,'B']), {busy:[['teacher',[18]],['other',[19]]]});
+        const blocked = (await (await send('head')).json()).schedule.blocked;
+        expect(blocked).toEqual([['teacher',[18]]]);
+        const move = (revision:number,slot:number)=>send('head','move',revision,'tentative','A',{lesson:0,slot});
+        expect((await move(2,week.times[1])).status).toBe(409);
+        expect((await move(2,18)).status).toBe(409);
+        expect((await move(2,20)).status).toBe(409);
+        expect((await move(2,-1)).status).toBe(200);
+        expect((await send('head','request',3)).status).toBe(403);
+        expect((await move(3,17)).status).toBe(200);
+        expect((await (await send('smt')).json()).schedule.times[0]).toBe(17);
+        expect((await send('head','request',4)).status).toBe(200);
+        expect((await send('head','approve',5)).status).toBe(403);
+        expect((await send('head','save',5,'tentative','A',save)).status).toBe(403);
+        expect((await send('smt','approve',4)).status).toBe(409);
+        expect((await send('smt','return',5,'tentative','A',{note:'Check the group'})).status).toBe(200);
+        expect((await send('head','send',6)).status).toBe(403);
+        expect((await send('head','request',6)).status).toBe(200);
+        expect((await send('smt','approve',7)).status).toBe(200);
         const record = db.get(setupStorageKey(id)) as {data:SetupData};
         record.data.teachers[1].Email = 'updated@example.org';
-        expect((await send('head','send',5)).status).toBe(403);
-        expect((await send('head','request',5)).status).toBe(200);
-        expect((await send('smt','approve',6)).status).toBe(200);
-        expect((await send('head','send',7)).status).toBe(200);
-        expect((await send('head','startFinal',8)).status).toBe(200);
-        expect((await send('head','send',9,'final')).status).toBe(403);
-        expect((await send('head','request',9,'final')).status).toBe(200);
-        expect((await send('smt','approve',10,'final')).status).toBe(200);
-        expect((await send('head','send',11,'final')).status).toBe(200);
+        expect((await send('head','send',8)).status).toBe(403);
+        expect((await send('head','request',8)).status).toBe(200);
+        expect((await send('smt','approve',9)).status).toBe(200);
+        expect((await send('head','send',10)).status).toBe(200);
+        expect((await send('head','startFinal',11)).status).toBe(200);
         expect((await send('head','send',12,'final')).status).toBe(403);
+        expect((await send('head','request',12,'final')).status).toBe(200);
+        expect((await send('smt','approve',13,'final')).status).toBe(200);
+        expect((await send('head','send',14,'final')).status).toBe(200);
+        expect((await send('head','send',15,'final')).status).toBe(403);
+        expect((await send('head','move',15,'final','A',{lesson:0,slot:-1})).status).toBe(403);
+        const messages = JSON.parse(batches[0]);
+        const personal = messages.find((m:{to:string[]})=>m.to[0]==='updated@example.org');
+        expect(personal.html).toContain('Monday 08:30');
+        expect(personal.html).not.toContain('Second class');
+        expect(messages.find((m:{to:string[]})=>m.to[0]==='sh@example.org').html).toContain('Second class');
+        expect(batches[1]).toContain('Weekly timetable');
         expect(batches).toHaveLength(2);
-        expect(JSON.parse(batches[0])[0]).toMatchObject({to:['updated@example.org'],cc:['head@example.org','sh@example.org']});
+        expect(personal).toMatchObject({to:['updated@example.org'],cc:['head@example.org','sh@example.org']});
         expect(batches[1]).toContain('Final allocations');
     } finally { globalThis.fetch = original; }
+});
+
+test('shared teachers, group limits, co-teaching and unscheduled modes', async () => {
+    const {lessonsFor, timetable, reservations} = await import('../utils/phaseTimetable');
+    const data = {
+        ...initialSetup2027.data,
+        groups:[{Code:'A',Mode:'Live'},{Code:'B',Mode:'Flipped'},{Code:'C',Mode:'Self-Paced'}],
+        subjects:[{CourseCode:'X',Periods:'Live:2;Flipped:1'},{CourseCode:'Y',Periods:'Live:1'}],
+        allocations:[
+            {Class:'A',Subject:'X',Teacher:'one'}, {Class:'A',Subject:'X',Teacher:'two'},
+            {Class:'A',Subject:'Y',Teacher:'three'}, {Class:'B',Subject:'X',Teacher:'two'},
+            {Class:'C',Subject:'X',Teacher:'one'},
+        ],
+    };
+    const lessons = lessonsFor(data);
+    expect(lessons).toHaveLength(4);
+    expect(lessons[0].teachers).toEqual(['one','two']);
+    // Monday 10:30 is available on both grids, but the same teacher cannot occupy both.
+    expect(timetable(lessons,[21,22,22,21],[]).conflicts).toEqual([2,3]);
+    const otherPhase = reservations(lessons,[21,-1,-1,-1]);
+    expect(timetable(lessons,[-1,-1,-1,21],otherPhase).conflicts).toEqual([3]);
+    const result = timetable(lessons,[17,-1,-1,-1],otherPhase,true);
+    expect(result.missing).toBe(0);
+    expect(result.times[0]).toBe(17);
+    expect(result.times[3]).not.toBe(21);
+    expect(timetable(lessons,result.times,otherPhase).conflicts).toEqual([]);
+    expect(timetable(lessons,[],[['two',lessons[3].choices]],true).missing).toBe(1);
 });
