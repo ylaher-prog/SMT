@@ -1,32 +1,14 @@
-import { DEFAULT_TIME_GRIDS } from '../constants';
+import { choicesFor, dayOf, defaults, overlaps, startOf, unavailableAt, type PhaseRules } from './phaseRules';
+export { days, slotLabel, timeLabel } from './phaseRules';
 import { periodLimits, usesScheduledPeriods, type SetupData } from './academicSetup2027';
-
-export const days = ['Monday','Tuesday','Wednesday','Thursday','Friday'];
-// One index per half hour, shared by all grids so overlapping modes clash.
-export function timeLabel(slot:number) {
-    const clock = (n:number) => String(Math.floor(n/2)).padStart(2,'0') + (n%2 ? ':30' : ':00');
-    return clock(slot%48) + '–' + clock(slot%48+1);
-}
-export const slotLabel = (slot:number) => days[Math.floor(slot/48)] + ' ' + timeLabel(slot);
-const grids = DEFAULT_TIME_GRIDS.map(grid => ({
-    mode:grid.name.toLowerCase(),
-    times:grid.days.flatMap(day => grid.periods.filter(p=>p.type==='Lesson').map(p=>{
-        const [hour,minute] = p.startTime.split(':').map(Number);
-        return days.indexOf(day)*48 + hour*2 + minute/30;
-    })),
-}));
-function allowed(mode:string) {
-    const key = mode.toLowerCase().replace(/\b(classes|learning)\b/g,'').trim().replace(/\s+/g,' ');
-    const matching = grids.filter(g=>g.mode===key || (key==='flipped' && g.mode.startsWith('flipped ')));
-    return [...new Set(matching.flatMap(g=>g.times))].sort((a,b)=>a-b);
-}
 
 export type Lesson = { group:string; subject:string; teachers:string[]; choices:number[]; occurrence:number };
 export type Bookings = [string,number[]][];
-export type PhaseSchedule = { times:number[]; blocked:Bookings; generated:boolean };
-export function lessonsFor(data:SetupData) {
+export type PhaseSchedule = { times:number[]; blocked:Bookings; generated:boolean; rules:PhaseRules; pinned:number[] };
+export function lessonsFor(data:SetupData,rules:PhaseRules=defaults) {
     const groups = new Map(data.groups.map(g=>[g.Code,g]));
     const subjects = new Map(data.subjects.map(s=>[s.CourseCode,periodLimits(s.Periods)]));
+    const byMode = new Map<string,number[]>();
     const rows = new Map<string,Set<string>>();
     const lessons:Lesson[] = [];
     for (const a of data.allocations) {
@@ -39,7 +21,8 @@ export function lessonsFor(data:SetupData) {
         const [group,subject] = JSON.parse(key) as [string,string];
         const mode = groups.get(group)?.Mode;
         if (!mode || !usesScheduledPeriods(mode)) continue;
-        const choices = allowed(mode);
+        const choices = byMode.get(mode) ?? choicesFor(mode,rules);
+        byMode.set(mode,choices);
         const count = subjects.get(subject)?.get(mode) ?? 0;
         if (!count || count>250 || lessons.length+count>20000) throw Error('Check weekly subject periods in Academic Setup.');
         const teachers = [...set].sort();
@@ -60,43 +43,111 @@ export function reservations(lessons:Lesson[], times:number[]):Bookings {
     return [...busy];
 }
 
-export function timetable(lessons:Lesson[], existing:number[], blocked:Bookings, fill=false) {
-    const staff = new Map(blocked.map(([code,times])=>[code,new Set(times)]));
-    const groups = new Map<string,Set<number>>();
-    const times = lessons.map(()=>-1);
-    const conflicts:number[] = [];
-    const daily = new Map<string,number>();
-    const sameSubject = (lesson:Lesson,slot:number)=>JSON.stringify([lesson.group,lesson.subject,Math.floor(slot/48)]);
-    function free(l:Lesson,t:number) {
-        return !groups.get(l.group)?.has(t) && !l.teachers.some(code=>staff.get(code)?.has(t));
+// Convert shared reservations to the phase's bell times without exposing other classes.
+export function blockedSlots(lessons:Lesson[], external:Bookings, rules:PhaseRules):Bookings {
+    const outside=new Map(external);
+    const result=new Map<string,Set<number>>();
+    const visited=new Map<string,Set<number>>();
+    for(const lesson of lessons) for(const teacher of lesson.teachers) {
+        if(!visited.has(teacher)) { visited.set(teacher,new Set()); result.set(teacher,new Set()); }
+        const seen=visited.get(teacher)!;
+        for(const t of lesson.choices) {
+            if(seen.has(t)) continue;
+            seen.add(t);
+            if(unavailableAt(rules,[teacher],t) || outside.get(teacher)?.some(v=>overlaps(v,t))) result.get(teacher)!.add(t);
+        }
     }
+    return [...result].filter(([,times])=>times.size).map(([code,times])=>[code,[...times]]);
+}
+
+export function timetable(lessons:Lesson[], existing:number[], blocked:Bookings, fill=false, optimise=false, pinned:number[]=[]) {
+    const unavailable=new Map(blocked.map(([code,times])=>[code,new Set(times)]));
+    const locked=new Set(pinned);
+    const choices=lessons.map(l=>l.choices.filter(t=>!l.teachers.some(code=>unavailable.get(code)?.has(t))));
+    const resources=lessons.map(l=>['g'+l.group,...l.teachers.map(t=>'t'+t)]);
+    const demand=new Map<string,number>();
+    for(const list of resources) for(const key of list) demand.set(key,(demand.get(key)??0)+1);
+    const loads=resources.map(list=>Math.max(...list.map(key=>demand.get(key)!)));
+    const occupied=new Map<string,Set<number>>();
+    const times=lessons.map(()=>-1);
+    const conflicts:number[]=[];
     function place(i:number,t:number) {
-        const l=lessons[i];
+        for(const key of resources[i]) {
+            if(!occupied.has(key)) occupied.set(key,new Set());
+            if(t<0) occupied.get(key)!.delete(i);
+            else occupied.get(key)!.add(i);
+        }
         times[i]=t;
-        groups.set(l.group,(groups.get(l.group) ?? new Set<number>()).add(t));
-        for(const code of l.teachers) staff.set(code,(staff.get(code) ?? new Set<number>()).add(t));
-        const key=sameSubject(l,t);
-        daily.set(key,(daily.get(key) ?? 0)+1);
     }
-    lessons.forEach((l,i)=>{
-        const t=existing[i] ?? -1;
-        if(t===-1) return;
-        if(!l.choices.includes(t) || !free(l,t)) conflicts.push(i);
+    function blockers(i:number,t:number) {
+        const result=new Set<number>();
+        for(const key of resources[i]) for(const j of occupied.get(key)??[]) {
+            if(i!==j && overlaps(times[j],t)) result.add(j);
+        }
+        return [...result];
+    }
+    function cost(i:number,t:number) {
+        let penalty=startOf(t)/1440 + dayOf(t)/100;
+        for(const key of resources[i]) {
+            let count=0, nearest=1440;
+            for(const j of occupied.get(key)??[]) {
+                if(dayOf(times[j])!==dayOf(t) || i===j) continue;
+                count++;
+                if(key.startsWith('g') && lessons[i].subject===lessons[j].subject) penalty+=100;
+                nearest=Math.min(nearest,Math.abs(startOf(t)-startOf(times[j])));
+            }
+            penalty+=count*4;
+            if(count && key.startsWith('t')) penalty+=nearest/120;
+        }
+        return penalty;
+    }
+    existing.forEach((t,i)=>{
+        if(t===-1 || !lessons[i]) return;
+        if(!choices[i].includes(t) || blockers(i,t).length) conflicts.push(i);
         else place(i,t);
     });
+    const original=[...times];
     if(fill) {
-        const demand = new Map<string,number>();
-        for(const l of lessons) for(const t of l.teachers) demand.set(t,(demand.get(t) ?? 0)+1);
-        const queue=lessons.map((l,i)=>({i,l,load:Math.max(...l.teachers.map(t=>demand.get(t)!))}))
-            .filter(({i})=>times[i]<0).sort((a,b)=>a.l.choices.length-b.l.choices.length || b.load-a.load || a.l.occurrence-b.l.occurrence);
-        for(const {i,l} of queue) {
-            let best=-1, score=Infinity;
-            for(const t of l.choices) {
-                if(!free(l,t)) continue;
-                const value=(daily.get(sameSubject(l,t)) ?? 0)*1000 + (t%48)*5 + Math.floor(t/48);
-                if(value<score) { best=t; score=value; }
+        if(optimise) times.forEach((t,i)=>{if(t>=0 && !locked.has(i)) place(i,-1);});
+        const queue=lessons.map((_,i)=>i).filter(i=>times[i]<0)
+            .sort((a,b)=>choices[a].length-choices[b].length || loads[b]-loads[a] || lessons[a].occurrence-lessons[b].occurrence);
+        const bestFree=(i:number)=>{
+            let best=-1,score=Infinity;
+            for(const t of choices[i]) {
+                if(blockers(i,t).length) continue;
+                const value=cost(i,t);
+                if(value<score) {best=t;score=value;}
             }
-            if(best>=0) place(i,best);
+            return best;
+        };
+        for(const i of queue) {
+            const t=bestFree(i);
+            if(t>=0) place(i,t);
+        }
+        if(optimise) {
+            // Repair a gap by relocating the lessons occupying its candidate period.
+            // Roll back the entire move if any displaced lesson cannot be placed.
+            let attempts=2000;
+            for(const i of queue) {
+                if(times[i]>=0 || attempts<=0) continue;
+                for(const t of choices[i]) {
+                    if(--attempts<0) break;
+                    const others=blockers(i,t);
+                    if(others.some(j=>locked.has(j))) continue;
+                    const before=others.map(j=>times[j]);
+                    others.forEach(j=>place(j,-1));
+                    place(i,t);
+                    if(others.every(j=>{
+                        const target=bestFree(j);
+                        if(target<0) return false;
+                        place(j,target);
+                        return true;
+                    })) break;
+                    place(i,-1);
+                    others.forEach((j,k)=>place(j,before[k]));
+                }
+            }
+            if(times.filter(t=>t<0).length>original.filter(t=>t<0).length) times.splice(0,times.length,...original);
         }
     }
     return {times,conflicts,missing:times.filter(t=>t<0).length};

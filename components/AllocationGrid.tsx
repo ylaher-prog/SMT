@@ -282,7 +282,7 @@ function TeacherTable({ departments, count, modes }: {
             </table>
             {!visible.length && <p className={`p-4 text-sm ${muted}`}>{count ? 'No teachers match your search.' : 'No eligible teachers for these assignments.'}</p>}
         </div>
-        <p className={`px-4 py-3 text-xs ${muted}`}>Weekly workload across all groups · Used / limit · Hours = periods ÷ 2</p>
+        <p className={`px-4 py-3 text-xs ${muted}`}>Weekly workload across all groups · Used / limit · Standard workload hours = periods ÷ 2. See Timetable for actual scheduled minutes.</p>
     </aside>;
 }
 

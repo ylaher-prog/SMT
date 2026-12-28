@@ -1,4 +1,5 @@
-import { lessonsFor, reservations, slotLabel, timetable, type Bookings, type Lesson } from '../utils/phaseTimetable';
+import { defaults, order, rulesProblem, rulesSchema, type PhaseRules } from '../utils/phaseRules';
+import { blockedSlots, lessonsFor, reservations, slotLabel, timetable, type Bookings, type Lesson } from '../utils/phaseTimetable';
 import type { DurableObjectStorage, Request as WorkerRequest } from '@cloudflare/workers-types';
 import { z } from 'zod';
 import { phaseIncludesProgramme, phaseHeadTeachers, splitValues, isTeacherAvailable, normalizeAcademicSetup, initialSetup2027, type SetupData, type Setup2027 } from '../utils/academicSetup2027';
@@ -43,7 +44,7 @@ type Stage = 'tentative' | 'final';
 type Status = 'draft' | 'pending' | 'returned' | 'approved' | 'sending' | 'sent';
 type Review = { stage: Stage; status: Status; revision: number; fingerprint: string; note?: string;
     requester?: string; reviewer?: string; requestedAt?: string; reviewedAt?: string; sentAt?: string; batch?: string; started?: number };
-type StoredWeek = { signature:string; times:number[]; busy:Bookings };
+type StoredWeek = { pinned?:number[]; signature:string; times:number[]; busy:Bookings };
 const weekKey = (id:string, phase:string) => 'phase-week:' + JSON.stringify([id,phase]);
 async function digest(value:unknown) {
     const bytes = new TextEncoder().encode(JSON.stringify(value));
@@ -51,8 +52,8 @@ async function digest(value:unknown) {
 }
 const command = academicAllocationSave.pick({version:true}).extend({
     revision: z.number().int().nonnegative(), stage: z.enum(['tentative','final']),
-    action: z.enum(['generate','fill','move','save','request','approve','return','withdraw','send','startFinal']),
-    lesson:z.number().int().nonnegative().optional(), slot:z.number().int().min(-1).max(239).optional(),
+    action: z.enum(['configure','optimise','generate','fill','move','save','request','approve','return','withdraw','send','startFinal']),
+    lesson:z.number().int().nonnegative().optional(), slot:z.number().int().min(-1).max(15000000).optional(), rules:rulesSchema.optional(),
     changes: academicAllocationSave.shape.changes.optional(), note: z.string().trim().max(500).optional(),
 }).strict();
 export interface MailConfig { RESEND_API_KEY?: string; ALLOCATION_FROM?: string }
@@ -81,7 +82,7 @@ function distribution(data: SetupData, scoped: SetupData, stage: Stage, from: st
             return '<tr><td style="padding:10px">' + escapeHtml(group.Name) + '</td><td>' + escapeHtml(subject.CourseSubjectName) + '</td><td>' + escapeHtml(group.Mode) + '</td></tr>';
         });
         const weekly = lessons.map((lesson,i)=>({...lesson,time:times[i]})).filter(l=>l.teachers.includes(code))
-            .sort((a,b)=>a.time-b.time).map(l=>'<tr><td style="padding:8px">'+slotLabel(l.time)+'</td><td>'+
+            .sort((a,b)=>order(a.time,b.time)).map(l=>'<tr><td style="padding:8px">'+slotLabel(l.time)+'</td><td>'+
                 escapeHtml(scoped.groups.find(g=>g.Code===l.group)!.Name)+'</td><td>'+
                 escapeHtml(scoped.subjects.find(s=>s.CourseCode===l.subject)!.CourseSubjectName)+'</td></tr>');
         copies.delete(emailOf(teacher));
@@ -132,8 +133,11 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
         const reviewKey = 'phase-review:' + JSON.stringify([metadata.id,phase.Code]);
         const saved = await tx.get<Review>(reviewKey);
         const ready = !issues.length;
+        const rulesKey = 'phase-rules:' + JSON.stringify([metadata.id,phase.Code]);
+        const storedRules = await tx.get<PhaseRules>(rulesKey);
+        const rules = storedRules ? {...storedRules, unavailable:storedRules.unavailable.filter(r=>staff.has(r.teacher))} : defaults;
         let lessons:Lesson[];
-        try { lessons = lessonsFor(scoped); }
+        try { lessons = lessonsFor(scoped,rules); }
         catch { return deny('Check weekly periods in Academic Setup before timetabling.',400); }
         const signature = await digest(lessons.map(l=>[l.group,l.subject,l.teachers,l.occurrence]));
         const scheduleKey = weekKey(metadata.id,phase.Code);
@@ -150,12 +154,14 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
                 external.set(code,used);
             }
         }
-        const blocked:Bookings = [...external].map(([code,periods])=>[code,[...periods]]);
+        const outside:Bookings = [...external].map(([code,periods])=>[code,[...periods]]);
+        const blocked=blockedSlots(lessons,outside,rules);
         const checked = timetable(lessons,generated ? week.times : [],blocked);
-        const schedule = {generated, times:checked.times, blocked};
+        const pinned = generated ? (week.pinned ?? []).filter(i=>checked.times[i]>=0) : [];
+        const schedule = {generated, times:checked.times, blocked, rules, pinned};
         if (lessons.length && !generated) issues.push('Generate the timetable for the current allocations.');
         else if (checked.missing) issues.push(checked.missing + ' unscheduled periods. Resolve clashes before review.');
-        const fingerprint = await digest([scoped,counts,data.teachers.filter(t => staff.has(t.Code)).map(emailOf),issues,schedule.times]);
+        const fingerprint = await digest([scoped,counts,data.teachers.filter(t => staff.has(t.Code)).map(emailOf),issues,schedule.times,...(storedRules?[rules]:[])]);
         const stage = saved?.stage ?? 'tentative';
         const review: Review = saved && (saved.fingerprint === fingerprint || ['sent','sending'].includes(saved.status)) ? saved :
             {stage, fingerprint, revision: saved?.revision ?? 0, status:'draft'};
@@ -174,12 +180,35 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
             action.stage !== stage) return deny('This plan has changed. Refresh before continuing.',409);
         const now = new Date().toISOString();
         const next = { ...review, revision:review.revision+1 };
+        let optimisation: {before:number; after:number; moved:number; released:number} | undefined;
+        function summary(times:number[],keep:number[]) {
+            return {
+                before: schedule.times.filter(t=>t<0).length,
+                after: times.filter(t=>t<0).length,
+                moved: times.filter((t,i)=>t>=0 && schedule.times[i]>=0 && t!==schedule.times[i]).length,
+                released: pinned.length-keep.length,
+            };
+        }
         if (admin) {
             if (review.status !== 'pending' || review.requester === email || !['approve','return'].includes(action.action)) return deny('Only an independent SMT review is allowed.');
             if (action.action === 'return' && !action.note) return deny('Explain what the phase head should change.',400);
             if (action.action === 'approve' && issues.length) return deny('Resolve the open issues before approval.',409);
             Object.assign(next,{status:action.action === 'approve' ? 'approved' : 'returned',note:action.note,reviewer:email,reviewedAt:now});
-        } else if (['generate','move','fill'].includes(action.action) && !overlapping &&
+        } else if (action.action==='configure' && action.rules && !overlapping && ['draft','returned'].includes(review.status)) {
+            const problem=rulesProblem(action.rules,staff);
+            if(problem) return deny(problem,400);
+            const revised=lessonsFor(scoped,action.rules);
+            const limits=blockedSlots(revised,outside,action.rules);
+            if(generated) {
+                const valid=timetable(revised,schedule.times,limits);
+                const keep=pinned.filter(i=>valid.times[i]>=0);
+                const plan=timetable(revised,valid.times,limits,true,true,keep);
+                optimisation=summary(plan.times,keep);
+                await tx.put(scheduleKey,{signature,times:plan.times,pinned:keep,busy:reservations(revised,plan.times)});
+            }
+            await tx.put(rulesKey,action.rules);
+            next.status='draft';
+        } else if (['generate','move','fill','optimise'].includes(action.action) && !overlapping &&
             ['draft','returned'].includes(review.status) && !invalid && !open && slots.length) {
             const candidate = action.action==='generate' ? [] : [...schedule.times];
             if (action.action==='move') {
@@ -187,9 +216,13 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
                     return deny('Reload the timetable and select a lesson.',409);
                 candidate[action.lesson]=action.slot;
             }
-            const proposed = timetable(lessons,candidate,blocked,action.action!=='move');
+            const keep=action.action==='generate'?[]:pinned.filter(i=>action.action!=='move' || i!==action.lesson);
+            if(action.action==='move' && action.slot!>=0) keep.push(action.lesson!);
+            const proposed = timetable(lessons,candidate,blocked,action.action!=='move',
+                action.action==='generate' || action.action==='optimise',keep);
             if (proposed.conflicts.length) return deny('This period is unavailable for the teacher, group or mode.',409);
-            await tx.put(scheduleKey,{signature,times:proposed.times,busy:reservations(lessons,proposed.times)});
+            if(action.action!=='move') optimisation=summary(proposed.times,keep);
+            await tx.put(scheduleKey,{signature,pinned:keep,times:proposed.times,busy:reservations(lessons,proposed.times)});
             next.status='draft';
         } else if (action.action === 'save' && action.changes && !overlapping && ['draft','returned'].includes(review.status)) {
             if (action.changes.some(a => !slots.some(s => s.key === allocationKey(a.Class,a.Subject)) ||
@@ -217,14 +250,14 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
                 next.batch ||= crypto.randomUUID();
                 next.started ||= Date.now();
                 await tx.put(reviewKey,next);
-                return {messages,next,reviewKey,scoped,counts,lessons,times:schedule.times};
+                return {messages,next,reviewKey,scoped,counts,lessons,rules,times:schedule.times};
             } catch (error) { return deny(error instanceof Error ? error.message : 'Check the phase contacts.',400); }
         } else return deny('This step is locked. Check the current SMT review status.');
         await tx.put(reviewKey,next);
-        return reply({ok:true});
+        return reply({ok:true,optimisation});
     });
     if (!('messages' in result)) return result;
-    const {messages,next,reviewKey,scoped,counts,lessons,times} = result;
+    const {messages,next,reviewKey,scoped,counts,lessons,times,rules} = result;
     try {
         const response = await fetch('https://api.resend.com/emails/batch',{method:'POST',
             headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':next.batch!},
@@ -237,7 +270,7 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
                     const current = await tx.get<Review>(reviewKey);
                     if (current?.batch !== next.batch || current.status !== 'sending') return;
                     await tx.put(reviewKey,sent);
-                    await tx.put(reviewKey+':'+next.stage,{sent,receipt,allocations:scoped.allocations,counts,times,lessons:lessons.map(({group,subject,teachers})=>({group,subject,teachers}))});
+                    await tx.put(reviewKey+':'+next.stage,{sent,receipt,allocations:scoped.allocations,counts,times,rules,lessons:lessons.map(({group,subject,teachers})=>({group,subject,teachers}))});
                 });
                 return reply({ok:true});
             }

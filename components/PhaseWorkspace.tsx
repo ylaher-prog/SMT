@@ -1,3 +1,5 @@
+import PhaseRulesEditor from './PhaseRulesEditor';
+import type {PhaseRules} from '../utils/phaseRules';
 import PhaseTimetable from './PhaseTimetable';
 import type {PhaseSchedule} from '../utils/phaseTimetable';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -37,6 +39,8 @@ export default function PhaseWorkspace({id}:{id:string}) {
     const [view,setView] = useState<Workspace>();
     const [busy,setBusy] = useState(false);
     const [error,setError] = useState('');
+    const [outcome,setOutcome]=useState('');
+    const [editing,setEditing]=useState(false);
     const [showWeek,setShowWeek]=useState(false);
     const [note,setNote] = useState('');
     const request = useRef(0);
@@ -62,18 +66,29 @@ export default function PhaseWorkspace({id}:{id:string}) {
         return () => { request.current++; window.removeEventListener('focus',update); window.clearInterval(timer); };
     },[refresh,phase]);
     useEffect(() => { setNote(''); },[phase,view?.review.revision]);
-    async function act(action:string,changes?:AcademicAllocationChange[],lesson?:number,slot?:number) {
+    async function act(action:string,changes?:AcademicAllocationChange[],lesson?:number,slot?:number,rules?:PhaseRules) {
         if (!view || saving.current) throw Error('Wait for the current save.');
         saving.current=true;
+        setOutcome('');
         request.current++;
         setBusy(true);
         setError('');
         try {
             const res = await fetch(endpoint(id,phase),{method:'PUT',headers:{'Content-Type':'application/json'},
-                body:JSON.stringify({action,changes,lesson,slot,stage:view.stage,revision:view.review.revision,version:view.setup.version,
+                body:JSON.stringify({action,changes,lesson,slot,rules,stage:view.stage,revision:view.review.revision,version:view.setup.version,
                     note:view.admin ? note : undefined})});
             const result = await res.json();
             if (!res.ok) throw Error(result.error || 'Unable to complete this action.');
+            if(action==='configure') {
+                setEditing(false);
+                setOutcome('Timetable settings saved.');
+            }
+            if(result.optimisation) {
+                const {before,after,moved,released}=result.optimisation;
+                setOutcome('Unscheduled periods: '+before+' → '+after+' · '+moved+' lessons moved'+
+                    (released?' · '+released+' fixed placements released':'')+
+                    (after?' · Review the remaining gaps below.':' · No clashes.'));
+            }
             setNote('');
             window.dispatchEvent(new Event(academicSetupChanged));
         } catch (cause) {
@@ -101,8 +116,8 @@ export default function PhaseWorkspace({id}:{id:string}) {
                     <h1 className="text-xl font-bold">{setup.data.phases[0].Name}</h1>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                    {view.phases.length > 1 && <select aria-label="Allocation phase" className={button + ' dark:bg-slate-900'} value={phase} disabled={busy}
-                        onChange={e => {setShowWeek(false);setNote('');setError('');void refresh(e.target.value);}}>
+                    {view.phases.length > 1 && <select aria-label="Allocation phase" className={button + ' dark:bg-slate-900'} value={phase} disabled={busy||editing}
+                        onChange={e => {setOutcome('');setShowWeek(false);setNote('');setError('');void refresh(e.target.value);}}>
                         {view.phases.map(p => <option key={p.code} value={p.code}>{p.name}{p.pending ? ' · Awaiting SMT' : ''}</option>)}
                     </select>}
                     <button className={button} disabled={busy} onClick={() => {setError('');void refresh(phase);}}>Refresh</button>
@@ -118,7 +133,7 @@ export default function PhaseWorkspace({id}:{id:string}) {
             {review.note && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">SMT feedback · {review.note}</p>}
             {issues.map(issue => <p key={issue} className="text-sm font-medium text-amber-800 dark:text-amber-300">{issue}</p>)}
             {view.changed && <p role="alert">The current matrix differs from the recorded release. Contact SMT before proceeding.</p>}
-            <fieldset disabled={busy} className="flex flex-wrap items-center gap-2">
+            <fieldset disabled={busy||editing} className="flex flex-wrap items-center gap-2">
                 {admin && status === 'pending' && <>
                     <textarea className="w-full rounded-lg border bg-transparent p-2" maxLength={500} aria-label="SMT feedback" placeholder="Feedback for the phase head" value={note} onChange={e => setNote(e.target.value)} />
                     <button className={primary} disabled={!!issues.length} onClick={() => {
@@ -144,10 +159,14 @@ export default function PhaseWorkspace({id}:{id:string}) {
             {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
         </section>
         <nav aria-label="Phase planning" className="flex flex-wrap gap-2">
-            <button className={button+(!showWeek?' bg-slate-800 text-white':'')} aria-pressed={!showWeek} onClick={()=>setShowWeek(false)}>Allocation matrix</button>
+            <button disabled={editing||busy} className={button+(!showWeek?' bg-slate-800 text-white':'')} aria-pressed={!showWeek} onClick={()=>setShowWeek(false)}>Allocation matrix</button>
             <button className={button+(showWeek?' bg-slate-800 text-white':'')} aria-pressed={showWeek} onClick={()=>setShowWeek(true)}>Timetable</button>
+            {showWeek && !editing && <button className={button+' ml-auto'} disabled={busy} onClick={()=>setEditing(true)}>Timetable settings</button>}
         </nav>
-        {showWeek ? <div key={phase+stage}><PhaseTimetable data={setup.data} schedule={view.schedule} editable={view.editable} busy={busy}
+        {outcome && showWeek && !editing && <p role="status" className="rounded-lg bg-teal-50 p-3 text-sm font-medium text-teal-950 dark:bg-teal-950 dark:text-teal-100">{outcome}</p>}
+        {editing ? <div key={phase+stage+review.revision}><PhaseRulesEditor data={setup.data} rules={view.schedule.rules}
+            editable={view.editable} generated={view.schedule.generated} busy={busy} cancel={()=>setEditing(false)}
+            save={rules=>void act('configure',undefined,undefined,undefined,rules)}/></div> : showWeek ? <div key={phase+stage}><PhaseTimetable data={setup.data} schedule={view.schedule} editable={view.editable} busy={busy}
             ready={view.ready} change={(action,lesson,slot)=>void act(action,undefined,lesson,slot)} /></div> :
         <div key={phase + stage}><AcademicAllocationMatrix setup={setup} phaseView={view} canEdit={view.editable && !busy} canAutoAllocate={view.editable}
             workloadReport={<Workloads view={view}/>} onSave={(_,__,changes) => act('save',changes)}

@@ -13,9 +13,15 @@ Use the hosted sandbox with Cloudflare Access. Local Vite uses the existing samp
 
 ## Plan the week
 
-Complete all group and subject assignments, then open **Allocations → Timetable → Generate timetable**. The shared sandbox uses the Live and Flipped grids in DEFAULT_TIME_GRIDS. Personal changes in the standalone editor do not change these periods. Live runs Monday to Friday, excluding lunch and breaks. Flipped combines morning and afternoon lessons Monday to Thursday. Self-paced groups need no timetable. Other scheduled modes require a matching grid.
+Open **Allocations → Timetable → Timetable settings**. PHs can configure the week before completing assignments. The rules belong to the selected phase and academic setup and carry into final preparation. SMT can inspect them during review. Existing weeks use the original Live and Flipped grids until customised.
 
-Each subject’s weekly period count determines the number of half-hour sessions. Co-teachers share one session. The generator prioritises limited availability and spreads sessions across days. It can leave gaps even if an alternative arrangement would fit. Filter by group or teacher and select a lesson to move it. Temporarily choose **Unscheduled** to free a slot. **Fill open periods** keeps current placements, while regeneration replaces them. Editing the phase’s assignments clears the schedule so the PH can generate a new one.
+- **Teaching days** enable days across the phase. Each period also needs that day selected. Weekend teaching is supported.
+- **Periods** set the time, days and mode for each recurring lesson. Select All modes for a shared period. Self-paced subjects need no sessions. The matrix counts standard half-hour workload units. Timetable filters show minutes based on actual start and end times.
+- **Breaks** exclude overlapping periods in all modes. A period ending exactly when a break starts is allowed.
+- **Teacher availability** starts open. Choose a teacher and add recurring times when they cannot teach in this phase. All co-teachers must be available. Other phases see shared bookings only.
+- **Save and optimise** rebuilds a generated week using the new rules. Valid manual placements stay fixed. A fixed lesson that no longer fits is released for rescheduling.
+
+Complete the matrix, then select **Generate timetable**. Generation prioritises lessons with fewer available times and busier teachers, spreads repeat lessons across the week and favours shorter gaps. **Optimise timetable** can relocate automatic placements to make room for unscheduled lessons. This bounded search can leave gaps even if another arrangement would fit. Select an unscheduled lesson for conflicts by time. Move a lesson to fix it in place, or choose **Unscheduled** to release it. **Fill open periods** keeps existing placements. Regenerating replaces manual moves as well. Editing assignments clears the week but keeps the rules.
 
 Saved schedules reserve shared teachers across phases, including drafts. Other PHs see busy times for shared teachers only. If another phase needs a reserved period, coordinate a move with its PH. The Worker checks the times again when saving, submitting, approving and sending.
 

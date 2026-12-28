@@ -1,3 +1,4 @@
+import {encode,startOf,endOf,overlaps,unavailableAt} from '../utils/phaseRules';
 import {useState} from 'react';
 import {days, lessonsFor, timeLabel, slotLabel, type PhaseSchedule} from '../utils/phaseTimetable';
 import type {SetupData} from '../utils/academicSetup2027';
@@ -9,8 +10,10 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
 }) {
     const [filter,setFilter]=useState('');
     const [selected,select]=useState(-1);
-    const {times,blocked,generated}=schedule;
-    const lessons=lessonsFor(data);
+    const {times,blocked,generated,rules,pinned}=schedule;
+    const weekdays=[...rules.days].sort();
+    const names=weekdays.map(d=>days[d]);
+    const lessons=lessonsFor(data,rules);
     const groups=new Map(data.groups.map(g=>[g.Code,g.Name]));
     const staff=new Map(data.teachers.map(t=>[t.Code,t.Name]));
     const subjects=new Map(data.subjects.map(s=>[s.CourseCode,s.CourseSubjectName]));
@@ -23,7 +26,7 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
         list.push(i);
         cells.set(t,list);
     });
-    const rows=[...new Set(lessons.flatMap((l,i)=>visible(i)?l.choices.map(t=>t%48):[]))].sort((a,b)=>a-b);
+    const rows=[...new Set(lessons.flatMap((l,i)=>visible(i)?l.choices.map(t=>encode(0,startOf(t),endOf(t))):[]))].sort((a,b)=>startOf(a)-startOf(b)||endOf(a)-endOf(b));
     const index=lessons[selected] && visible(selected)?selected:missing.find(visible) ?? -1;
     const current=lessons[index];
     function label(i:number) {
@@ -31,8 +34,10 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
         return [groups.get(l.group),subjects.get(l.subject),l.teachers.map(t=>staff.get(t)).join(', ')].join(' · ');
     }
     function conflict(t:number) {
+        const unavailable=unavailableAt(rules,current.teachers,t);
+        if(unavailable) return staff.get(unavailable)+' unavailable';
         if(blocked.some(([code,used])=>current.teachers.includes(code) && used.includes(t))) return 'Teacher busy in another phase';
-        const other=times.findIndex((slot,i)=>i!==index && slot===t &&
+        const other=times.findIndex((slot,i)=>i!==index && slot>=0 && overlaps(slot,t) &&
             (lessons[i].group===current.group || lessons[i].teachers.some(code=>current.teachers.includes(code))));
         return other<0?'':(lessons[other].group===current.group?'Group':'Teacher')+' busy · '+label(other);
     }
@@ -42,7 +47,7 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
             className={'mb-1 block w-full rounded-lg border-l-4 p-2 text-left text-xs '+(i===index?'border-teal-300 bg-teal-800 text-white':'border-teal-500 bg-teal-50 text-teal-950 dark:bg-teal-950 dark:text-teal-100')}
             onClick={()=>select(i)}>
             <strong className="block">{subjects.get(l.subject)} · {groups.get(l.group)}</strong>
-            {l.teachers.map(t=>staff.get(t)).join(', ')} · #{l.occurrence}
+            {l.teachers.map(t=>staff.get(t)).join(', ')} · #{l.occurrence}{pinned.includes(i) && ' · Fixed'}
         </button>;
     }
     return <section className="space-y-3 rounded-xl border bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
@@ -50,16 +55,23 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
             <h2 className="text-lg font-bold">Weekly timetable</h2>
             <span className="text-sm tabular-nums">{lessons.length-missing.length} of {lessons.length} periods scheduled</span>
         </div>
-        <p className="text-sm">Uses the sandbox Live and Flipped teaching periods. Self-paced subjects have no scheduled lessons.</p>
+        <p className="text-sm"> {names.map(d=>d.slice(0,3)).join(' · ')} · {rules.periods.length} period rules · {rules.breaks.length} breaks · {rules.unavailable.length} unavailable times
+            {generated && ' · '+pinned.length+(pinned.length===1?' fixed lesson':' fixed lessons')}</p>
+        {!!rules.breaks.length && <details className="text-sm">
+            <summary className="cursor-pointer font-semibold">Break times</summary>
+            {rules.breaks.map((b,i)=><p key={i}>{b.start}–{b.end} · {b.days.filter(d=>weekdays.includes(d)).map(d=>days[d].slice(0,3)).join(', ') || 'No active days'}</p>)}
+        </details>}
         {editable && <div className="flex flex-wrap gap-2">
             <button className={button+' bg-teal-800 text-white'} disabled={busy || !ready || !lessons.length}
                 onClick={()=>{if(!generated || window.confirm('Replace all manual placements for this phase?')){select(-1);change('generate');}}}>
                 {generated?'Regenerate timetable':'Generate timetable'}
             </button>
+            {generated && <button className={button} disabled={busy||!ready} onClick={()=>change('optimise')}>Optimise timetable</button>}
             {generated && !!missing.length && <button className={button} disabled={busy || !ready} onClick={()=>change('fill')}>Fill open periods</button>}
         </div>}
         {!ready && <p className="text-sm">Resolve allocation issues in the matrix before scheduling.</p>}
         {generated && <>
+            <p className="text-xs">Optimising can move automatic placements to resolve clashes and spread lessons across days. Moving a lesson fixes it in place. Choose Unscheduled to release it.</p>
             <select aria-label="Timetable view" className={button+' max-w-full dark:bg-slate-900'} value={filter} onChange={e=>{setFilter(e.target.value);select(-1);}}>
                 <option value="">Whole phase</option>
                 <optgroup label="Groups">{[...groups].map(([id,name])=><option key={id} value={'g'+id}>{name}</option>)}</optgroup>
@@ -80,17 +92,21 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
                             return <option key={t} disabled={!!reason} value={t}>{slotLabel(t)}{reason && ' · '+reason}</option>;
                         })}
                     </select>
-                    <p className="mt-2 text-xs">{!current.choices.length?'No teaching grid matches this delivery mode. Check Academic Setup.':
-                        current.choices.every(t=>!!conflict(t))?'No free slot. Move a conflicting lesson or change the allocation.':
+                    {times[index]<0 && <ul className="mt-2 max-h-32 overflow-auto text-xs">
+                        {current.choices.filter(t=>conflict(t)).map(t=><li key={t}>{slotLabel(t)} · {conflict(t)}</li>)}
+                    </ul>}
+                    <p className="mt-2 text-xs">{!current.choices.length?'No teaching periods remain for this mode. Check days, periods and breaks in Timetable settings.':
+                        current.choices.every(t=>!!conflict(t))?'No free slot. Check the unavailable times above, optimise or release a fixed lesson.':
                         'Moves save immediately. Choosing Unscheduled frees its period.'}</p>
                 </div>}
             </div> : <p className="text-sm">{editable?'Select a lesson to move it.':'Review the schedule alongside the allocation matrix.'}</p>}
+            {filter && <p className="text-sm">Scheduled time · {times.reduce((n,t,i)=>n+(t>=0&&visible(i)?endOf(t)-startOf(t):0),0)} minutes this week</p>}
             <div className="max-h-[65vh] overflow-auto">
                 <table aria-label="Weekly phase timetable" className="w-full min-w-[780px] table-fixed text-sm">
-                    <thead className="sticky top-0 bg-slate-800 text-white"><tr><th className="w-28 p-2">Time</th>{days.map(d=><th key={d}>{d}</th>)}</tr></thead>
+                    <thead className="sticky top-0 bg-slate-800 text-white"><tr><th className="w-28 p-2">Time</th>{names.map(d=><th key={d}>{d}</th>)}</tr></thead>
                     <tbody>{rows.map(row=><tr key={row} className="border-b dark:border-slate-700">
                         <th className="p-2 text-xs">{timeLabel(row)}</th>
-                        {days.map((day,i)=><td className="border-l p-1 align-top dark:border-slate-700" key={day}>{cells.get(i*48+row)?.map(card)}</td>)}
+                        {weekdays.map(day=><td className="border-l p-1 align-top dark:border-slate-700" key={day}>{cells.get(encode(day,startOf(row),endOf(row)))?.map(card)}</td>)}
                     </tr>)}</tbody>
                 </table>
             </div>
