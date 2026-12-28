@@ -1,3 +1,4 @@
+import {TeacherAccess, useAccess} from './TeacherAccess';
 
 
 import React, { useState, useMemo, useEffect } from 'react';
@@ -93,7 +94,7 @@ interface SettingsProps {
   setAllPrograms: React.Dispatch<React.SetStateAction<Program[]>>;
 }
 
-type SettingsTab = 'academicSetup' | 'permissions' | 'general';
+type SettingsTab = 'access' | 'academicSetup' | 'permissions' | 'general';
 type AcademicSubTab = 'baseItems' | 'subjects' | 'cpdCourses' | 'classGroups' | 'phases' | 'organogram' | 'teachers';
 type GeneralSubTab = 'allocations' | 'email' | 'notifications' | 'system';
 
@@ -116,6 +117,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
     programs, setAllPrograms
   } = props;
   
+  const access = useAccess();
   const [activeTab, setActiveTab] = useState<SettingsTab>('academicSetup');
   const [activeAcademicTab, setActiveAcademicTab] = useState<AcademicSubTab>('baseItems');
   const [activeGeneralTab, setActiveGeneralTab] = useState<GeneralSubTab>('system');
@@ -211,9 +213,11 @@ const Settings: React.FC<SettingsProps> = (props) => {
       <div className="p-1.5 bg-gray-100 dark:bg-slate-800/50 rounded-lg flex flex-wrap gap-1 self-start">
         {canViewAcademicSetup && <TabButton tabId="academicSetup" label="Academic Setup" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
         {hasPermission(permissions, 'edit:settings-permissions') && <TabButton tabId="permissions" label="Permissions" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
+        {access?.admin && <TabButton tabId="access" label="User Access" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
         {hasPermission(permissions, 'edit:settings-general') && <TabButton tabId="general" label="General" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
       </div>
 
+      {activeTab === 'access' && access?.admin && <TeacherAccess teachers={teachers} />}
       {activeTab === 'academicSetup' && canViewAcademicSetup && (
         <div className="space-y-6">
             <div className="p-1.5 bg-gray-100 dark:bg-slate-800/50 rounded-lg flex flex-wrap gap-1 self-start">
