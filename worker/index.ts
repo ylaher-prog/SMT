@@ -1,3 +1,4 @@
+import { phaseWorkflow, phaseData, ledPhases, type MailConfig } from './phaseApprovals';
 import { applyGrowthSchema, saveProjectionSchema } from '../utils/learnerProjectionSchema';
 import { applyLearnerGrowth, updateLearnerProjection } from '../utils/learnerProjections';
 import { academicAllocationSave, applyAcademicAllocations } from '../utils/allocation2027';
@@ -23,7 +24,7 @@ import { LearnerAnalyticsService } from './learnerAnalytics';
 import { cloudWorkspaceLimit, workspaceCloudPath } from '../utils/workspaceCloud';
 import { workspaceRequest } from './workspace';
 
-interface Env {
+interface Env extends MailConfig {
     AI?: { run(model: string, input: unknown): Promise<{ response?: string }> };
     ASSETS: Fetcher;
     SENIOR_PLAN: DurableObjectNamespace;
@@ -99,7 +100,7 @@ const setupStorageKey = 'academic-setup';
 export class SeniorPhasePlan {
     private readonly learnerAnalytics: LearnerAnalyticsService;
 
-    constructor(private readonly state: DurableObjectState, env: Env) {
+    constructor(private readonly state: DurableObjectState, private readonly env: Env) {
         this.learnerAnalytics = new LearnerAnalyticsService(state.storage, env.LEARNER_ANALYTICS_GOOGLE_SERVICE_ACCOUNT);
     }
 
@@ -200,6 +201,7 @@ export class SeniorPhasePlan {
     private async academicSetup2027(request: WorkerRequest) {
         const query = new URL(request.url).searchParams;
         const view = query.get('view');
+        if (view === 'phase-workflow') return phaseWorkflow(this.state.storage, request, this.env);
         const id = query.get('id') ?? defaultSetupId;
         const catalogue = await this.state.storage.get<SetupCatalogue>(catalogueStorageKey) ?? initialCatalogue;
         if (request.method === 'GET') {
@@ -208,6 +210,11 @@ export class SeniorPhasePlan {
             if (!metadata) return respond({ error: 'This academic setup could not be found.' }, 404);
             const record = await this.state.storage.get<Setup2027>(catalogueSetupKey(metadata.id)) ?? initialSetup2027;
             if (view === 'delete-impact') return respond(setupDeletionImpact(metadata, record, catalogue.activeId));
+            if (view === 'active' && request.headers.get('X-Smt-Admin') !== '1') {
+                const normalized = normalizeAcademicSetup(record);
+                const phases = ledPhases(normalized.data, request.headers.get('X-Smt-Email') || '');
+                return respond(phaseData(metadata, normalized, phases.map(p => p.Code)));
+            }
             return respond(view === 'active' ? sharedActiveSetup(metadata, record, true) : normalizeAcademicSetup(record));
         }
         const body = await request.json().catch(() => undefined);
@@ -453,7 +460,8 @@ export default {
             return asset;
         }
 
-        if (setup2027Request && !identity.isSuperAdmin && !(request.method === 'GET' && url.searchParams.get('view') === 'active')) {
+        const phaseRequest = setup2027Request && url.searchParams.get('view') === 'phase-workflow';
+        if (setup2027Request && !phaseRequest && !identity.isSuperAdmin && !(request.method === 'GET' && url.searchParams.get('view') === 'active')) {
             return respond({ error: 'Academic Setup requires Super Admin access.' }, 403);
         }
         if (settingsAsset) {
@@ -472,7 +480,7 @@ export default {
         if (request.method !== 'GET' && request.method !== 'PUT') {
             return new Response(null, { status: 405, headers: { Allow: 'GET, PUT', ...jsonHeaders } });
         }
-        if (request.method === 'PUT' && !identity.isSuperAdmin) {
+        if (request.method === 'PUT' && !identity.isSuperAdmin && !phaseRequest) {
             return respond({ error: coloursRequest ? 'Only a Super Admin can change academic colours.' :
                 setupRequest ? 'Only a Super Admin can save Academic Setup.' : 'Only a Super Admin can save the shared plan.' }, 403);
         }
@@ -482,6 +490,7 @@ export default {
         }
         const scope = coloursRequest ? `academic-colours-${tenant}` : setup2027Request ? 'academic-setup-2027' : 'senior-phase-2026';
         const plan = env.SENIOR_PLAN.get(env.SENIOR_PLAN.idFromName(scope));
+        const headers = { 'X-Smt-Email': identity.email, 'X-Smt-Admin': identity.isSuperAdmin ? '1' : '0' };
         if (request.method === 'PUT') {
             if (request.headers.get('Origin') !== url.origin) {
                 return respond({ error: 'Save changes from the SMT sandbox.' }, 403);
@@ -496,9 +505,9 @@ export default {
             if (new TextEncoder().encode(body).length > maximumBodyBytes) {
                 return respond({ error: 'The request is too large.' }, 413);
             }
-            return plan.fetch(request.url, { method: 'PUT', body });
+            return plan.fetch(request.url, { method: 'PUT', body, headers });
         }
 
-        return plan.fetch(request);
+        return setup2027Request ? plan.fetch(request.url, { headers }) : plan.fetch(request);
     },
 };

@@ -199,7 +199,7 @@ export function readLocalSetup(metadata: SetupMetadata): Setup2027 {
     return value ? normalizeAcademicSetup(JSON.parse(value)) : metadata.id === defaultSetupId ? initialSetup2027 : createSetupRecord(academicYearForSetup(metadata));
 }
 
-export interface ActiveSetup { metadata: SetupMetadata; version?: number; data?: SetupData }
+export interface ActiveSetup { phaseHead?: boolean; metadata: SetupMetadata; version?: number; data?: SetupData }
 
 export function sharedActiveSetup(metadata: SetupMetadata, record: Setup2027, showEmpty = false): ActiveSetup {
     if (!showEmpty && metadata.id === defaultSetupId && !record.version) return { metadata };

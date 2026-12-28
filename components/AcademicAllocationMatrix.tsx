@@ -59,7 +59,8 @@ const secondary = 'rounded-lg border border-slate-300 px-3 py-2 text-sm font-med
 const primary = 'rounded-lg bg-brand-primary px-4 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-50';
 const surface = 'rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900';
 
-export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAllocate, workloadReport, onSave, onSaveProjection, onOpenTeachers, onOpenProjections }: {
+export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, canAutoAllocate, workloadReport, onSave, onSaveProjection, onOpenTeachers, onOpenProjections }: {
+    phaseView?: { stage: 'tentative' | 'final'; counts: [string, number][] };
     setup: SavedSet;
     canEdit: boolean;
     canAutoAllocate: boolean;
@@ -83,7 +84,7 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
     const saving = useRef(false);
     const [error, setError] = useState('');
     const [preview, setPreview] = useState<(ReturnType<typeof allocateProgrammes> & { version: number })>();
-    const model: ReturnType<typeof academicAllocationModel> = useMemo(() => academicAllocationModel(data), [data]);
+    const model: ReturnType<typeof academicAllocationModel> = useMemo(() => academicAllocationModel(data, phaseView ? new Map(phaseView.counts) : undefined), [data, phaseView]);
     const curriculumKeys = new Map(data.curricula.map(row => [row.CurriculumName, curriculumColourKey(row)]));
     const { slots, choices } = useMemo(() => filterMatrix(model.slots, scope), [model, scope]);
     const slotsByKey = useMemo(() => new Map(slots.map(slot => [slot.key, slot])), [slots]);
@@ -137,7 +138,7 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
                 <TabButton label="Teacher Workloads" tabId="workloads" activeTab={tab} setActiveTab={() => setTab('workloads')} />
             </nav>
             <div className="flex flex-wrap gap-2">
-            {tab === 'matrix' && !readOnly && plan?.stage === 'tentative' && <button type="button" className={secondary} disabled={busy}
+            {!import.meta.env.PROD && !phaseView && tab === 'matrix' && !readOnly && plan?.stage === 'tentative' && <button type="button" className={secondary} disabled={busy}
                 onClick={() => { setError(''); setConfirm(true); }}>Confirm allocations</button>}
             {tab === 'matrix' && !readOnly && canAutoAllocate && <button type="button" className={`${primary} inline-flex items-center gap-2`} disabled={busy || assigned === slots.length || !slots.some(slot => slot.learnerCount !== undefined)}
                 onClick={() => {
@@ -149,7 +150,7 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
         {tab === 'workloads' ? workloadReport : <>
             <section className={`${surface} academic-stage-surface px-4 py-3`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-lg font-semibold">{confirmed ? 'Allocations' : 'Tentative Allocations'} <span className="ml-1 text-sm font-normal text-slate-600 dark:text-slate-300">{metadata.name}{readOnly && ' · View only'}</span></h2>
+                    <h2 className="text-lg font-semibold">{phaseView?.stage === 'final' ? 'Final Allocations' : confirmed ? 'Allocations' : 'Tentative Allocations'} <span className="ml-1 text-sm font-normal text-slate-600 dark:text-slate-300">{metadata.name}{readOnly && ' · View only'}</span></h2>
                     <div className="flex items-center gap-3 text-sm tabular-nums">
                         {filters.some(key => scope[key]?.length) && <button type="button" className="text-brand-primary hover:underline dark:text-rose-300" onClick={() => setScope({})}>Reset filters</button>}
                         {slots.length > 0 && <>
@@ -159,7 +160,7 @@ export default function AcademicAllocationMatrix({ setup, canEdit, canAutoAlloca
                         </>}
                     </div>
                 </div>
-                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{confirmed ? 'Live learner counts are awaiting a portal connection.' :
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{phaseView ? (phaseView.counts.length ? 'Learner counts come from the applied projection.' : 'No projected learner counts are available for this phase.') : confirmed ? 'Live learner counts are awaiting a portal connection.' :
                     plan?.stage === 'tentative' ? (plan.projectionYear ?
                         `Learner counts use the ${plan.projectionYear} projection from ${plan.sourceYear} historic counts.` : 'Learner counts use the applied projections.') : 'Apply a projection in Settings → Learner Projections to load learner counts.'}</p>
                 {onOpenProjections && <button type="button"

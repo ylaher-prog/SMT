@@ -44,8 +44,7 @@ export const academicAllocationSave = z.object({
 });
 export type AcademicAllocationChange = z.infer<typeof academicAllocationChange>;
 
-export function academicAllocationModel(data: SetupData) {
-    const learnerCounts = allocationLearnerCounts(data);
+export function academicAllocationModel(data: SetupData, learnerCounts = allocationLearnerCounts(data)) {
     const year = configuredSetupYear(data);
     const programmes = new Map(data.programmes.filter(row => row.AcademicYear === year).map(row => [row.Code, row]));
     const groups = new Map(data.groups.map(row => [row.Code, row]));

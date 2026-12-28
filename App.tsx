@@ -34,6 +34,7 @@ import TeacherDashboard from './components/TeacherDashboard';
 const AcademicTeam = lazy(() => import('./components/AcademicTeam'));
 const Allocations = lazy(() => import('./components/Allocations'));
 const LearnerProjections = lazy(() => import('./components/LearnerProjections'));
+const PhaseWorkspace = lazy(() => import('./components/PhaseWorkspace'));
 const AcademicAllocationMatrix = lazy(() => import('./components/AcademicAllocationMatrix'));
 const AllocationTeacherDashboard = lazy(() => import('./components/AllocationTeacherDashboard'));
 const Timetable = lazy(() => import('./components/Timetable'));
@@ -132,6 +133,7 @@ const App: React.FC = () => {
             settingsYearFromUrl() ? 'settings' : 'dashboard');
     const [sessionChecked, setSessionChecked] = useState(false);
     const [settingsVisited, setSettingsVisited] = useState(() => Boolean(settingsYearFromUrl()));
+    const [showAllPhases, setShowAllPhases] = useState(false);
     const [teacherRequest, setTeacherRequest] = useState(0);
     const [openGrowthRequest, setOpenGrowthRequest] = useState(0);
     const [settingsEntryYear, setSettingsEntryYear] = useState<'2026' | '2027'>(() => settingsYearFromUrl() ?? '2027');
@@ -420,8 +422,9 @@ const App: React.FC = () => {
         const verifiedPermissions = canManageSandbox ? userPermissions : userPermissions.filter(permission => permission !== 'view:settings' &&
             !permission.startsWith('edit:settings-') && permission !== 'action:reset-app' &&
             permission !== 'edit:allocations' && permission !== 'auto:allocations' && permission !== 'reset:allocations');
+        if (activeSetup?.phaseHead && !verifiedPermissions.includes('view:allocations')) verifiedPermissions.push('view:allocations');
         return canViewLearnerAnalytics ? [...verifiedPermissions, 'view:learner-analytics' as const] : verifiedPermissions;
-    }, [currentUser, tenantData.academicStructure.positions, canManageSandbox, canViewLearnerAnalytics]);
+    }, [currentUser, tenantData.academicStructure.positions, canManageSandbox, canViewLearnerAnalytics, activeSetup?.phaseHead]);
     
     useEffect(() => {
         if (scopedWorkspace || !workspace.ready || !currentUser || !currentTenantId) return;
@@ -581,7 +584,12 @@ const App: React.FC = () => {
                 // FIX: Pass the 'setAssets' prop down to the AcademicTeam component to resolve a downstream missing prop error.
                 return <AcademicTeam teachers={teachers} setTeachers={setAllTeachers} academicStructure={academicStructure} phaseStructures={phaseStructures} workloads={workloads} allocations={allocations} classGroups={classGroups} leaveRequests={leaveRequests} observations={observations} monitoringTemplates={monitoringTemplates} timeGrids={timeGrids} timetableHistory={timetableHistory} permissions={permissions} currentUser={currentUser} logAction={logAction} initialFilters={teacherListFilters} onClearInitialFilters={() => setTeacherListFilters(null)} documents={documents} setDocuments={setAllDocuments} changeRequests={changeRequests} setChangeRequests={setAllChangeRequests} auditLog={auditLog} currentTenantId={currentTenantId} cpdCourses={cpdCourses} teacherCpdRecords={teacherCpdRecords} setTeacherCpdRecords={setAllTeacherCpdRecords} assets={assets} setAssets={setAllAssets} assetAssignments={assetAssignments} setAssetAssignments={setAllAssetAssignments} />;
             case 'allocations':
-                if (activeSetup?.data) return <AcademicAllocationMatrix key={activeSetup.metadata.id}
+                if (activeSetup?.data) return <>
+                    {isHostedSandbox && canManageSandbox && <button className="mb-3 rounded-lg border px-3 py-2 text-sm font-semibold"
+                        onClick={() => setShowAllPhases(value => !value)}>{showAllPhases ? 'Back to SMT reviews' : 'All phases and planning tools'}</button>}
+                    {isHostedSandbox && !(canManageSandbox && showAllPhases) ?
+                    <PhaseWorkspace key={activeSetup.metadata.id} id={activeSetup.metadata.id} /> :
+                    <AcademicAllocationMatrix key={activeSetup.metadata.id}
                     setup={{ ...activeSetup, data: activeSetup.data }} canEdit={canManageSandbox && hasPermission(permissions, 'edit:allocations')}
                     canAutoAllocate={hasPermission(permissions, 'auto:allocations')}
                     onOpenTeachers={usesAcademicSetup && canManageSandbox && hasPermission(permissions, 'view:settings') && hasPermission(permissions, 'edit:settings-base') ? () => {
@@ -602,7 +610,8 @@ const App: React.FC = () => {
                     workloadReport={<AllocationTeacherDashboard teachers={teachers} setTeachers={setAllTeachers} workloads={workloads}
                         subjects={academicStructure.subjects} academicStructure={academicStructure} phaseStructures={phaseStructures}
                         allocations={allocations} classGroups={classGroups} generalSettings={generalSettings}
-                        timeGrids={timeGrids} timetableHistory={timetableHistory} />} />;
+                        timeGrids={timeGrids} timetableHistory={timetableHistory} />} />}
+                </>;
                 // FIX: Pass currentTenantId to Allocations component
                 return <Allocations key={`${currentTenantId}:${currentAcademicYear}`} sharedGroupIds={sharedGroupIds} sharedPlan={sharedPlan}
                     published={{ classGroups: savedSeniorGroups, subjects: publishedSubjects, teachers: savedTeachers, workloads: publishedWorkloads }}
@@ -704,7 +713,7 @@ const App: React.FC = () => {
             currentUser={currentUser}
             sandboxProfile={isHostedSandbox ? {
                 name: sandboxIdentity?.email ?? 'Sandbox user',
-                role: sandboxIdentity ? (sandboxIdentity.isSuperAdmin ? 'Super Admin' : 'Staff') : undefined,
+                role: sandboxIdentity ? (sandboxIdentity.isSuperAdmin ? 'Super Admin' : activeSetup?.phaseHead ? 'Phase Head' : 'Staff') : undefined,
             } : undefined}
             setTeachers={setAllTeachers}
             isDarkMode={isDarkMode}
