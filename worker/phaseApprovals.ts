@@ -166,6 +166,7 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
             if(scoped.allocations.some(a=>a.Teacher===draft.change.original)) issues.push('Reassign the outgoing teacher’s remaining lessons.');
             if(!scoped.allocations.some(a=>a.Teacher===draft.change.replacement)) issues.push('Assign the nominated replacement or restart the change.');
         }
+        const matrixIssues = [...issues];
         const ready = !issues.length;
         const rulesKey = draft?draftKey+':rules':baseRulesKey;
         const storedRules = !draft && release ? release.rules : await tx.get<PhaseRules>(rulesKey);
@@ -234,7 +235,7 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
                 const entry = await tx.get<Review>(changeKey(metadata.id,p.Code)+':draft:review') ?? await tx.get<Review>('phase-review:' + JSON.stringify([metadata.id,p.Code]));
                 return {code:p.Code, name:p.Name, pending: entry?.status === 'pending'};
             }));
-            return reply({setup, ready, schedule, counts, phases, admin, stage, issues, changed, mailReady,
+            return reply({setup, ready, matrixIssues, open, schedule, counts, phases, admin, stage, issues, changed, mailReady,
                 asOf, history:history.map(h=>({...h,original:staff.has(h.original)?h.original:'',replacement:staff.has(h.replacement)?h.replacement:'',affected:h.affected.filter(code=>staff.has(code))})),
                 change:draft && {...draft.change,original:staff.has(draft.change.original)?draft.change.original:'',replacement:staff.has(draft.change.replacement)?draft.change.replacement:''}, differences, recipients:affected.map(d=>d.teacher), editable: !admin && !overlapping &&
                 ['draft','returned'].includes(review.status), review: {revision:review.revision,status:review.status,note:review.note,
@@ -300,7 +301,7 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
             for(const k of [draftKey,reviewKey,rulesKey,scheduleKey]) await tx.delete(k);
             await tx.put(baseKey,{...baseReview,revision:next.revision});
             return reply({ok:true});
-        } else if (action.action==='configure' && action.rules && !overlapping && ['draft','returned'].includes(review.status)) {
+        } else if (action.action==='configure' && action.rules && ready && ['draft','returned'].includes(review.status)) {
             const problem=rulesProblem(action.rules,staff);
             if(problem) return deny(problem,400);
             const revised=lessonsFor(scoped,action.rules);
@@ -314,8 +315,8 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
             }
             await tx.put(rulesKey,action.rules);
             next.status='draft';
-        } else if (['generate','move','fill','optimise'].includes(action.action) && !overlapping &&
-            ['draft','returned'].includes(review.status) && !invalid && !open && slots.length) {
+        } else if (['generate','move','fill','optimise'].includes(action.action) && ready &&
+            ['draft','returned'].includes(review.status)) {
             const candidate = action.action==='generate' ? [] : [...schedule.times];
             if (action.action==='move') {
                 if (!generated || action.lesson===undefined || !lessons[action.lesson] || action.slot===undefined)

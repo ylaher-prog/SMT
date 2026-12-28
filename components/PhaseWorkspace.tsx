@@ -15,7 +15,7 @@ type Workspace = ChangesView & {
     phases: {code:string; name:string; pending:boolean}[];
     counts: [string,number][]; schedule: PhaseSchedule; ready:boolean;
     admin:boolean; editable:boolean; changed:boolean; mailReady:boolean;
-    issues:string[]; stage:'tentative'|'final'|'change';
+    matrixIssues:string[]; open:number; issues:string[]; stage:'tentative'|'final'|'change';
     review: {revision:number;status:'draft'|'pending'|'approved'|'returned'|'sending'|'sent';
         note?:string; requestedAt?:string; reviewedAt?:string; sentAt?:string};
 };
@@ -43,7 +43,7 @@ export default function PhaseWorkspace({id}:{id:string}) {
     const [error,setError] = useState('');
     const [outcome,setOutcome]=useState('');
     const [editing,setEditing]=useState(false);
-    const [showWeek,setShowWeek]=useState(false);
+    const [selected,selectStep] = useState(0);
     const [note,setNote] = useState('');
     const request = useRef(0);
     const saving = useRef(false);
@@ -69,6 +69,14 @@ export default function PhaseWorkspace({id}:{id:string}) {
         return () => { request.current++; window.removeEventListener('focus',update); window.clearInterval(timer); };
     },[refresh,phase]);
     useEffect(() => { setNote(''); },[phase,view?.review.revision]);
+    const status = view?.review.status ?? 'draft';
+    const released = status === 'sent';
+    const approved = released || status === 'approved' || status === 'sending';
+    const unlocked = released ? 3 : !view?.ready ? 0 : view.issues.length ? 1 : approved ? 3 : 2;
+    useEffect(() => {
+        selectStep(previous => Math.min(previous, unlocked));
+        if (!unlocked) setEditing(false);
+    }, [unlocked]);
     async function act(action:string,changes?:AcademicAllocationChange[],lesson?:number,slot?:number,rules?:PhaseRules,change?:Change) {
         if (!view || saving.current) throw Error('Wait for the current save.');
         saving.current=true;
@@ -82,7 +90,7 @@ export default function PhaseWorkspace({id}:{id:string}) {
                     note:view.admin ? note : undefined})});
             const result = await res.json();
             if (!res.ok) throw Error(result.error || 'Unable to complete this action.');
-            if(action==='startChange' || action==='cancelChange' || action==='send') setShowWeek(false);
+            if(action==='startFinal' || action==='startChange' || action==='cancelChange' || (action==='send' && view.stage!=='tentative')) selectStep(0);
             if(action==='configure') {
                 setEditing(false);
                 setOutcome('Timetable settings saved.');
@@ -107,12 +115,20 @@ export default function PhaseWorkspace({id}:{id:string}) {
     if (!view) return error ? <section><p role="alert">{error}</p><button className={button} onClick={() => {setError(''); void refresh('');}}>Reload phases</button></section> :
         <p role="status">Opening your allocation matrix…</p>;
     const {admin,stage,review,setup,issues} = view;
-    const status = review.status;
     const isFinal = stage === 'final';
     const changing=stage==='change';
     const description=changing?'changes':stage+' allocations and timetable';
     const recipients = changing?view.recipients.length:new Set(setup.data.allocations.map(a => a.Teacher)).size;
-    const step = status === 'sent' ? 4 : ['approved','sending'].includes(status) ? 3 : status === 'pending' || !issues.length ? 2 : view.ready ? 1 : 0;
+    const current = Math.min(selected, unlocked);
+    const showWeek = current === 1;
+    const missing = view.schedule.times.filter(time => time < 0).length;
+    const steps = [
+        ['Matrix', view.open ? view.open + ' open' : view.ready ? 'Complete' : 'Check assignments'],
+        ['Timetable', !view.ready ? 'Finish matrix' : missing ? missing + ' unscheduled' : 'Complete'],
+        ['SMT review', unlocked < 2 ? 'Finish timetable' : approved ? 'Approved' : status === 'draft' ? 'Ready to submit' : status === 'pending' ? 'Pending' : 'Revise'],
+        ['Send', released ? 'Sent' : !approved ? 'Needs approval' : !view.mailReady ? 'Set up email' : status === 'sending' ? 'Check delivery' : recipients + ' teachers'],
+    ];
+    const blockers = current === 0 ? view.matrixIssues : showWeek ? issues.slice(view.matrixIssues.length) : [];
     const stamp = (isFinal && status==='sent' && [...view.history].reverse().find(h=>h.start<=view.asOf&&h.end>=view.asOf)?.sentAt) || review.sentAt || review.reviewedAt || review.requestedAt;
     return <div className="space-y-4">
         <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900">
@@ -123,26 +139,32 @@ export default function PhaseWorkspace({id}:{id:string}) {
                 </div>
                 <div className="flex flex-wrap gap-2">
                     {view.phases.length > 1 && <select aria-label="Allocation phase" className={button + ' dark:bg-slate-900'} value={phase} disabled={busy||editing}
-                        onChange={e => {setAsOf('');setOutcome('');setShowWeek(false);setNote('');setError('');void refresh(e.target.value);}}>
+                        onChange={e => {setAsOf('');setOutcome('');selectStep(0);setNote('');setError('');void refresh(e.target.value);}}>
                         {view.phases.map(p => <option key={p.code} value={p.code}>{p.name}{p.pending ? ' · Awaiting SMT' : ''}</option>)}
                     </select>}
                     <button className={button} disabled={busy} onClick={() => {setError('');void refresh(phase);}}>Refresh</button>
                 </div>
             </div>
             <ol aria-label="Allocation progress" className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-semibold dark:bg-slate-800 sm:grid-cols-4">
-                {['Matrix','Timetable','SMT review','Send'].map((title,i) =>
-                    <li key={title} aria-current={i===step ? 'step' : undefined}
-                        className={'flex items-center gap-2 rounded-lg p-2 ' + (i === step ? 'bg-teal-700 text-white shadow-sm' :
-                            i < step ? 'text-teal-800 dark:text-teal-200' : 'text-slate-500 dark:text-slate-400')}>
-                        <span className="grid h-5 w-5 place-items-center rounded-full border border-current">{i < step ? '✓' : i+1}</span>
-                        {title}
+                {steps.map(([title,detail],i) =>
+                    <li key={title}>
+                        <button type="button" aria-label={title} aria-describedby={'phase-step-'+i}
+                            aria-current={current===i ? 'step' : undefined} disabled={busy || editing || i>unlocked}
+                            onClick={()=>selectStep(i)}
+                            className={'flex h-full w-full items-center gap-2 rounded-lg p-2 text-left disabled:cursor-not-allowed ' +
+                                (current===i ? 'bg-teal-700 text-white shadow-sm' : i>unlocked ? 'text-slate-500 dark:text-slate-400' :
+                                    'text-teal-800 hover:bg-white dark:text-teal-200 dark:hover:bg-slate-700')}>
+                            <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-current">{i<unlocked || released ? '✓' : i+1}</span>
+                            <span>{title}<span id={'phase-step-'+i} className="block font-normal">{detail}</span></span>
+                        </button>
                     </li>)}
             </ol>
             <p className="text-sm"><strong>{labels[status]}</strong> · {recipients} {changing?'affected recipients':'assigned teachers'}{stamp && ' · ' + new Date(stamp).toLocaleString()}</p>
             {review.note && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">SMT feedback · {review.note}</p>}
-            {issues.map(issue => <p key={issue} className="text-sm font-medium text-amber-800 dark:text-amber-300">{issue}</p>)}
+            {blockers.map(issue => <p key={issue} className="text-sm font-medium text-amber-800 dark:text-amber-300">{issue}</p>)}
             {view.changed && <p role="alert">The current matrix differs from the recorded release. Contact SMT before proceeding.</p>}
-            <fieldset disabled={busy||editing} className="flex flex-wrap items-center gap-2">
+            {current >= 2 && <p className="text-sm">{setup.data.allocations.length} assignments · {view.schedule.times.length} periods · {stage}</p>}
+            {current >= 2 && <fieldset disabled={busy||editing} className="flex flex-wrap items-center gap-2">
                 {admin && status === 'pending' && <>
                     <textarea className="w-full rounded-lg border bg-transparent p-2" maxLength={500} aria-label="SMT feedback" placeholder="Feedback for the phase head" value={note} onChange={e => setNote(e.target.value)} />
                     <button className={primary} disabled={!!issues.length} onClick={() => {
@@ -155,35 +177,32 @@ export default function PhaseWorkspace({id}:{id:string}) {
                     {['approved','pending'].includes(status) && <button className={button} onClick={() => {
                         if (window.confirm('Reopen this matrix? SMT will need to review it again.')) void act('withdraw');
                     }}>Reopen for changes</button>}
-                    {status !== 'sent' && <button className={primary} disabled={!['approved','sending'].includes(status) || !view.mailReady || view.changed}
+                    {current===3 && status !== 'sent' && <button className={primary} disabled={!['approved','sending'].includes(status) || !view.mailReady || view.changed}
                         onClick={() => { if (window.confirm('Email ' + (changing?'updated':stage) + ' allocations and timetables to ' + recipients + ' teachers and copy their subject and phase heads?')) void act('send'); }}>
                         {status === 'sending' ? 'Retry' : 'Send'} {changing?'changes to affected teachers':stage+' allocations'}
                     </button>}
-                    {status === 'sent' && stage==='tentative' && <button className={primary} onClick={() => {
+                    {current===3 && status === 'sent' && stage==='tentative' && <button className={primary} onClick={() => {
                         if (window.confirm('Start final allocations from the current matrix? A separate SMT approval is required.')) void act('startFinal');
                     }}>Prepare final allocations</button>}
                 </>}
-            </fieldset>
-            {!view.mailReady && <p className="text-xs">Email sender pending setup.</p>}
+            </fieldset>}
+            {current===3 && !view.mailReady && <p className="text-xs">Email sender pending setup.</p>}
             {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
         </section>
         {(changing || (isFinal && status==='sent')) && <div key={'changes-'+phase+stage}>
             <PhaseChanges view={view} data={setup.data} metadata={setup.metadata} admin={admin} busy={busy||editing}
-                preview={day=>{setAsOf(day);setShowWeek(false);}}
+                preview={day=>{setAsOf(day);selectStep(0);}}
                 begin={c=>void act('startChange',undefined,undefined,undefined,undefined,c)}
                 cancel={changing && view.editable ? ()=>void act('cancelChange'):undefined}/>
         </div>}
-        <nav aria-label="Phase planning" className="flex flex-wrap gap-2">
-            <button disabled={editing||busy} className={button+(!showWeek?' bg-slate-800 text-white':'')} aria-pressed={!showWeek} onClick={()=>setShowWeek(false)}>Allocation matrix</button>
-            <button className={button+(showWeek?' bg-slate-800 text-white':'')} aria-pressed={showWeek} onClick={()=>setShowWeek(true)}>Timetable</button>
             {showWeek && !editing && <button className={button+' ml-auto'} disabled={busy} onClick={()=>setEditing(true)}>Timetable settings</button>}
-        </nav>
+
         {outcome && showWeek && !editing && <p role="status" className="rounded-lg bg-teal-50 p-3 text-sm font-medium text-teal-950 dark:bg-teal-950 dark:text-teal-100">{outcome}</p>}
-        {editing ? <div key={phase+stage+review.revision}><PhaseRulesEditor data={setup.data} rules={view.schedule.rules}
+        {showWeek && editing ? <div key={phase+stage+review.revision}><PhaseRulesEditor data={setup.data} rules={view.schedule.rules}
             editable={view.editable} generated={view.schedule.generated} busy={busy} cancel={()=>setEditing(false)}
             save={rules=>void act('configure',undefined,undefined,undefined,rules)}/></div> : showWeek ? <div key={phase+stage}><PhaseTimetable data={setup.data} schedule={view.schedule} editable={view.editable} busy={busy}
             ready={view.ready} change={(action,lesson,slot)=>void act(action,undefined,lesson,slot)} /></div> :
-        <div key={phase + stage}><AcademicAllocationMatrix setup={setup} phaseView={view} canEdit={view.editable && !busy} canAutoAllocate={view.editable}
+        current===0 && <div key={phase + stage}><AcademicAllocationMatrix setup={setup} phaseView={view} canEdit={view.editable && !busy} canAutoAllocate={view.editable}
             workloadReport={<Workloads view={view}/>} onSave={(_,__,changes) => act('save',changes)}
             onSaveProjection={async () => { throw Error('Use the phase approval workflow.'); }} /></div>}
     </div>;

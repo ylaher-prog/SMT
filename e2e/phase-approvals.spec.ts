@@ -51,6 +51,11 @@ test('phase access, independent review and separate distribution gates', async (
     };
     try {
         const rules={...view.schedule.rules,days:[0,1,2,3]};
+        const removed = data.allocations.pop()!;
+        expect((await (await send('head')).json()).open).toBe(1);
+        expect((await send('head','configure',0,'tentative','A',{rules})).status).toBe(403);
+        expect((await send('head','generate',0)).status).toBe(403);
+        data.allocations.push(removed);
         expect((await send('head','configure',0,'tentative','A',{rules:{...rules,days:[]}})).status).toBe(400);
         expect((await send('head','configure',0,'tentative','A',{rules:{...rules,unavailable:[
             {teacher:'other',days:[0],start:'09:00',end:'10:00'},
