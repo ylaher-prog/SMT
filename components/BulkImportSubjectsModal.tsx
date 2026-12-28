@@ -26,9 +26,8 @@ type ParsedSubject = {
   electiveGroup?: string;
   isUpdate?: boolean;
   existingSubjectId?: string;
-  error?: string;
   csvIssue?: CsvIssue;
-    csvIssues?: CsvIssue[];
+  csvIssues?: CsvIssue[];
 }
 
 const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpen, onClose, academicStructure, onUpdateSubjects, currentTenantId }) => {
@@ -41,7 +40,7 @@ const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpe
     // FIX: Add a map for curriculum names to IDs for validation and conversion
     const curriculumNameMap = useMemo(() => new Map(availableCurricula.map(c => [c.name.toLowerCase(), c.id])), [availableCurricula]);
 
-    const parsedData: ParsedSubject[] = useMemo(() => {
+    const parsedData = useMemo<Array<ParsedSubject | ReturnType<typeof csvRowError> | ReturnType<typeof combineCsvRowErrors>>>(() => {
         const [header, ...dataLines] = csvRows;
         if (!header) return [];
         const headerLine = header.map(value => value.toLowerCase().replace(/[\s\(\)-]+/g, ''));
@@ -125,9 +124,9 @@ const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpe
     
     const importStats = useMemo(() => {
         return {
-            toCreate: parsedData.filter(d => !d.error && !d.isUpdate).length,
-            toUpdate: parsedData.filter(d => !d.error && d.isUpdate).length,
-            errors: parsedData.filter(d => d.error).length,
+            toCreate: parsedData.filter(d => !('error' in d) && !d.isUpdate).length,
+            toUpdate: parsedData.filter(d => !('error' in d) && d.isUpdate).length,
+            errors: parsedData.filter(d => 'error' in d).length,
         };
     }, [parsedData]);
     
@@ -137,8 +136,8 @@ const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpe
             return;
         }
         
-        const toCreate = parsedData.filter(d => !d.error && !d.isUpdate);
-        const toUpdate = parsedData.filter(d => !d.error && d.isUpdate);
+        const toCreate = parsedData.filter((d): d is ParsedSubject => !('error' in d) && !d.isUpdate);
+        const toUpdate = parsedData.filter((d): d is ParsedSubject => !('error' in d) && d.isUpdate);
 
         // FIX: Add tenantId to new subject objects to satisfy the Subject type.
         const newSubjects: Subject[] = toCreate.map(item => ({
@@ -226,8 +225,8 @@ const BulkImportSubjectsModal: React.FC<BulkImportSubjectsModalProps> = ({ isOpe
                                 </thead>
                                 <tbody className="bg-white dark:bg-transparent divide-y divide-gray-200 dark:divide-slate-600">
                                    {parsedData.map((item, index) => (
-                                       <tr key={index} className={item.error ? 'bg-red-50 dark:bg-red-900/20' : ''}>
-                                           {item.error ? (
+                                       <tr key={index} className={'error' in item ? 'bg-red-50 dark:bg-red-900/20' : ''}>
+                                           {'error' in item ? (
                                                 <td colSpan={3} className="px-4 py-2 text-red-700 dark:text-red-400">{item.error}</td>
                                            ) : (
                                                <>

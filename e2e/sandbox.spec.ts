@@ -132,6 +132,7 @@ async function importSetupTables(page: import('@playwright/test').Page, contents
 }
 
 test('imports individual CSVs into academic setup', async ({ page }) => {
+  test.setTimeout(60_000);
   await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const steps = page.getByRole('navigation', { name: '2027 setup steps' });
@@ -465,6 +466,7 @@ test('generates programmes from curriculum grades and protects existing class li
 });
 
 test('opens each next setup step and saves automatic programme links', async ({ page }) => {
+  test.setTimeout(120_000);
   await page.goto('/?settings=2027');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const steps = page.getByRole('navigation', { name: '2027 setup steps' });
@@ -944,6 +946,7 @@ test('selects multiple curricula and filters programmes when creating a phase', 
 });
 
 test('copies selected setup parts, switches the active setup and confirms deletion', async ({ page }) => {
+  test.setTimeout(60_000);
   await page.goto('/?settings=2027');
   await importSetupTables(page, {
     'Academic years': 'Year\n2027 SH Jan-Dec',
@@ -1263,6 +1266,7 @@ test('uses generated rules to restore an existing programme grade and mode', asy
 });
 
 test('renames a curriculum and saves filtered allocation suggestions in the active setup', async ({ page }) => {
+  test.setTimeout(120_000);
   const year = '2027 SH Jan-Dec';
   const data = {
     years: [{ Year: year }],

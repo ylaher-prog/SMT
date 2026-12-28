@@ -28,9 +28,8 @@ type ParsedGroup = {
   addToTimetable: boolean;
   isUpdate?: boolean;
   existingGroupId?: string;
-  error?: string;
   csvIssue?: CsvIssue;
-    csvIssues?: CsvIssue[];
+  csvIssues?: CsvIssue[];
 }
 
 const BulkImportClassGroupsModal: React.FC<BulkImportClassGroupsModalProps> = ({ isOpen, onClose, academicStructure, classGroups, setClassGroups, currentTenantId }) => {
@@ -44,7 +43,7 @@ const BulkImportClassGroupsModal: React.FC<BulkImportClassGroupsModalProps> = ({
     const curriculumNameMap = useMemo(() => new Map(academicStructure.curricula.map(c => [c.name.toLowerCase(), c.id])), [academicStructure.curricula]);
 
 
-    const parsedData: ParsedGroup[] = useMemo(() => {
+    const parsedData = useMemo<Array<ParsedGroup | ReturnType<typeof csvRowError> | ReturnType<typeof combineCsvRowErrors>>>(() => {
         const [header, ...dataLines] = csvRows;
         if (!header) return [];
         const headerLine = header.map(value => value.toLowerCase().replace(/[\s\(\)-]+/g, ''));
@@ -124,9 +123,9 @@ const BulkImportClassGroupsModal: React.FC<BulkImportClassGroupsModalProps> = ({
     
     const importStats = useMemo(() => {
         return {
-            toCreate: parsedData.filter(d => !d.error && !d.isUpdate).length,
-            toUpdate: parsedData.filter(d => !d.error && d.isUpdate).length,
-            errors: parsedData.filter(d => d.error).length,
+            toCreate: parsedData.filter(d => !('error' in d) && !d.isUpdate).length,
+            toUpdate: parsedData.filter(d => !('error' in d) && d.isUpdate).length,
+            errors: parsedData.filter(d => 'error' in d).length,
         };
     }, [parsedData]);
     
@@ -136,8 +135,8 @@ const BulkImportClassGroupsModal: React.FC<BulkImportClassGroupsModalProps> = ({
             return;
         }
 
-        const toCreate = parsedData.filter(d => !d.error && !d.isUpdate);
-        const toUpdate = parsedData.filter(d => !d.error && d.isUpdate);
+        const toCreate = parsedData.filter((d): d is ParsedGroup => !('error' in d) && !d.isUpdate);
+        const toUpdate = parsedData.filter((d): d is ParsedGroup => !('error' in d) && d.isUpdate);
 
         // FIX: Add tenantId to new class group objects to satisfy the ClassGroup type.
         const newClassGroups: ClassGroup[] = toCreate.map(item => ({
@@ -226,8 +225,8 @@ const BulkImportClassGroupsModal: React.FC<BulkImportClassGroupsModalProps> = ({
                                 </thead>
                                 <tbody className="bg-white dark:bg-transparent divide-y divide-gray-200 dark:divide-slate-600">
                                    {parsedData.map((item, index) => (
-                                       <tr key={index} className={item.error ? 'bg-red-50 dark:bg-red-900/20' : ''}>
-                                           {item.error ? (
+                                       <tr key={index} className={'error' in item ? 'bg-red-50 dark:bg-red-900/20' : ''}>
+                                           {'error' in item ? (
                                                 <td colSpan={3} className="px-4 py-2 text-red-700 dark:text-red-400">{item.error}</td>
                                            ) : (
                                                <>

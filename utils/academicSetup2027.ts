@@ -48,7 +48,7 @@ export type SetupData = Record<CollectionName, SetupRow[]> & { programmeRules?: 
 export const collectionNames = Object.keys(setupCollections) as CollectionName[];
 export const emptySetup = Object.fromEntries(collectionNames.map(name => [name, []])) as unknown as SetupData;
 
-const row = z.record(z.string().max(2400));
+const row = z.record(z.string(), z.string().max(2400));
 const teacherEmail = z.string().email().max(254);
 export const validTeacherEmail = (value: string) => teacherEmail.safeParse(value).success;
 const lists = Object.fromEntries(collectionNames.map(name => [name, z.array(row).max(1000)])) as

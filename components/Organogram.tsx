@@ -96,7 +96,7 @@ const Organogram: React.FC<OrganogramProps> = (props) => {
         });
     };
 
-    const renderTree = (managerId: string = 'root'): JSX.Element[] | null => {
+    const renderTree = (managerId: string = 'root'): React.JSX.Element[] | null => {
         const reports = reportsMap.get(managerId) || [];
         if (reports.length === 0) return null;
 

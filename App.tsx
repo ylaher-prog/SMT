@@ -707,7 +707,7 @@ const App: React.FC = () => {
                     setSettingsEntryYear('2027');
                 }
                 if (page === 'learner-analytics') { window.location.assign(learnerAnalyticsPage); return; }
-                if (activePage === 'learner-analytics' && page !== activePage) window.history.pushState(null, '', '/');
+                if (activePage === 'learner-analytics') window.history.pushState(null, '', '/');
                 setActivePage(page);
             }}
             currentUser={currentUser}

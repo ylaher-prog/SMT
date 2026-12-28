@@ -533,7 +533,7 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramm
                     'Import the corrected grades here, then assign them in Programmes.'}
             </p>}
             {removalResult && <p role={removalResult.ok ? 'status' : 'alert'} className={`border-b border-slate-200 px-4 py-3 text-sm dark:border-slate-700 ${removalResult.ok ? '' : 'text-red-800 dark:text-red-200'}`}>
-                {removalResult.ok ? `${title} cleared.` : removalResult.message}
+                {removalResult.ok === true ? `${title} cleared.` : removalResult.message}
             </p>}
             {confirmRemoveAll && canRemoveAll && <SettingsDeleteDialog onClose={() => { setConfirmRemoveAll(false); setRemovalResult(undefined); }} busy={busy || removing}
                 error={removalResult?.ok === false ? removalResult.message : undefined}

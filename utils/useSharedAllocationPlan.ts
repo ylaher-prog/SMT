@@ -28,7 +28,7 @@ export function useSharedAllocationPlan(
     const draft = useRef(false);
     const revision = useRef(0);
     const saving = useRef(false);
-    const draftBase = useRef<SharedAllocationPlan>();
+    const draftBase = useRef<SharedAllocationPlan | undefined>(undefined);
     const markChanged = () => {
         revision.current++;
         draft.current = true;

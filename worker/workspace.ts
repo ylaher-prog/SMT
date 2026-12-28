@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { cloudWorkspaceLimit, workspaceSections, type CloudSections, type CloudVersions, type WorkspaceSection } from '../utils/workspaceCloud';
 
 const patchSchema = z.object({
-    sections: z.record(z.enum(workspaceSections), z.object({
+    sections: z.partialRecord(z.enum(workspaceSections), z.object({
         version: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 1),
         content: z.string().min(1),
     })).refine(sections => Object.keys(sections).length > 0),
