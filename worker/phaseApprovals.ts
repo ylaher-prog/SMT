@@ -154,9 +154,13 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
         const staff = new Set(scoped.teachers.map(t => t.Code));
         const full = academicAllocationModel(planningData);
         const slots = full.slots.filter(s => classes.has(s.group.Code));
-        const invalid = data.allocations.some(a => classes.has(a.Class) && (!staff.has(a.Teacher) ||
+        const invalidRows = data.allocations.filter(a => classes.has(a.Class) && (!staff.has(a.Teacher) ||
             !slots.some(s => s.key === allocationKey(a.Class,a.Subject) && s.eligible.some(t => t.row.Code === a.Teacher))));
-        const open = slots.filter(s => !full.assignments.has(s.key)).length;
+        const invalid = invalidRows.length > 0;
+        const invalidKeys = new Set(invalidRows.map(a => allocationKey(a.Class,a.Subject)));
+        const openKeys = slots.filter(s => !full.assignments.has(s.key)).map(s => s.key);
+        const open = openKeys.length;
+        const outstanding = {open:openKeys, invalid:slots.filter(s=>invalidKeys.has(s.key)).map(s=>s.key)};
         const overlapping = slots.some(s => s.phases.length !== 1);
         const issues = [overlapping && 'SMT must resolve overlapping phase programmes.',
             invalid && 'SMT must resolve an ineligible or out-of-phase assignment.',
@@ -235,7 +239,7 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
                 const entry = await tx.get<Review>(changeKey(metadata.id,p.Code)+':draft:review') ?? await tx.get<Review>('phase-review:' + JSON.stringify([metadata.id,p.Code]));
                 return {code:p.Code, name:p.Name, pending: entry?.status === 'pending'};
             }));
-            return reply({setup, ready, matrixIssues, open, schedule, counts, phases, admin, stage, issues, changed, mailReady,
+            return reply({setup, ready, outstanding, matrixIssues, open, schedule, counts, phases, admin, stage, issues, changed, mailReady,
                 asOf, history:history.map(h=>({...h,original:staff.has(h.original)?h.original:'',replacement:staff.has(h.replacement)?h.replacement:'',affected:h.affected.filter(code=>staff.has(code))})),
                 change:draft && {...draft.change,original:staff.has(draft.change.original)?draft.change.original:'',replacement:staff.has(draft.change.replacement)?draft.change.replacement:''}, differences, recipients:affected.map(d=>d.teacher), editable: !admin && !overlapping &&
                 ['draft','returned'].includes(review.status), review: {revision:review.revision,status:review.status,note:review.note,

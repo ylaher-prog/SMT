@@ -15,7 +15,7 @@ type Workspace = ChangesView & {
     phases: {code:string; name:string; pending:boolean}[];
     counts: [string,number][]; schedule: PhaseSchedule; ready:boolean;
     admin:boolean; editable:boolean; changed:boolean; mailReady:boolean;
-    matrixIssues:string[]; open:number; issues:string[]; stage:'tentative'|'final'|'change';
+    outstanding:{open:string[]; invalid:string[]}; matrixIssues:string[]; open:number; issues:string[]; stage:'tentative'|'final'|'change';
     review: {revision:number;status:'draft'|'pending'|'approved'|'returned'|'sending'|'sent';
         note?:string; requestedAt?:string; reviewedAt?:string; sentAt?:string};
 };

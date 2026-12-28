@@ -1,7 +1,8 @@
+import OutstandingItems from './OutstandingItems';
 import { Insights } from './PlanningInsights';
 import { WorkspaceFilters } from './WorkspaceFocus';
 import MultiSelectFilter from './MultiSelectFilter';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { academicAllocationModel, allocateProgrammes, allocationKey, type AcademicAllocationChange } from '../utils/allocation2027';
 import { curriculumColourKey } from '../utils/curriculumCodes';
 import { generateLearnerProjection } from '../utils/learnerProjections';
@@ -60,7 +61,7 @@ const primary = 'rounded-lg bg-brand-primary px-4 py-2 text-sm font-semibold tex
 const surface = 'rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900';
 
 export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, canAutoAllocate, workloadReport, onSave, onSaveProjection, onOpenTeachers, onOpenProjections }: {
-    phaseView?: { stage: 'tentative' | 'final' | 'change'; counts: [string, number][] };
+    phaseView?: { outstanding?: {open:string[]; invalid:string[]}; stage: 'tentative' | 'final' | 'change'; counts: [string, number][] };
     setup: SavedSet;
     canEdit: boolean;
     canAutoAllocate: boolean;
@@ -91,6 +92,30 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
     const analysis = useMemo(() => allocateProgrammes(data, model, new Set(slotsByKey.keys())), [data, model, slotsByKey]);
     const assigned = slots.filter(slot => model.assignments.has(slot.key)).length;
     const readOnly = !canEdit || version === undefined;
+
+    const [target, setTarget] = useState<{key:string}>();
+    const outstanding = useMemo(() => {
+        if (!phaseView) return [];
+        const open = new Set(phaseView.outstanding?.open ?? model.slots.filter(s=>!model.assignments.has(s.key)).map(s=>s.key));
+        const invalid = new Set(phaseView.outstanding?.invalid);
+        return model.slots.filter(s => open.has(s.key) || invalid.has(s.key)).map(s => ({
+            key:s.key,
+            label:[s.group.Name, s.subject.CourseSubjectName, invalid.has(s.key) ? 'Check eligibility' :
+                s.eligible.length ? 'Assign teacher' : 'No eligible teacher'].join(' · '),
+        }));
+    }, [model, phaseView]);
+
+    function locate(key:string) {
+        setTab('matrix');
+        if (!slotsByKey.has(key)) setScope({});
+        setTarget({key});
+    }
+    useLayoutEffect(() => {
+        if (!target) return;
+        const cell = document.getElementById(target.key);
+        cell?.scrollIntoView({block:'center',inline:'center'});
+        (cell?.querySelector('button') ?? cell)?.focus({preventScroll:true});
+    }, [target]);
 
     async function save(changes: AcademicAllocationChange[]) {
         if (readOnly || version === undefined || saving.current) return;
@@ -132,6 +157,7 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
     }
 
     return <div className="academic-workspace space-y-3">
+        <OutstandingItems items={outstanding} disabled={busy} jump={locate}/>
         <div className="flex flex-wrap items-center justify-between gap-3">
             <nav aria-label="Allocation views" className="inline-flex rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
                 <TabButton label="Matrix" tabId="matrix" activeTab={tab} setActiveTab={() => setTab('matrix')} />
@@ -186,11 +212,7 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
                             <p>{slot.learnerCount ?? 'Unknown'} learners · {slot.periods} periods · {slot.eligible.length} eligible</p>
                             {evidence.map((line,i) => <p key={i}>{line}</p>)}
                             <div className="flex gap-4 text-xs font-semibold underline underline-offset-4">
-                                <button onClick={() => {
-                                    const cell = document.getElementById(key);
-                                    cell?.scrollIntoView({ block: 'center', inline: 'center' });
-                                    (cell?.querySelector('button') ?? cell)?.focus();
-                                }}>Locate assignment</button>
+                                <button onClick={() => locate(key)}>Locate assignment</button>
                                 {missing ? !confirmed && onOpenProjections && <button onClick={onOpenProjections}>Review projections</button> :
                                     onOpenTeachers && <button onClick={onOpenTeachers}>Review teacher settings</button>}
                             </div>

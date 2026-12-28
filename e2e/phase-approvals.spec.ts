@@ -1,3 +1,4 @@
+import {allocationKey} from '../utils/allocation2027';
 import { test, expect } from '@playwright/test';
 import { phaseWorkflow } from '../worker/phaseApprovals';
 import { catalogueStorageKey, initialCatalogue, setupStorageKey } from '../utils/setupCatalogue';
@@ -52,7 +53,9 @@ test('phase access, independent review and separate distribution gates', async (
     try {
         const rules={...view.schedule.rules,days:[0,1,2,3]};
         const removed = data.allocations.pop()!;
-        expect((await (await send('head')).json()).open).toBe(1);
+        const incomplete = await (await send('head')).json();
+        expect(incomplete.open).toBe(1);
+        expect(incomplete.outstanding.open).toEqual([allocationKey('Z','M')]);
         expect((await send('head','configure',0,'tentative','A',{rules})).status).toBe(403);
         expect((await send('head','generate',0)).status).toBe(403);
         data.allocations.push(removed);

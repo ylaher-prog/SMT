@@ -1,5 +1,6 @@
+import OutstandingItems from './OutstandingItems';
 import {encode,startOf,endOf,overlaps,unavailableAt} from '../utils/phaseRules';
-import {useState} from 'react';
+import {useRef,useState} from 'react';
 import {days, lessonsFor, timeLabel, slotLabel, type PhaseSchedule} from '../utils/phaseTimetable';
 import type {SetupData} from '../utils/academicSetup2027';
 
@@ -33,19 +34,31 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
         const l=lessons[i];
         return [groups.get(l.group),subjects.get(l.subject),l.teachers.map(t=>staff.get(t)).join(', ')].join(' · ');
     }
-    function conflict(t:number) {
-        const unavailable=unavailableAt(rules,current.teachers,t);
-        if(unavailable) return staff.get(unavailable)+' unavailable';
-        if(blocked.some(([code,used])=>current.teachers.includes(code) && used.includes(t))) return 'Teacher busy in another phase';
-        const other=times.findIndex((slot,i)=>i!==index && slot>=0 && overlaps(slot,t) &&
+    const editor = useRef<HTMLDivElement>(null);
+    function locate(i:number) {
+        if (!visible(i)) setFilter('');
+        select(i);
+        requestAnimationFrame(() => {
+            editor.current?.scrollIntoView({block:'center'});
+            (editor.current?.querySelector('select') ?? editor.current)?.focus({preventScroll:true});
+        });
+    }
+    function collision(t:number) {
+        return times.findIndex((slot,i)=>i!==index && slot>=0 && overlaps(slot,t) &&
             (lessons[i].group===current.group || lessons[i].teachers.some(code=>current.teachers.includes(code))));
-        return other<0?'':(lessons[other].group===current.group?'Group':'Teacher')+' busy · '+label(other);
+    }
+    function conflict(t:number): {reason:string; other?:number} | undefined {
+        const unavailable=unavailableAt(rules,current.teachers,t);
+        if(unavailable) return {reason:staff.get(unavailable)+' unavailable'};
+        if(blocked.some(([code,used])=>current.teachers.includes(code) && used.includes(t))) return {reason:'Teacher busy in another phase'};
+        const other=collision(t);
+        return other<0 ? undefined : {other,reason:(lessons[other].group===current.group?'Group':'Teacher')+' busy · '+label(other)};
     }
     function card(i:number) {
         const l=lessons[i];
         return <button key={i} type="button" aria-pressed={i===index} disabled={busy}
             className={'mb-1 block w-full rounded-lg border-l-4 p-2 text-left text-xs '+(i===index?'border-teal-300 bg-teal-800 text-white':'border-teal-500 bg-teal-50 text-teal-950 dark:bg-teal-950 dark:text-teal-100')}
-            onClick={()=>select(i)}>
+            onClick={()=>locate(i)}>
             <strong className="block">{subjects.get(l.subject)} · {groups.get(l.group)}</strong>
             {l.teachers.map(t=>staff.get(t)).join(', ')} · #{l.occurrence}{pinned.includes(i) && ' · Fixed'}
         </button>;
@@ -77,23 +90,29 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
                 <optgroup label="Groups">{[...groups].map(([id,name])=><option key={id} value={'g'+id}>{name}</option>)}</optgroup>
                 <optgroup label="Teachers">{[...staff].map(([id,name])=><option key={id} value={'t'+id}>{name}</option>)}</optgroup>
             </select>
-            {!!missing.length && <div className="rounded-lg bg-amber-50 p-3 text-amber-950">
-                <strong>{missing.length} unscheduled across the phase</strong>
-                <div className="mt-2 grid max-h-40 gap-2 overflow-y-auto sm:grid-cols-3">{missing.filter(visible).map(card)}</div>
-            </div>}
-            {current ? <div className="rounded-lg border p-3 text-sm">
+            <OutstandingItems disabled={busy} jump={key=>locate(Number(key))}
+                items={missing.map(i=>({key:String(i),label:label(i)+' · #'+lessons[i].occurrence}))}/>
+            {current ? <div ref={editor} tabIndex={-1} className="rounded-lg border p-3 text-sm focus-within:ring-2 focus-within:ring-teal-500">
                 <strong>{label(index)} · #{current.occurrence}</strong>
                 {editable && ready && <div className="mt-2">
                     <select aria-label="Move lesson" disabled={busy} className={button+' max-w-full dark:bg-slate-900'} value={times[index]}
                         onChange={e=>change('move',index,Number(e.target.value))}>
                         <option value={-1}>Unscheduled</option>
                         {current.choices.map(t=>{
-                            const reason=conflict(t);
+                            const reason=conflict(t)?.reason;
                             return <option key={t} disabled={!!reason} value={t}>{slotLabel(t)}{reason && ' · '+reason}</option>;
                         })}
                     </select>
                     {times[index]<0 && <ul className="mt-2 max-h-32 overflow-auto text-xs">
-                        {current.choices.filter(t=>conflict(t)).map(t=><li key={t}>{slotLabel(t)} · {conflict(t)}</li>)}
+                        {current.choices.map(t=>{
+                            const clash = conflict(t);
+                            if (!clash) return null;
+                            const {other,reason} = clash;
+                            const text = slotLabel(t)+' · '+reason;
+                            return <li key={t}>{other!==undefined ?
+                                <button type="button" disabled={busy} className="py-1 text-left underline underline-offset-2"
+                                    onClick={()=>locate(other)}>{text} · #{lessons[other].occurrence} →</button> : text}</li>;
+                        })}
                     </ul>}
                     <p className="mt-2 text-xs">{!current.choices.length?'No teaching periods remain for this mode. Check days, periods and breaks in Timetable settings.':
                         current.choices.every(t=>!!conflict(t))?'No free slot. Check the unavailable times above, optimise or release a fixed lesson.':
