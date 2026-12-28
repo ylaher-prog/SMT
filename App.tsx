@@ -671,7 +671,7 @@ const App: React.FC = () => {
         return <div className="p-4">Could not log in. Please check initial data.</div>
     }
     
-    if (currentUser.positionId !== 'pos-super-admin' && activePage !== 'dashboard' && activePage !== 'learner-analytics') {
+    if (!(activeSetup?.phaseHead && activePage === 'allocations') && currentUser.positionId !== 'pos-super-admin' && activePage !== 'dashboard' && activePage !== 'learner-analytics') {
         const workload = workloads.get(currentUser.id);
         const userLeave = leaveRequests.filter(lr => lr.teacherId === currentUser.id);
         const userObservations = observations.filter(o => o.teacherId === currentUser.id);

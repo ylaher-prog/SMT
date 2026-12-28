@@ -140,8 +140,8 @@ export default function PhaseWorkspace({id}:{id:string}) {
             {!view.mailReady && <p className="text-xs">Email delivery needs a configured sender. SMT can still review this matrix.</p>}
             {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
         </section>
-        <AcademicAllocationMatrix key={phase + stage} setup={setup} phaseView={view} canEdit={view.editable && !busy} canAutoAllocate={view.editable}
+        <div key={phase + stage}><AcademicAllocationMatrix setup={setup} phaseView={view} canEdit={view.editable && !busy} canAutoAllocate={view.editable}
             workloadReport={<Workloads view={view}/>} onSave={(_,__,changes) => act('save',changes)}
-            onSaveProjection={async () => { throw Error('Use the phase approval workflow.'); }} />
+            onSaveProjection={async () => { throw Error('Use the phase approval workflow.'); }} /></div>
     </div>;
 }
