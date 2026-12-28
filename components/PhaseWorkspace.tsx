@@ -112,10 +112,10 @@ export default function PhaseWorkspace({id}:{id:string}) {
     const changing=stage==='change';
     const description=changing?'changes':stage+' allocations and timetable';
     const recipients = changing?view.recipients.length:new Set(setup.data.allocations.map(a => a.Teacher)).size;
-    const step = status === 'sent' ? 4 : ['approved','sending'].includes(status) ? 3 : status === 'pending' ? 2 : view.ready ? 1 : 0;
+    const step = status === 'sent' ? 4 : ['approved','sending'].includes(status) ? 3 : status === 'pending' || !issues.length ? 2 : view.ready ? 1 : 0;
     const stamp = (isFinal && status==='sent' && [...view.history].reverse().find(h=>h.start<=view.asOf&&h.end>=view.asOf)?.sentAt) || review.sentAt || review.reviewedAt || review.requestedAt;
     return <div className="space-y-4">
-        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+        <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900">
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <p className="text-xs font-bold uppercase tracking-widest text-teal-700 dark:text-teal-300">{admin ? 'SMT review' : 'Phase head'} · {changing?'Change review':isFinal ? 'Final' : 'Tentative'}</p>
@@ -129,10 +129,13 @@ export default function PhaseWorkspace({id}:{id:string}) {
                     <button className={button} disabled={busy} onClick={() => {setError('');void refresh(phase);}}>Refresh</button>
                 </div>
             </div>
-            <ol className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-semibold">
-                {['Prepare matrix','Timetable','SMT review','Send to teachers'].map((title,i) =>
-                    <li key={title} aria-current={i===step ? 'step' : undefined} className={'border-t-4 pt-2 ' + (i <= step ? 'border-teal-600' : 'border-slate-300')}>
-                        {i < step ? '✓' : i+1} {title}
+            <ol aria-label="Allocation progress" className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-semibold dark:bg-slate-800 sm:grid-cols-4">
+                {['Matrix','Timetable','SMT review','Send'].map((title,i) =>
+                    <li key={title} aria-current={i===step ? 'step' : undefined}
+                        className={'flex items-center gap-2 rounded-lg p-2 ' + (i === step ? 'bg-teal-700 text-white shadow-sm' :
+                            i < step ? 'text-teal-800 dark:text-teal-200' : 'text-slate-500 dark:text-slate-400')}>
+                        <span className="grid h-5 w-5 place-items-center rounded-full border border-current">{i < step ? '✓' : i+1}</span>
+                        {title}
                     </li>)}
             </ol>
             <p className="text-sm"><strong>{labels[status]}</strong> · {recipients} {changing?'affected recipients':'assigned teachers'}{stamp && ' · ' + new Date(stamp).toLocaleString()}</p>
@@ -148,7 +151,7 @@ export default function PhaseWorkspace({id}:{id:string}) {
                     <button className={button} disabled={!note.trim()} onClick={() => void act('return')}>Return for changes</button>
                 </>}
                 {!admin && <>
-                    {['draft','returned'].includes(status) && <button className={primary} disabled={!!issues.length} onClick={() => void act('request')}>Request SMT approval for {description}</button>}
+                    {['draft','returned'].includes(status) && <button className={primary} disabled={!!issues.length} onClick={() => void act('request')}>Request SMT approval<span className="sr-only"> for {description}</span></button>}
                     {['approved','pending'].includes(status) && <button className={button} onClick={() => {
                         if (window.confirm('Reopen this matrix? SMT will need to review it again.')) void act('withdraw');
                     }}>Reopen for changes</button>}
@@ -161,7 +164,7 @@ export default function PhaseWorkspace({id}:{id:string}) {
                     }}>Prepare final allocations</button>}
                 </>}
             </fieldset>
-            {!view.mailReady && <p className="text-xs">Email delivery needs a configured sender. SMT can still review this matrix.</p>}
+            {!view.mailReady && <p className="text-xs">Email sender pending setup.</p>}
             {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
         </section>
         {(changing || (isFinal && status==='sent')) && <div key={'changes-'+phase+stage}>

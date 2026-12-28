@@ -1514,9 +1514,14 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await checkChoices('Grade', ['5', '6']);
   await expect(side).toContainText('Math Department · 1');
   await expect(side).toContainText('Casey');
+  await expect(side.locator('thead th[scope=colgroup]')).toHaveText(['Live']);
   await expect(side).not.toContainText(/Science Department|Devon|Alex/);
   await button('Reset filters').click();
+  await pick('Modes', 'Self-Paced');
+  await expect(side.getByRole('columnheader')).toHaveText(['Teacher', 'Learners']);
+  await button('Reset filters').click();
   await pick('Modes', 'Flipped', 'Self-Paced');
+  await expect(side.locator('thead th[scope=colgroup]')).toHaveText(['Flipped']);
   await expect(matrix.getByRole('rowheader')).toHaveCount(2);
   await showOptions('Modes');
   await options('Modes').getByRole('checkbox', { name: 'Self-Paced', exact: true }).uncheck();
@@ -1535,7 +1540,7 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await checkChoices('Grade', ['5']);
   await checkChoices('Modes', ['Live', 'Self-Paced']);
   const alex = side.getByRole('row', { name: /Alex/ });
-  await expect(alex.getByRole('cell')).toHaveText(['—', '—', '4/8', '2', '—', '—', /4\/8.*4 left/, '2', '50/100']);
+  await expect(alex.getByRole('cell')).toHaveText([/4\/8.*4 left/, '2', '50/100']);
   await expect(side).toContainText('Blair');
   await expect(side).not.toContainText(/Casey|Devon|Emery/);
   await expect(page.locator('[data-academic-colour="#4F46E5"]').first()).toHaveText('QOA Curriculum');
@@ -1572,7 +1577,7 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await button('Smart auto-allocate').click();
   await button('Apply suggestions').click();
   await expect(groupB).toHaveText('Blair');
-  await expect(side.getByRole('row', { name: /Blair/ }).getByRole('cell')).toHaveText(['—', '—', '4/4', '2', '—', '—', /4\/4.*0 left/, '2', '55/100']);
+  await expect(side.getByRole('row', { name: /Blair/ }).getByRole('cell')).toHaveText([/4\/4.*0 left/, '2', '55/100']);
   await expect(page.getByRole('status', { name: 'Save notifications' })).toContainText('Allocation saved.');
 
   await page.reload();
@@ -1593,7 +1598,7 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await science.press('Enter');
   await expect(science).toHaveText('Devon');
   const devon = side.getByRole('row', { name: /Devon/ });
-  await expect(devon.getByRole('cell')).toHaveText(['2/6', '1', '3/4', '1.5', '—', '—', /5\/10.*5 left/, '2.5', '75/250']);
+  await expect(devon.getByRole('cell')).toHaveText(['2/6', '1', '3/4', '1.5', /5\/10.*5 left/, '2.5', '75/250']);
   await side.getByRole('button', { name: 'Flipped periods' }).click();
   await expect(side.getByRole('columnheader', { name: 'Flipped periods' })).toHaveAttribute('aria-sort', 'descending');
   await side.getByRole('button', { name: 'Total hours' }).click();
@@ -1602,7 +1607,7 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await expect(side.getByRole('row', { name: /Devon/ })).toHaveCount(1);
   await expect(side).not.toContainText('Math Department');
   await pick('Modes', 'Self-Paced');
-  await expect(devon.getByRole('cell')).toHaveText(['2/6', '1', '3/4', '1.5', '—', '—', /5\/10.*5 left/, '2.5', '75/250']);
+  await expect(devon.getByRole('cell')).toHaveText(['75/250']);
   await expect(matrix.getByRole('rowheader')).toHaveCount(1);
   await button('Confirm allocations').click();
   await page.getByRole('dialog', { name: 'Confirm allocations' }).getByRole('button', { name: 'Confirm', exact: true }).click();

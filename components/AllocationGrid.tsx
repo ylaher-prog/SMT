@@ -40,6 +40,8 @@ function total(values: Map<string, number>) {
 }
 
 function groupSlots(slots: Slot[]) {
+    const modes = [...new Set(slots.filter(slot => slot.scheduled).map(slot => slot.group.Mode))].sort(collator.compare);
+    const modeTotal = (values: Map<string, number>) => modes.reduce((sum, mode) => sum + (values.get(mode) ?? 0), 0);
     const groups = new Map<string, { group: Slot['group']; programme: Slot['programme']; learnerCount?: number; cells: Map<string, Slot>; periods: number }>();
     const departments = new Map<string, { name: string; teachers: Map<string, TeacherRow> }>();
     const teacherCodes = new Set<string>();
@@ -63,13 +65,14 @@ function groupSlots(slots: Slot[]) {
             teacherCodes.add(staff.row.Code);
             let teacher = teachers.get(staff.row.Code);
             if (!teacher) {
-                teacher = { staff, subjects: new Set(), periods: total(staff.byMode), limit: total(staff.limits) };
+                teacher = { staff, subjects: new Set(), periods: modeTotal(staff.byMode), limit: modeTotal(staff.limits) };
                 teachers.set(staff.row.Code, teacher);
             }
             teacher.subjects.add(name);
         }
     }
     return {
+        modes,
         columns: [...columns].sort(([, a], [, b]) => collator.compare(a.department, b.department) || collator.compare(a.name, b.name)),
         groups: [...groups.values()].sort((a, b) => collator.compare(a.programme.Grade, b.programme.Grade) ||
             collator.compare(a.programme.Curriculum, b.programme.Curriculum) || collator.compare(a.group.Name, b.group.Name)),
@@ -173,8 +176,11 @@ function TeacherTable({ departments, count, modes }: {
     count: number;
     modes: string[];
 }) {
+    const totals = modes.length > 1;
     const [search, setSearch] = useState('');
-    const [sort, setSort] = useState<Sort>({ label: 'Teacher', ascending: true });
+    const [selectedSort, setSort] = useState<Sort>({ label: 'Teacher', ascending: true });
+    const sort: Sort = (selectedSort.mode ? !modes.includes(selectedSort.mode) : !totals && selectedSort.label.startsWith('Total'))
+        ? { label: 'Teacher', ascending: true } : selectedSort;
     const { viewport, updateScroll, controls } = useTableScroll('workloads', 144, modes.length);
     // Keep the current department below the mode headings, including when long labels wrap.
     useLayoutEffect(() => {
@@ -203,7 +209,7 @@ function TeacherTable({ departments, count, modes }: {
         const selected = sort.label === label && sort.mode === mode;
         const name = mode ? `${mode} ${label.toLowerCase()}` : label;
         const teacher = label === 'Teacher';
-        return <th scope="col" rowSpan={mode ? 1 : 2}
+        return <th scope="col" rowSpan={mode || !modes.length ? 1 : 2}
             className={`px-1 py-1 ${teacher ? 'sticky left-0 z-10 min-w-[7rem] bg-brand-navy pl-3 sm:min-w-[9rem]' : ''}
                 ${mode && label === 'Hours' ? '' : 'border-l border-slate-600'}`}
             aria-sort={!selected ? 'none' : sort.ascending ? 'ascending' : 'descending'}>
@@ -234,12 +240,12 @@ function TeacherTable({ departments, count, modes }: {
                         {modes.map(mode => <th key={mode} scope="colgroup" colSpan={2} className="border-b border-l border-slate-600 px-1 py-1.5">
                             <AcademicColourLabel kind="mode" value={mode}>{mode}</AcademicColourLabel>
                         </th>)}
-                        {header('Total periods')}{header('Total hours')}{header('Learners')}
+                        {totals && <>{header('Total periods')}{header('Total hours')}</>}{header('Learners')}
                     </tr>
-                    <tr>{modes.map(mode => <Fragment key={mode}>{header('Periods', mode)}{header('Hours', mode)}</Fragment>)}</tr>
+                    {!!modes.length && <tr>{modes.map(mode => <Fragment key={mode}>{header('Periods', mode)}{header('Hours', mode)}</Fragment>)}</tr>}
                 </thead>
                 {visible.map(section => <tbody key={section.code}>
-                    <tr><th scope="rowgroup" colSpan={4 + modes.length * 2} className={`${divider} sticky top-[var(--head-height)] z-[2] bg-slate-100 py-1.5 text-left text-xs dark:bg-slate-800`}>
+                    <tr><th scope="rowgroup" colSpan={2 + modes.length * 2 + (totals ? 2 : 0)} className={`${divider} sticky top-[var(--head-height)] z-[2] bg-slate-100 py-1.5 text-left text-xs dark:bg-slate-800`}>
                         <span className="sticky left-3 inline-block max-w-[15rem]">{section.name} · {section.rows.length}</span>
                     </th></tr>
                     {section.rows.map(({ staff, subjects, periods, limit }) => {
@@ -250,7 +256,7 @@ function TeacherTable({ departments, count, modes }: {
                                 <span className="block max-w-[12rem] [overflow-wrap:anywhere]">{Name}</span>
                                 <span className={`block max-w-[9rem] truncate text-xs font-normal ${muted}`}>{Code}</span>
                             </th>
-                            {modes.map(mode => {
+                            {totals && modes.map(mode => {
                                 const used = staff.byMode.get(mode);
                                 const cap = staff.limits.get(mode);
                                 const applies = used !== undefined || cap !== undefined;
@@ -261,6 +267,7 @@ function TeacherTable({ departments, count, modes }: {
                                     <td className={`${metric} ${muted}`}>{applies ? (used ?? 0) / 2 : '—'}</td>
                                 </Fragment>;
                             })}
+                            {!!modes.length && <>
                             <td className={`${metric} border-l`}>
                                 <span className="font-semibold">{periods}</span>{limit > 0 && <span className={muted}>/{limit}</span>}
                                 <div className="my-1 h-1 w-full overflow-hidden rounded bg-slate-200 dark:bg-slate-700">
@@ -271,7 +278,7 @@ function TeacherTable({ departments, count, modes }: {
                                     {overloaded ? 'Over limit' : limit > 0 ? `${limit - periods} left` : 'Unscheduled'}
                                 </span>
                             </td>
-                            <td className={`${metric} bg-sky-50/70 font-semibold dark:bg-sky-950/50`}>{periods / 2}</td>
+                            <td className={`${metric} bg-sky-50/70 font-semibold dark:bg-sky-950/50`}>{periods / 2}</td></>}
                             <td className={`${metric} ${staff.learners > staff.maxLearners ? overLimit : ''}`}>
                                 {staff.unknownLearners ? `${staff.learners ? `${staff.learners} known · ` : ''}Pending` : staff.learners}
                                 {Number.isFinite(staff.maxLearners) && !staff.unknownLearners && <span className="text-xs">/{staff.maxLearners}</span>}
@@ -282,7 +289,7 @@ function TeacherTable({ departments, count, modes }: {
             </table>
             {!visible.length && <p className={`p-4 text-sm ${muted}`}>{count ? 'No teachers match your search.' : 'No eligible teachers for these assignments.'}</p>}
         </div>
-        <p className={`px-4 py-3 text-xs ${muted}`}>Weekly workload across all groups · Used / limit · Standard workload hours = periods ÷ 2. See Timetable for actual scheduled minutes.</p>
+        <p className={`px-4 py-3 text-xs ${muted}`}>{modes.length ? 'Weekly load · Shown modes across all groups · 2 periods = 1 h' : 'Learners across all groups'}</p>
     </aside>;
 }
 
@@ -290,15 +297,7 @@ export default function AllocationGrid({ slots, curriculumKeys, ...props }: Cell
     slots: Slot[];
     curriculumKeys: Map<string, string>;
 }) {
-    const { columns, groups, departments, teacherCount } = useMemo(() => groupSlots(slots), [slots]);
-    const modes = useMemo(() => {
-        const names = new Set(props.model.slots.map(slot => slot.group.Mode));
-        for (const staff of props.model.teachers.values()) {
-            for (const mode of staff.limits.keys()) names.add(mode);
-            for (const mode of staff.byMode.keys()) names.add(mode);
-        }
-        return [...names].sort(collator.compare);
-    }, [props.model]);
+    const { columns, groups, departments, teacherCount, modes } = useMemo(() => groupSlots(slots), [slots]);
     const [expanded, setExpanded] = useState(false);
     const { viewport, updateScroll, controls } = useTableScroll('subjects', 168, columns.length);
     return <div className={`grid min-w-0 items-start gap-4 ${expanded ? '' : 'lg:grid-cols-[minmax(0,1fr)_clamp(26rem,44vw,54rem)]'}`}>
