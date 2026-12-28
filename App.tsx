@@ -1,3 +1,4 @@
+import { SignIn } from './components/TeacherAccess';
 
 
 
@@ -45,7 +46,7 @@ const LoadingFallback: React.FC = () => (
     </div>
 );
 
-const App: React.FC = () => {
+const Platform = ({teacher, roster}: {teacher: Teacher, roster: {teacher:Teacher}[]}) => {
     const [activePage, setActivePage] = useState<Page>('dashboard');
 
     const [isDarkMode, setIsDarkMode] = useState(() => {
@@ -66,7 +67,12 @@ const App: React.FC = () => {
     }, [isDarkMode]);
 
     // Global, non-tenant-specific state
-    const [allTeachers, setAllTeachers] = useState<Teacher[]>(MOCK_TEACHERS);
+    const [allTeachers, setAllTeachers] = useState<Teacher[]>(() => {
+        const records = new Map(MOCK_TEACHERS.map(t => [t.id,t]));
+        for (const row of roster) records.set(row.teacher.id,row.teacher);
+        records.set(teacher.id,teacher);
+        return Array.from(records.values());
+    });
     const [allAcademicStructure, setAllAcademicStructure] = useState<AcademicStructure>(MOCK_ACADEMIC_STRUCTURE);
     const [allPhaseStructures, setAllPhaseStructures] = useState<PhaseStructure[]>(MOCK_PHASE_STRUCTURES);
     const [allClassGroups, setAllClassGroups] = useState<ClassGroup[]>([]);
@@ -116,7 +122,7 @@ const App: React.FC = () => {
     const [teacherListFilters, setTeacherListFilters] = useState<Record<string, any> | null>(null);
     
     // Mock user & tenant state
-    const [currentUser, setCurrentUser] = useState<Teacher | null>(allTeachers.find(t => t.username === 'admin') || allTeachers[0]);
+    const currentUser = teacher;
     const [tenants, setTenants] = useState<Tenant[]>(MOCK_TENANTS);
     const [currentTenantId, setCurrentTenantId] = useState<string | null>(null);
 
@@ -372,7 +378,7 @@ const App: React.FC = () => {
         
         return <TeacherDashboard 
             currentUser={currentUser} 
-            onLogout={() => setCurrentUser(null)} 
+            onLogout={() => void supabase.auth.signOut({scope:'local'})} 
             workload={workload}
             timetableHistory={timetableHistory}
             timeGrids={timeGrids}
@@ -390,7 +396,7 @@ const App: React.FC = () => {
             activePage={activePage}
             setActivePage={setActivePage}
             currentUser={currentUser}
-            onLogout={() => setCurrentUser(null)}
+            onLogout={() => void supabase.auth.signOut({scope:'local'})}
             setTeachers={setAllTeachers}
             isDarkMode={isDarkMode}
             setIsDarkMode={setIsDarkMode}
@@ -418,4 +424,5 @@ const App: React.FC = () => {
     );
 };
 
+const App = () => <SignIn>{identity => <Platform key={identity.teacher.id} {...identity} />}</SignIn>;
 export default App;
