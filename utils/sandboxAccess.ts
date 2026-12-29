@@ -5,4 +5,12 @@ export interface SandboxIdentity {
     email: string;
     isSuperAdmin: boolean;
     canViewLearnerAnalytics?: boolean;
+    staff?: StaffAccess;
+}
+
+export interface StaffAccess {
+    code: string;
+    name: string;
+    setupId: string;
+    phaseHead: boolean;
 }

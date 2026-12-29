@@ -3,7 +3,7 @@ import {supabase} from '../lib/supabase'
 import type {Teacher} from '../types'
 
 type Row = {teacher: Teacher, enabled:boolean, administrator:boolean}
-type Identity = {teacher:Teacher, roster:Row[], admin?:boolean}
+type Identity = {session: import('../utils/sandboxAccess').SandboxIdentity, teacher:Teacher, roster:Row[], admin?:boolean}
 const Access = createContext<Identity | null>(null)
 export const useAccess = () => useContext(Access)
 
@@ -17,7 +17,10 @@ async function request(action:string, teacher?:Teacher) {
 
 export async function signOut() {
   try { await fetch('/api/session',{method:'DELETE', redirect:'error'}) }
-  finally { await supabase.auth.signOut({scope:'local'}) }
+  finally {
+    try { await supabase.auth.signOut({scope:'local'}) }
+    finally { window.location.replace('/cdn-cgi/access/logout') }
+  }
 }
 
 export function SignIn({children}:{children:(identity:Identity)=>React.ReactNode}) {
@@ -41,7 +44,16 @@ export function SignIn({children}:{children:(identity:Identity)=>React.ReactNode
           const gate = await exchange.json()
           if (!gate.ok) throw new Error('Unable to verify your sandbox account.')
           const result = await request('session')
-          if (current === version) setIdentity({...result, admin:gate.admin && result.admin})
+          const response = await fetch('/api/session', {cache:'no-store',redirect:'error'})
+          if (!response.ok) throw new Error('Ask SMT to verify your active staff record and employment status.')
+          const verified = await response.json()
+          if (!result.teacher?.id || !verified.email || verified.email !== result.teacher.email ||
+              verified.email !== session.user.email?.trim().toLowerCase() ||
+              verified.isSuperAdmin !== (gate.admin === true && result.admin === true) ||
+              (!verified.isSuperAdmin && !verified.staff?.code)) {
+            throw new Error('Unable to confirm your staff identity. Please sign in again.')
+          }
+          if (current === version) setIdentity({...result, session:verified, admin:verified.isSuperAdmin})
           return
         }
         if (current === version) setIdentity(null)
@@ -62,8 +74,11 @@ export function SignIn({children}:{children:(identity:Identity)=>React.ReactNode
       setChecking(true)
       pending = window.setTimeout(check,0)
     })
+    const restore = (event:PageTransitionEvent) => { if (event.persisted) window.location.reload() }
+    window.addEventListener('pageshow', restore)
+    window.addEventListener('focus', check)
     const timer = window.setInterval(check,60000)
-    return ()=>{ ++version; window.clearTimeout(pending); subscription.unsubscribe(); clearInterval(timer) }
+    return ()=>{ window.removeEventListener('pageshow',restore); window.removeEventListener('focus',check); ++version; window.clearTimeout(pending); subscription.unsubscribe(); clearInterval(timer) }
   },[])
   if (checking) return <p className="p-8">Checking access…</p>
   if (identity) return <Access.Provider value={identity}>{children(identity)}</Access.Provider>
@@ -89,6 +104,7 @@ export function SignIn({children}:{children:(identity:Identity)=>React.ReactNode
       <label className="block">Email address<input className="mt-2 border rounded p-3 w-full" name="email" type="email" autoComplete="email" required/></label>
       <button disabled={busy} className="w-full bg-indigo-700 text-white rounded p-3">{busy?'Sending…':'Email me a sign-in link'}</button>
       <p role="status">{message}</p>
+      <button type="button" className="underline" onClick={()=>void signOut()}>Sign out and switch accounts</button>
     </form>
   </main>
 }

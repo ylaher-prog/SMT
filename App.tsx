@@ -1,4 +1,3 @@
-import { SignIn, useAccess, signOut } from './components/TeacherAccess';
 import { curriculumColourKey } from './utils/curriculumCodes';
 import { academicYearForSetup, defaultSetupId } from './utils/setupCatalogue';
 import { academicPortalData, isAcademicSetupGroup, useActiveAcademicSetup } from './utils/activeAcademicSetup';
@@ -15,7 +14,7 @@ import type { Teacher, AcademicStructure, PhaseStructure, TeacherAllocation, Cla
 
 // FIX: Add MOCK_PROGRAMS to imports
 import { MOCK_TEACHERS, MOCK_CLASS_GROUPS, MOCK_ACADEMIC_STRUCTURE, MOCK_PHASE_STRUCTURES, DEFAULT_TIME_GRIDS, DEFAULT_ALLOCATION_SETTINGS, DEFAULT_GENERAL_SETTINGS, DEFAULT_MONITORING_TEMPLATES, MOCK_TASK_BOARDS, MOCK_WORKFLOWS, MOCK_DOCUMENTS, MOCK_CHANGE_REQUESTS, MOCK_PARENT_QUERIES, MOCK_PARENT_QUERY_SLA_SETTINGS, MOCK_LEAVE_POLICIES, MOCK_VENDORS, MOCK_BUDGETS, MOCK_PROCUREMENT_REQUESTS, MOCK_RATE_CARDS, MOCK_WORKFLOW_TEMPLATES, MOCK_VACANCIES, MOCK_CANDIDATES, MOCK_APPLICATIONS, MOCK_INTERVIEWS, MOCK_TENANTS, MOCK_CPD_COURSES, MOCK_TEACHER_CPD_RECORDS, MOCK_ASSETS, MOCK_ASSET_ASSIGNMENTS, MOCK_PROGRAMS } from './constants';
-import { getUserPermissions, hasPermission } from './permissions';
+import { ALL_PERMISSIONS, getUserPermissions, hasPermission } from './permissions';
 import { calculateTeacherWorkloads } from './utils/teacherWorkloads';
 import { useSharedAllocationPlan } from './utils/useSharedAllocationPlan';
 import { loadSampleAllocationPlan } from './utils/allocationPlan';
@@ -25,7 +24,8 @@ import { workspaceStorageAccount } from './utils/workspaceCloud';
 import { clearBrowserWorkspace, useBrowserWorkspace, useWorkspaceField } from './utils/useBrowserWorkspace';
 import { useAcademicSetup } from './utils/useAcademicSetup';
 import { learnerAnalyticsAdminPage, learnerAnalyticsPage } from './utils/learnerAnalytics';
-import { sandboxSessionPath, type SandboxIdentity } from './utils/sandboxAccess';
+import { SignIn, signOut, useAccess } from './components/TeacherAccess';
+import { type SandboxIdentity } from './utils/sandboxAccess';
 import { generateNotification } from './utils/notifications';
 import { formatLogDetails } from './utils/logging';
 import TeacherDashboard from './components/TeacherDashboard';
@@ -120,7 +120,28 @@ function settingsYearFromUrl() {
     return year === '2026' || year === '2027' ? year : undefined;
 }
 
-const App: React.FC = () => {
+const App: React.FC = () => import.meta.env.PROD
+    ? <SignIn>{({ teacher, session }) => session.isSuperAdmin
+        ? <Management key={teacher.id} sandboxIdentity={session} />
+        : <StaffPortal key={teacher.id} session={session} />}</SignIn>
+    : <Management />;
+
+function StaffPortal({ session }: {session: SandboxIdentity}) {
+    const staff = session.staff!;
+    return <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b pb-4">
+            <div><h1 className="text-xl font-bold">{staff.name}</h1>
+                <p className="text-sm">{session.email} · {staff.phaseHead ? 'Phase Head' : 'Staff'}</p></div>
+            {session.canViewLearnerAnalytics && <a className="underline" href={learnerAnalyticsPage}>Learner Analytics</a>}
+            <button type="button" className="font-semibold underline" onClick={() => void signOut()}>Sign out</button>
+        </header>
+        {staff.phaseHead ? <Suspense fallback={<p>Loading allocations…</p>}>
+            <PhaseWorkspace key={JSON.stringify([session.email, staff.code, staff.setupId])} id={staff.setupId} />
+        </Suspense> : <p>Your staff account is verified. Contact SMT if you need additional access.</p>}
+    </main>;
+}
+
+function Management({ sandboxIdentity }: { sandboxIdentity?: SandboxIdentity }) {
     const announceSave = useSaveFeedback();
     useEffect(() => {
         try {
@@ -132,7 +153,6 @@ const App: React.FC = () => {
     const [activePage, setActivePage] = useState<Page>(() =>
         window.location.pathname.replace(/\/$/, '') === learnerAnalyticsAdminPage ? 'learner-analytics' :
             settingsYearFromUrl() ? 'settings' : 'dashboard');
-    const [sessionChecked, setSessionChecked] = useState(false);
     const [settingsVisited, setSettingsVisited] = useState(() => Boolean(settingsYearFromUrl()));
     const [showAllPhases, setShowAllPhases] = useState(false);
     const [teacherRequest, setTeacherRequest] = useState(0);
@@ -155,24 +175,10 @@ const App: React.FC = () => {
         else url.searchParams.delete('settings');
         if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
     }, [activePage, settingsEntryYear]);
-    const [sandboxIdentity, setSandboxIdentity] = useState<SandboxIdentity>();
     const isHostedSandbox = import.meta.env.PROD;
     const canManageSandbox = !isHostedSandbox || sandboxIdentity?.isSuperAdmin === true;
 
     const canViewLearnerAnalytics = sandboxIdentity?.canViewLearnerAnalytics === true;
-
-    useEffect(() => {
-        if (!isHostedSandbox) return;
-        const controller = new AbortController();
-        fetch(sandboxSessionPath, { signal: controller.signal, cache: 'no-store' })
-            .then(async response => {
-                if (response.ok && !response.redirected) setSandboxIdentity(await response.json());
-            })
-            .catch(() => {
-                // Keep administrative controls hidden if the live identity cannot be verified.
-            }).finally(() => { if (!controller.signal.aborted) setSessionChecked(true); });
-        return () => controller.abort();
-    }, [isHostedSandbox]);
 
     const [isDarkMode, setIsDarkMode] = useState(() => {
         try {
@@ -197,7 +203,7 @@ const App: React.FC = () => {
 
     const [currentTenantId, setCurrentTenantId] = useState<string | null>(null);
     const usesAcademicSetup = currentTenantId === seniorPlanScope.tenantId;
-    const activeAcademic = useActiveAcademicSetup(usesAcademicSetup && (!isHostedSandbox || sessionChecked));
+    const activeAcademic = useActiveAcademicSetup(usesAcademicSetup);
     const activeSetup = usesAcademicSetup && activeAcademic.active?.data ? activeAcademic.active : undefined;
     const workspaceSetupId = usesAcademicSetup ? activeAcademic.active?.metadata.id : undefined;
     const scopedWorkspace = !!workspaceSetupId && workspaceSetupId !== defaultSetupId;
@@ -255,9 +261,10 @@ const App: React.FC = () => {
     const [selectedMode, setSelectedMode] = useState<string>('all');
     const [teacherListFilters, setTeacherListFilters] = useState<Record<string, any> | null>(null);
     
-    // Mock user & tenant state
-    const [sampleUser, setCurrentUser] = useState<Teacher | null>(allTeachers.find(t => t.username === 'admin') || allTeachers[0]);
-    const currentUser = useAccess()?.teacher ?? sampleUser;
+    const access = useAccess();
+    const [sampleUser, setCurrentUser] = useState<Teacher | null>(() =>
+        isHostedSandbox ? null : allTeachers.find(t => t.username === 'admin') ?? null);
+    const currentUser = isHostedSandbox ? access?.teacher : sampleUser;
     const [tenants, setTenants] = useState<Tenant[]>(MOCK_TENANTS);
     const curriculumAliases = useMemo(() => Object.fromEntries((activeSetup?.data?.curricula ?? [])
         .filter(row => row.ColourKey).map(row => [row.ID, curriculumColourKey(row)])), [activeSetup?.data?.curricula]);
@@ -420,16 +427,16 @@ const App: React.FC = () => {
     }, [canAutosaveShared, unsavedSharedSetup, sharedPlan.dirty]);
 
     const permissions = useMemo(() => {
-        const userPermissions = currentUser ? getUserPermissions(currentUser, tenantData.academicStructure.positions) : [];
+        const userPermissions = sandboxIdentity?.isSuperAdmin ? ALL_PERMISSIONS : currentUser ? getUserPermissions(currentUser, tenantData.academicStructure.positions) : [];
         const verifiedPermissions = canManageSandbox ? userPermissions : userPermissions.filter(permission => permission !== 'view:settings' &&
             !permission.startsWith('edit:settings-') && permission !== 'action:reset-app' &&
             permission !== 'edit:allocations' && permission !== 'auto:allocations' && permission !== 'reset:allocations');
         if (activeSetup?.phaseHead && !verifiedPermissions.includes('view:allocations')) verifiedPermissions.push('view:allocations');
         return canViewLearnerAnalytics ? [...verifiedPermissions, 'view:learner-analytics' as const] : verifiedPermissions;
-    }, [currentUser, tenantData.academicStructure.positions, canManageSandbox, canViewLearnerAnalytics, activeSetup?.phaseHead]);
+    }, [currentUser, sandboxIdentity?.isSuperAdmin, tenantData.academicStructure.positions, canManageSandbox, canViewLearnerAnalytics, activeSetup?.phaseHead]);
     
     useEffect(() => {
-        if (scopedWorkspace || !workspace.ready || !currentUser || !currentTenantId) return;
+        if (isHostedSandbox || scopedWorkspace || !workspace.ready || !currentUser || !currentTenantId) return;
 
         // Seed the sample notification once per school.
         const mockInitialNotifications: Notification[] = [
@@ -538,7 +545,7 @@ const App: React.FC = () => {
         setActivePage('academic-team');
     };
 
-    if (!workspace.ready || (isHostedSandbox && !sessionChecked) || !currentUser || !currentTenantId) {
+    if (!workspace.ready || !currentUser || !currentTenantId) {
         // In a real app, this would be a login screen or a tenant selection screen.
         return <div className="flex items-center justify-center h-screen">Loading user data or select a school...</div>;
     }
@@ -652,8 +659,7 @@ const App: React.FC = () => {
                  return <Analytics teachers={teachers} workloads={workloads} observations={observations} payrollHistory={payrollHistory} applications={applications} candidates={candidates} />;
             case 'learner-analytics':
                 if (!canViewLearnerAnalytics) {
-                    return <p role="status">{isHostedSandbox && !sessionChecked
-                        ? 'Checking learner analytics access…' : 'Ask Super Admin for learner analytics access.'}</p>;
+                    return <p role="status">{'Ask Super Admin for learner analytics access.'}</p>;
                 }
                 return <LearnerAnalytics canManage={sandboxIdentity?.isSuperAdmin === true} />;
             case 'settings':
@@ -673,7 +679,7 @@ const App: React.FC = () => {
         return <div className="p-4">Could not log in. Please check initial data.</div>
     }
     
-    if (!(activeSetup?.phaseHead && activePage === 'allocations') && currentUser.positionId !== 'pos-super-admin' && activePage !== 'dashboard' && activePage !== 'learner-analytics') {
+    if (!isHostedSandbox && !(activeSetup?.phaseHead && activePage === 'allocations') && currentUser.positionId !== 'pos-super-admin' && activePage !== 'dashboard' && activePage !== 'learner-analytics') {
         const workload = workloads.get(currentUser.id);
         const userLeave = leaveRequests.filter(lr => lr.teacherId === currentUser.id);
         const userObservations = observations.filter(o => o.teacherId === currentUser.id);
@@ -681,7 +687,7 @@ const App: React.FC = () => {
         
         return <AcademicColoursProvider key={currentTenantId} tenant={currentTenantId} curriculumAliases={curriculumAliases}><TeacherDashboard
             currentUser={currentUser} 
-            onLogout={() => isHostedSandbox ? void signOut() : setCurrentUser(null)}
+            onLogout={() => setCurrentUser(null)}
             workload={workload}
             timetableHistory={timetableHistory}
             timeGrids={timeGrids}
@@ -754,5 +760,4 @@ const App: React.FC = () => {
     );
 };
 
-const HostedApp = () => <SignIn>{identity => <App key={identity.teacher.id}/>}</SignIn>;
-export default import.meta.env.PROD ? HostedApp : App;
+export default App;

@@ -1,3 +1,4 @@
+import { signOut } from './TeacherAccess';
 import { useAcademicColour } from './AcademicColours';
 import React, { useState, useRef, useEffect } from 'react';
 import { BellIcon, PencilSquareIcon, SunIcon, MoonIcon } from './Icons';
@@ -109,6 +110,7 @@ const Header: React.FC<HeaderProps> = (props) => {
                     <p className="text-sm font-semibold">{displayName}</p>
                     <p className="text-xs text-brand-text-light dark:text-gray-400">{userPositionName}</p>
                   </div>
+                  {props.sandboxProfile && <button type="button" onClick={() => void signOut()} className="block border-t px-4 py-2 text-sm">Sign out</button>}
                   {!props.sandboxProfile && hasPermission(permissions, 'edit:teacher') && (
                     <button type="button" onClick={() => { setEditProfileOpen(true); setDropdownOpen(false); }} className="flex w-full items-center gap-2 border-t border-slate-200 px-4 py-2 text-sm hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-700">
                       <PencilSquareIcon className="h-4 w-4" /> Edit Profile

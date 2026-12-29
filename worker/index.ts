@@ -1,4 +1,6 @@
 import { teacherSession } from './teacherSession';
+import { resolveStaff } from './staffAccess';
+import type { StaffAccess } from '../utils/sandboxAccess';
 import { publishedSetup } from './phaseChanges';
 import { phaseWorkflow, phaseData, ledPhases, type MailConfig } from './phaseApprovals';
 import { applyGrowthSchema, saveProjectionSchema } from '../utils/learnerProjectionSchema';
@@ -207,6 +209,12 @@ export class SeniorPhasePlan {
         const id = query.get('id') ?? defaultSetupId;
         const catalogue = await this.state.storage.get<SetupCatalogue>(catalogueStorageKey) ?? initialCatalogue;
         if (request.method === 'GET') {
+            if (view === 'staff-session') {
+                const email = request.headers.get('X-Smt-Email');
+                if (!email || !catalogue.setups.some(row => row.id === catalogue.activeId)) return respond(null);
+                const record = await this.state.storage.get<Setup2027>(catalogueSetupKey(catalogue.activeId));
+                return respond(record ? resolveStaff(normalizeAcademicSetup(record).data, catalogue.activeId, email) : null);
+            }
             if (view === 'catalogue') return respond(catalogue);
             const metadata = catalogue.setups.find(setup => setup.id === (view === 'active' ? catalogue.activeId : id));
             if (!metadata) return respond({ error: 'This academic setup could not be found.' }, 404);
@@ -401,10 +409,27 @@ export default {
             return respond({ error: 'Sign in to SMT with Cloudflare Access.' }, 401);
         }
 
-        if (url.pathname.startsWith('/api/')) {
-            const gate = await teacherSession(request, identity, sessionRequest);
-            if (gate) return gate;
+        const gate = await teacherSession(request, identity, sessionRequest);
+        if (gate) return gate;
+
+        const phaseRequest = setup2027Request && url.searchParams.get('view') === 'phase-workflow';
+        let staff: StaffAccess | undefined;
+        if (!identity.isSuperAdmin) {
+            // The management workspace contains school-wide records. Never trust a browser role.
+            if (!(sessionRequest || learnerAPI || learnerPage || learnerAsset || phaseRequest)) {
+                return respond({ error: 'Management access required.' }, 403);
+            }
+            const roster = env.SENIOR_PLAN.get(env.SENIOR_PLAN.idFromName('academic-setup-2027'));
+            const lookup = await roster.fetch(new URL(setup2027Path + '?view=staff-session', url).href, {
+                headers: { 'X-Smt-Email': identity.email },
+            });
+            if (!lookup.ok) return respond({ error: 'Staff verification unavailable.' }, 503);
+            staff = await lookup.json<StaffAccess | undefined>();
+            if (!staff || (phaseRequest && !staff.phaseHead)) {
+                return respond({ error: 'Ask SMT to check your active staff record and role.' }, 403);
+            }
         }
+
         if (insights) return explainPlanning(request, env);
         if (workspace) {
             if (request.method !== 'GET' && request.method !== 'PUT') {
@@ -467,7 +492,6 @@ export default {
             return asset;
         }
 
-        const phaseRequest = setup2027Request && url.searchParams.get('view') === 'phase-workflow';
         if (setup2027Request && !phaseRequest && !identity.isSuperAdmin && !(request.method === 'GET' && url.searchParams.get('view') === 'active')) {
             return respond({ error: 'Academic Setup requires Super Admin access.' }, 403);
         }
@@ -479,7 +503,7 @@ export default {
         if (sessionRequest) {
             if (request.method === 'GET') {
                 const permission = await learnerRequest(env, new URL(learnerAnalyticsPath + '?access=check', url), identity).catch(() => undefined);
-                return respond({ ...identity, canViewLearnerAnalytics: permission?.ok === true });
+                return respond({ ...identity, staff, canViewLearnerAnalytics: permission?.ok === true });
             }
             return new Response(null, { status: 405, headers: { Allow: 'GET', ...jsonHeaders } });
         }
