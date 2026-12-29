@@ -362,14 +362,15 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
                 next.batch ||= crypto.randomUUID();
                 next.started ||= Date.now();
                 await tx.put(reviewKey,next);
-                return {messages,next,reviewKey,scoped,counts,lessons,rules,times:schedule.times,draft,draftKey,baseKey,baseReview,logKey,affected};
+                const identities = data.teachers.filter(t => staff.has(t.Code)).map(t => [t.Code, emailOf(t)]);
+                return {identities,messages,next,reviewKey,scoped,counts,lessons,rules,times:schedule.times,draft,draftKey,baseKey,baseReview,logKey,affected};
             } catch (error) { return deny(error instanceof Error ? error.message : 'Check the phase contacts.',400); }
         } else return deny('This step is locked. Check the current SMT review status.');
         await tx.put(reviewKey,next);
         return reply({ok:true,optimisation});
     });
     if (!('messages' in result)) return result;
-    const {messages,next,reviewKey,scoped,counts,lessons,times,rules,draft,draftKey,baseKey,baseReview,logKey,affected} = result;
+    const {identities,messages,next,reviewKey,scoped,counts,lessons,times,rules,draft,draftKey,baseKey,baseReview,logKey,affected} = result;
     try {
         const response = await fetch('https://api.resend.com/emails/batch',{method:'POST',
             headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':next.batch!},
@@ -381,7 +382,11 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
                 await storage.transaction(async tx => {
                     const current = await tx.get<Review>(reviewKey);
                     if (current?.batch !== next.batch || current.status !== 'sending') return;
-                    const snapshot={sent,receipt,allocations:scoped.allocations,counts,times,rules,busy:reservations(lessons,times),
+                    const snapshot={sent,receipt,
+                        identities,
+                        groups:scoped.groups.map(g=>[g.Code,g.Name]),
+                        subjects:scoped.subjects.map(s=>[s.CourseCode,s.CourseSubjectName]),
+                        allocations:scoped.allocations,counts,times,rules,busy:reservations(lessons,times),
                         lessons:lessons.map(({group,subject,teachers})=>({group,subject,teachers}))};
                     if(draft && baseReview) {
                         const history=await tx.get<Entry[]>(logKey)??[];

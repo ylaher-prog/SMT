@@ -1,3 +1,4 @@
+import { publishedWeek } from '../worker/publishedWeek';
 import {allocationKey} from '../utils/allocation2027';
 import { test, expect } from '@playwright/test';
 import { phaseWorkflow } from '../worker/phaseApprovals';
@@ -101,6 +102,9 @@ test('phase access, independent review and separate distribution gates', async (
         expect((await send('head','request',9)).status).toBe(200);
         expect((await send('smt','approve',10)).status).toBe(200);
         expect((await send('head','send',11)).status).toBe(200);
+        const personalWeek = (day:string, email='updated@example.org') => publishedWeek(tx as never, data,
+            {code:'teacher', name:'Test', phaseHead:false, setupId:id}, email, day);
+        expect(await personalWeek('2027-03-31')).toEqual([]);
         expect((await send('head','startFinal',12)).status).toBe(200);
         expect((await send('head','send',13,'final')).status).toBe(403);
         expect((await send('head','request',13,'final')).status).toBe(200);
@@ -155,6 +159,12 @@ test('phase access, independent review and separate distribution gates', async (
         expect(batches[2]).toContain('Monday 09:30');
         expect(batches[2]).toContain('Removed');
         expect(batches[2]).toContain(change.end);
+        expect(await personalWeek('2027-03-31', 'other@example.org')).toEqual([]);
+        const published = await personalWeek('2027-03-31');
+        expect(published.length).toBeGreaterThan(0);
+        expect(published.every(row => row.group === 'Group' && row.subject === 'Maths')).toBe(true);
+        expect(await personalWeek(change.start)).toEqual([]);
+        expect(await personalWeek('2027-07-01')).toEqual(published);
         expect(await released('2027-03-31')).toBe('teacher');
         expect(await released(change.start)).toBe('head');
         expect(await released(change.end)).toBe('head');

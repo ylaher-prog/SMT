@@ -18,6 +18,7 @@ export async function workspaceRequest(storage: DurableObjectStorage, request: W
     const sql = storage.sql;
     sql.exec('CREATE TABLE IF NOT EXISTS workspace_sections (name TEXT PRIMARY KEY, version INTEGER NOT NULL, bytes INTEGER NOT NULL)');
     sql.exec('CREATE TABLE IF NOT EXISTS workspace_chunks (name TEXT NOT NULL, ordinal INTEGER NOT NULL, content TEXT NOT NULL, PRIMARY KEY (name, ordinal))');
+    sql.exec('CREATE TABLE IF NOT EXISTS workspace_history (day TEXT, name TEXT, version INTEGER, ordinal INTEGER, content TEXT, PRIMARY KEY(day,name,ordinal))');
     const readSection = (name: string) =>
         sql.exec<{ content: string }>('SELECT content FROM workspace_chunks WHERE name = ? ORDER BY ordinal', name)
             .toArray().map(row => row.content).join('');
@@ -26,6 +27,17 @@ export async function workspaceRequest(storage: DurableObjectStorage, request: W
 
     if (request.method === 'GET') {
         const sections: CloudSections = {};
+        const date = new URL(request.url).searchParams.get('checkpoint');
+        if (date === 'list') return respond({ days: sql.exec<{day:string}>(
+            'SELECT DISTINCT day FROM workspace_history ORDER BY day DESC').toArray().map(row => row.day) });
+        if (date !== null) {
+            for (const row of sql.exec<{name:WorkspaceSection; version:number; content:string}>(
+                'SELECT name, version, content FROM workspace_history WHERE day = ? ORDER BY name, ordinal', date).toArray()) {
+                const section = sections[row.name] ??= { version:row.version, content:'' };
+                section.content += row.content;
+            }
+            return Object.keys(sections).length ? respond({date, sections}) : respond({error:'Checkpoint unavailable.'},404);
+        }
         for (const row of metadata()) sections[row.name] = { version: row.version, content: readSection(row.name) };
         return respond({ sections });
     }
@@ -79,6 +91,14 @@ export async function workspaceRequest(storage: DurableObjectStorage, request: W
         const size = [...current.values()].reduce((sum, row) => sum + row.bytes, 0) +
             updates.reduce((sum, change) => sum + change.bytes - (current.get(change.name)?.bytes ?? 0), 0);
         if (size > cloudWorkspaceLimit) return respond({ error: 'Cloud workspace storage is full. Remove large attachments to resume sync.' }, 413);
+        // A single consistent pre-edit snapshot per UTC editing day. A failed save rolls it back too.
+        if (updates.length && current.size) {
+            const day = new Date().toISOString().slice(0, 10);
+            if (!sql.exec('SELECT 1 FROM workspace_history WHERE day = ? LIMIT 1', day).toArray().length) {
+                sql.exec('INSERT INTO workspace_history SELECT ?, s.name, s.version, c.ordinal, c.content FROM workspace_sections s JOIN workspace_chunks c ON s.name = c.name', day);
+                sql.exec('DELETE FROM workspace_history WHERE day NOT IN (SELECT DISTINCT day FROM workspace_history ORDER BY day DESC LIMIT 7)');
+            }
+        }
         for (const change of updates) {
             const version = change.version + 1;
             sql.exec('DELETE FROM workspace_chunks WHERE name = ?', change.name);

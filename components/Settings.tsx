@@ -1,3 +1,4 @@
+import WorkspaceBackups from "./WorkspaceBackups";
 import {TeacherAccess, useAccess} from './TeacherAccess';
 import { useWorkspaceFocus } from './WorkspaceFocus';
 import { AcademicColourLabel } from './AcademicColours';
@@ -37,6 +38,7 @@ import type { AcademicSetup } from '../utils/academicSetup';
 import type { useAcademicSetup } from '../utils/useAcademicSetup';
 
 interface SettingsProps {
+  workspaceSetupId?: string;
   learnerProjections?: React.ReactNode;
   teacherRequest?: number;
   openGrowthRequest?: number;
@@ -235,6 +237,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
       </div>
 
       {activeTab === 'access' && access?.admin && <TeacherAccess teachers={teachers} tenant={currentTenantId} />}
+      {activeTab === "access" && access?.admin && <WorkspaceBackups key={props.workspaceSetupId} setup={props.workspaceSetupId} />}
       {activeTab === 'academicSetup' && canViewAcademicSetup && setupYear === '2026' && (
         <div className="space-y-4">
             {sharedSetup && (

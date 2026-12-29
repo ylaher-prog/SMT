@@ -13,4 +13,5 @@ export interface StaffAccess {
     name: string;
     setupId: string;
     phaseHead: boolean;
+    week?: {slot:string; group:string; subject:string; phase:string}[];
 }

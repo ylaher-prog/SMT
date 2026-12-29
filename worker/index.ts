@@ -1,3 +1,5 @@
+import { publishedWeek } from './publishedWeek';
+import { schoolWorkspace } from './schoolWorkspace';
 import { teacherSession } from './teacherSession';
 import { resolveStaff } from './staffAccess';
 import type { StaffAccess } from '../utils/sandboxAccess';
@@ -29,6 +31,7 @@ import { cloudWorkspaceLimit, workspaceCloudPath } from '../utils/workspaceCloud
 import { workspaceRequest } from './workspace';
 
 interface Env extends MailConfig {
+    RELEASE_SHA?: string;
     AI?: { run(model: string, input: unknown): Promise<{ response?: string }> };
     ASSETS: Fetcher;
     SENIOR_PLAN: DurableObjectNamespace;
@@ -117,6 +120,15 @@ export class SeniorPhasePlan {
             return this.learnerAnalytics.fetch(url, request.method, {
                 email, isSuperAdmin: request.headers.get('X-Smt-Admin') === '1',
             }, request.method === 'PUT' ? await request.text() : undefined);
+        }
+        // Internal Durable Object call only. The public router never forwards this path.
+        if (pathname === '/internal/school-workspace') {
+            const email = request.headers.get('X-Smt-Email');
+            const setup = url.searchParams.get('setup') || defaultSetupId;
+            if (!email || request.headers.get('X-Smt-Admin') !== '1') return respond({}, 403);
+            const catalogue = await this.state.storage.get<SetupCatalogue>(catalogueStorageKey) ?? initialCatalogue;
+            if (!catalogue.setups.some(entry => entry.id === setup)) return respond({error:'Setup unavailable.'}, 404);
+            return respond({scope: await schoolWorkspace(this.state.storage, setup, email)});
         }
         if (pathname === workspaceCloudPath) return workspaceRequest(this.state.storage, request);
         if (pathname === academicColoursPath) return this.academicColours(request);
@@ -213,7 +225,13 @@ export class SeniorPhasePlan {
                 const email = request.headers.get('X-Smt-Email');
                 if (!email || !catalogue.setups.some(row => row.id === catalogue.activeId)) return respond(null);
                 const record = await this.state.storage.get<Setup2027>(catalogueSetupKey(catalogue.activeId));
-                return respond(record ? resolveStaff(normalizeAcademicSetup(record).data, catalogue.activeId, email) : null);
+                if (!record) return respond(null);
+                const data = normalizeAcademicSetup(record).data;
+                const staff = resolveStaff(data, catalogue.activeId, email);
+                if (staff && query.get('week') === '1') {
+                    staff.week = await publishedWeek(this.state.storage, data, staff, email);
+                }
+                return respond(staff);
             }
             if (view === 'catalogue') return respond(catalogue);
             const metadata = catalogue.setups.find(setup => setup.id === (view === 'active' ? catalogue.activeId : id));
@@ -402,7 +420,10 @@ export default {
         const learnerPage = url.pathname.replace(/\/$/, '') === learnerAnalyticsPage;
         const learnerAdminPage = url.pathname.replace(/\/$/, '') === learnerAnalyticsAdminPage;
         const learnerAsset = url.pathname.startsWith(learnerAnalyticsAssets);
-        if (!insights && !workspace && !learnerAPI && !learnerAdminPage && !learnerPage && !learnerAsset && !sessionRequest && !sharedPlanRequest && !setupRequest && !setup2027Request && !coloursRequest && !settingsAsset) return env.ASSETS.fetch(request);
+        if (!insights && !workspace && !learnerAPI && !learnerAdminPage && !learnerPage && !learnerAsset && !sessionRequest && !sharedPlanRequest && !setupRequest && !setup2027Request && !coloursRequest && !settingsAsset) {
+            if (env.RELEASE_SHA && !(await getIdentity(request, env))) return respond({error:'Sign in through Cloudflare Access.'},401);
+            return env.ASSETS.fetch(request);
+        }
 
         const identity = await getIdentity(request, env);
         if (!identity) {
@@ -420,7 +441,7 @@ export default {
                 return respond({ error: 'Management access required.' }, 403);
             }
             const roster = env.SENIOR_PLAN.get(env.SENIOR_PLAN.idFromName('academic-setup-2027'));
-            const lookup = await roster.fetch(new URL(setup2027Path + '?view=staff-session', url).href, {
+            const lookup = await roster.fetch(new URL(setup2027Path + '?view=staff-session' + (sessionRequest ? '&week=1' : ''), url).href, {
                 headers: { 'X-Smt-Email': identity.email },
             });
             if (!lookup.ok) return respond({ error: 'Staff verification unavailable.' }, 503);
@@ -442,19 +463,14 @@ export default {
                     return respond({ error: 'These workspace changes are too large to sync.' }, 413);
                 }
             }
-            const setup = url.searchParams.get('setup');
-            if (setup && setup !== defaultSetupId) {
-                if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(setup)) return respond({ error: 'Choose a saved academic setup.' }, 400);
-                const catalogueObject = env.SENIOR_PLAN.get(env.SENIOR_PLAN.idFromName('academic-setup-2027'));
-                const catalogueUrl = new URL(setup2027Path + '?view=catalogue', url);
-                const catalogueResponse = await catalogueObject.fetch(catalogueUrl.toString());
-                if (!catalogueResponse.ok) return respond({ error: 'The academic setups could not be checked.' }, 503);
-                const catalogue = await catalogueResponse.json<SetupCatalogue>();
-                if (!catalogue.setups.some(entry => entry.id === setup)) return respond({ error: 'This academic setup is no longer available.' }, 404);
-            }
-            const parts = ['personal-workspace', identity.email, identity.isSuperAdmin ? 'admin' : 'staff'];
-            if (setup && setup !== defaultSetupId) parts.push(setup);
-            const scope = JSON.stringify(parts);
+            const catalogue = env.SENIOR_PLAN.get(env.SENIOR_PLAN.idFromName('academic-setup-2027'));
+            const target = new URL('/internal/school-workspace', url);
+            target.searchParams.set('setup', url.searchParams.get('setup') || defaultSetupId);
+            const binding = await catalogue.fetch(target.href, {
+                headers: { 'X-Smt-Email': identity.email, 'X-Smt-Admin': identity.isSuperAdmin ? '1' : '0' },
+            });
+            if (!binding.ok) return binding;
+            const { scope } = await binding.json<{scope:string}>();
             const object = env.SENIOR_PLAN.get(env.SENIOR_PLAN.idFromName(scope));
             return object.fetch(request);
         }
@@ -503,7 +519,7 @@ export default {
         if (sessionRequest) {
             if (request.method === 'GET') {
                 const permission = await learnerRequest(env, new URL(learnerAnalyticsPath + '?access=check', url), identity).catch(() => undefined);
-                return respond({ ...identity, staff, canViewLearnerAnalytics: permission?.ok === true });
+                return respond({ ...identity, release:env.RELEASE_SHA, staff, canViewLearnerAnalytics: permission?.ok === true });
             }
             return new Response(null, { status: 405, headers: { Allow: 'GET', ...jsonHeaders } });
         }

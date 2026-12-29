@@ -135,6 +135,17 @@ function StaffPortal({ session }: {session: SandboxIdentity}) {
             {session.canViewLearnerAnalytics && <a className="underline" href={learnerAnalyticsPage}>Learner Analytics</a>}
             <button type="button" className="font-semibold underline" onClick={() => void signOut()}>Sign out</button>
         </header>
+        <section className="mb-6 rounded-lg border bg-white p-5">
+            <h2 className="mb-2 font-semibold">My published week</h2>
+            {staff.week?.length ? <div className="overflow-x-auto"><table className="w-full text-left text-sm">
+                <thead><tr>{['Day and time (SAST)', 'Phase', 'Class', 'Subject'].map(label =>
+                    <th className="py-2 pr-4" key={label}>{label}</th>)}</tr></thead>
+                <tbody>{staff.week.map((lesson, index) => <tr className="border-t" key={index}>
+                    <td className="whitespace-nowrap py-2 pr-4">{lesson.slot}</td><td>{lesson.phase}</td>
+                    <td>{lesson.group}</td><td>{lesson.subject}</td>
+                </tr>)}</tbody>
+            </table></div> : <p>No published lessons are available for your account.</p>}
+        </section>
         {staff.phaseHead ? <Suspense fallback={<p>Loading allocations…</p>}>
             <PhaseWorkspace key={JSON.stringify([session.email, staff.code, staff.setupId])} id={staff.setupId} />
         </Suspense> : <p>Your staff account is verified. Contact SMT if you need additional access.</p>}
@@ -552,7 +563,7 @@ function Management({ sandboxIdentity }: { sandboxIdentity?: SandboxIdentity }) 
 
     const renderSettings = () => {
         if (!hasPermission(permissions, 'view:settings')) return <p role="status">Settings require Super Admin access.</p>;
-        return <Settings teacherRequest={teacherRequest} openGrowthRequest={usesAcademicSetup ? openGrowthRequest : 0}
+        return <Settings workspaceSetupId={workspaceSetupId} teacherRequest={teacherRequest} openGrowthRequest={usesAcademicSetup ? openGrowthRequest : 0}
             onOpenPlanningAllocations={activeSetup?.data && hasPermission(permissions, 'view:allocations') ? () => setActivePage('allocations') : undefined}
             learnerProjections={usesAcademicSetup && activeAcademic.active && <Suspense fallback={<LoadingFallback />}><LearnerProjections openGrowthRequest={openGrowthRequest} key={activeAcademic.active.metadata.id} setup={activeAcademic.active} onSave={activeAcademic.saveProjection} onApplyGrowth={activeAcademic.applyGrowth} /></Suspense>} initialSetupYear={settingsEntryYear} onSetupYearChange={year => { if (year === '2026' || year === '2027') setSettingsEntryYear(year); }} onOpenAllocations={isSeniorWorkspace ? () => setActivePage('allocations') : undefined} key={currentTenantId} sharedSetup={isHostedSandbox && currentTenantId === seniorPlanScope.tenantId ? academicSetup : undefined}
                     setupDraft={setupDraft} unsavedSharedSetup={unsavedSharedSetup} teachers={settingsEntryYear === '2026' ? tenantData.teachers : teachers} setTeachers={setAllTeachers} academicStructure={settingsEntryYear === '2026' ? tenantData.academicStructure : academicStructure} setAcademicStructure={setAllAcademicStructure} phaseStructures={settingsEntryYear === '2026' ? tenantData.phaseStructures : phaseStructures} setPhaseStructures={setAllPhaseStructures} classGroups={classGroups} setClassGroups={setAllClassGroups} allocationSettings={allocationSettings} setAllocationSettings={handleSetAllocationSettings} generalSettings={generalSettings} setGeneralSettings={handleSetGeneralSettings} currentUser={currentUser} onResetState={resetStateToDefault} currentAcademicYear={currentAcademicYear} permissions={permissions} auditLog={auditLog} logAction={logAction} allocations={allocations} workloads={workloads} vacancies={vacancies} setVacancies={setAllVacancies} budgets={budgets} currentTenantId={currentTenantId} cpdCourses={cpdCourses} setCpdCourses={setAllCpdCourses} teacherCpdRecords={teacherCpdRecords} programs={programs} setAllPrograms={setAllPrograms} />;
