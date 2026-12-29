@@ -35,7 +35,13 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
         return [groups.get(l.group),subjects.get(l.subject),l.teachers.map(t=>staff.get(t)).join(', ')].join(' · ');
     }
     const editor = useRef<HTMLDivElement>(null);
-    function locate(i:number) {
+    const [origin,setOrigin] = useState<{key:string; time:number} | null>(null);
+    function lessonKey(i:number) {
+        const {group,subject,occurrence,teachers}=lessons[i];
+        return JSON.stringify([group,subject,occurrence,teachers]);
+    }
+    function locate(i:number, fromTime?:number) {
+        setOrigin(fromTime===undefined ? null : {key:lessonKey(index),time:fromTime});
         if (!visible(i)) setFilter('');
         select(i);
         requestAnimationFrame(() => {
@@ -43,17 +49,19 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
             (editor.current?.querySelector('select') ?? editor.current)?.focus({preventScroll:true});
         });
     }
-    function collision(t:number) {
-        return times.findIndex((slot,i)=>i!==index && slot>=0 && overlaps(slot,t) &&
-            (lessons[i].group===current.group || lessons[i].teachers.some(code=>current.teachers.includes(code))));
+    function collision(t:number,target:number) {
+        return times.findIndex((slot,i)=>i!==target && slot>=0 && overlaps(slot,t) &&
+            (lessons[i].group===lessons[target].group || lessons[i].teachers.some(code=>lessons[target].teachers.includes(code))));
     }
-    function conflict(t:number): {reason:string; other?:number} | undefined {
-        const unavailable=unavailableAt(rules,current.teachers,t);
+    function conflict(t:number,target=index): {reason:string; other?:number} | undefined {
+        const unavailable=unavailableAt(rules,lessons[target].teachers,t);
         if(unavailable) return {reason:staff.get(unavailable)+' unavailable'};
-        if(blocked.some(([code,used])=>current.teachers.includes(code) && used.includes(t))) return {reason:'Teacher busy in another phase'};
-        const other=collision(t);
-        return other<0 ? undefined : {other,reason:(lessons[other].group===current.group?'Group':'Teacher')+' busy · '+label(other)};
+        if(blocked.some(([code,used])=>lessons[target].teachers.includes(code) && used.includes(t))) return {reason:'Teacher busy in another phase'};
+        const other=collision(t,target);
+        return other<0 ? undefined : {other,reason:(lessons[other].group===lessons[target].group?'Group':'Teacher')+' busy · '+label(other)};
     }
+    const source = origin ? missing.find(i=>lessonKey(i)===origin.key) : undefined;
+    const canReturn = origin && source!==undefined && source!==index && lessons[source].choices.includes(origin.time);
     function card(i:number) {
         const l=lessons[i];
         return <button key={i} type="button" aria-pressed={i===index} disabled={busy}
@@ -76,7 +84,7 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
         </details>}
         {editable && <div className="flex flex-wrap gap-2">
             <button className={button+' bg-teal-800 text-white'} disabled={busy || !ready || !lessons.length}
-                onClick={()=>{if(!generated || window.confirm('Replace all manual placements for this phase?')){select(-1);change('generate');}}}>
+                onClick={()=>{if(!generated || window.confirm('Replace all manual placements for this phase?')){setOrigin(null);select(-1);change('generate');}}}>
                 {generated?'Regenerate timetable':'Generate timetable'}
             </button>
             {generated && <button className={button} disabled={busy||!ready} onClick={()=>change('optimise')}>Optimise timetable</button>}
@@ -85,7 +93,7 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
         {!ready && <p className="text-sm">Resolve allocation issues in the matrix before scheduling.</p>}
         {generated && <>
             <p className="text-xs">Optimising can move automatic placements to resolve clashes and spread lessons across days. Moving a lesson fixes it in place. Choose Unscheduled to release it.</p>
-            <select aria-label="Timetable view" className={button+' max-w-full dark:bg-slate-900'} value={filter} onChange={e=>{setFilter(e.target.value);select(-1);}}>
+            <select aria-label="Timetable view" className={button+' max-w-full dark:bg-slate-900'} value={filter} onChange={e=>{setFilter(e.target.value);setOrigin(null);select(-1);}}>
                 <option value="">Whole phase</option>
                 <optgroup label="Groups">{[...groups].map(([id,name])=><option key={id} value={'g'+id}>{name}</option>)}</optgroup>
                 <optgroup label="Teachers">{[...staff].map(([id,name])=><option key={id} value={'t'+id}>{name}</option>)}</optgroup>
@@ -93,6 +101,11 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
             <OutstandingItems disabled={busy} jump={key=>locate(Number(key))}
                 items={missing.map(i=>({key:String(i),label:label(i)+' · #'+lessons[i].occurrence}))}/>
             {current ? <div ref={editor} tabIndex={-1} className="rounded-lg border p-3 text-sm focus-within:ring-2 focus-within:ring-teal-500">
+                {canReturn && origin && source!==undefined && <button type="button" disabled={busy}
+                    className="mb-2 block text-left text-xs font-semibold text-teal-800 hover:underline dark:text-teal-200"
+                    onClick={()=>locate(source)}>
+                    ← Back to {label(source)} · #{lessons[source].occurrence} · {slotLabel(origin.time)} {conflict(origin.time,source) ? 'still blocked' : 'now free'}
+                </button>}
                 <strong>{label(index)} · #{current.occurrence}</strong>
                 {editable && ready && <div className="mt-2">
                     <select aria-label="Move lesson" disabled={busy} className={button+' max-w-full dark:bg-slate-900'} value={times[index]}
@@ -111,7 +124,7 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
                             const text = slotLabel(t)+' · '+reason;
                             return <li key={t}>{other!==undefined ?
                                 <button type="button" disabled={busy} className="py-1 text-left underline underline-offset-2"
-                                    onClick={()=>locate(other)}>{text} · #{lessons[other].occurrence} →</button> : text}</li>;
+                                    onClick={()=>locate(other,t)}>{text} · #{lessons[other].occurrence} →</button> : text}</li>;
                         })}
                     </ul>}
                     <p className="mt-2 text-xs">{!current.choices.length?'No teaching periods remain for this mode. Check days, periods and breaks in Timetable settings.':
