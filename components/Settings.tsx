@@ -1,3 +1,4 @@
+import {TeacherAccess, useAccess} from './TeacherAccess';
 import { useWorkspaceFocus } from './WorkspaceFocus';
 import { AcademicColourLabel } from './AcademicColours';
 
@@ -77,7 +78,7 @@ interface SettingsProps {
   setAllPrograms: React.Dispatch<React.SetStateAction<Program[]>>;
 }
 
-type SettingsTab = 'academicSetup' | 'projections' | 'permissions' | 'general';
+type SettingsTab = 'access' | 'academicSetup' | 'projections' | 'permissions' | 'general';
 type AcademicSubTab = 'baseItems' | 'subjects' | 'cpdCourses' | 'classGroups' | 'phases' | 'organogram' | 'teachers' | 'capacity' | 'allocations';
 type GeneralSubTab = 'email' | 'notifications' | 'system';
 
@@ -101,6 +102,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
     programs, setAllPrograms
   } = props;
   
+  const access = useAccess();
   const [activeTab, setActiveTab] = useState<SettingsTab>('academicSetup');
   useEffect(() => { if (props.teacherRequest) setActiveTab('academicSetup'); }, [props.teacherRequest]);
   const { openGrowthRequest } = props;
@@ -219,6 +221,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
       <nav aria-label="Settings sections" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-200 dark:border-slate-700">
         {canViewAcademicSetup && <TabButton underline tabId="academicSetup" label="Academic Setup" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
         {props.learnerProjections && <TabButton underline tabId="projections" label="Learner Projections" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
+        {access?.admin && <TabButton underline tabId="access" label="User Access" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
         {hasPermission(permissions, 'edit:settings-permissions') && <TabButton underline tabId="permissions" label="Permissions" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
         {hasPermission(permissions, 'edit:settings-general') && <TabButton underline tabId="general" label="System settings" activeTab={activeTab} setActiveTab={setActiveTab as (tabId: string) => void} />}
         {activeTab === 'projections' && props.onOpenPlanningAllocations && <button type="button"
@@ -231,6 +234,7 @@ const Settings: React.FC<SettingsProps> = (props) => {
         {canViewAcademicSetup && supportsSetup2027 && setupYear === '2027' && <AcademicSetupCatalogue teacherRequest={props.teacherRequest} />}
       </div>
 
+      {activeTab === 'access' && access?.admin && <TeacherAccess teachers={teachers} tenant={currentTenantId} />}
       {activeTab === 'academicSetup' && canViewAcademicSetup && setupYear === '2026' && (
         <div className="space-y-4">
             {sharedSetup && (

@@ -1,3 +1,4 @@
+import { SignIn, useAccess, signOut } from './components/TeacherAccess';
 import { curriculumColourKey } from './utils/curriculumCodes';
 import { academicYearForSetup, defaultSetupId } from './utils/setupCatalogue';
 import { academicPortalData, isAcademicSetupGroup, useActiveAcademicSetup } from './utils/activeAcademicSetup';
@@ -255,7 +256,8 @@ const App: React.FC = () => {
     const [teacherListFilters, setTeacherListFilters] = useState<Record<string, any> | null>(null);
     
     // Mock user & tenant state
-    const [currentUser, setCurrentUser] = useState<Teacher | null>(allTeachers.find(t => t.username === 'admin') || allTeachers[0]);
+    const [sampleUser, setCurrentUser] = useState<Teacher | null>(allTeachers.find(t => t.username === 'admin') || allTeachers[0]);
+    const currentUser = useAccess()?.teacher ?? sampleUser;
     const [tenants, setTenants] = useState<Tenant[]>(MOCK_TENANTS);
     const curriculumAliases = useMemo(() => Object.fromEntries((activeSetup?.data?.curricula ?? [])
         .filter(row => row.ColourKey).map(row => [row.ID, curriculumColourKey(row)])), [activeSetup?.data?.curricula]);
@@ -679,7 +681,7 @@ const App: React.FC = () => {
         
         return <AcademicColoursProvider key={currentTenantId} tenant={currentTenantId} curriculumAliases={curriculumAliases}><TeacherDashboard
             currentUser={currentUser} 
-            onLogout={() => setCurrentUser(null)} 
+            onLogout={() => isHostedSandbox ? void signOut() : setCurrentUser(null)}
             workload={workload}
             timetableHistory={timetableHistory}
             timeGrids={timeGrids}
@@ -752,4 +754,5 @@ const App: React.FC = () => {
     );
 };
 
-export default App;
+const HostedApp = () => <SignIn>{identity => <App key={identity.teacher.id}/>}</SignIn>;
+export default import.meta.env.PROD ? HostedApp : App;

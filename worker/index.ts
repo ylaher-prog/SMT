@@ -1,3 +1,4 @@
+import { teacherSession } from './teacherSession';
 import { publishedSetup } from './phaseChanges';
 import { phaseWorkflow, phaseData, ledPhases, type MailConfig } from './phaseApprovals';
 import { applyGrowthSchema, saveProjectionSchema } from '../utils/learnerProjectionSchema';
@@ -400,6 +401,10 @@ export default {
             return respond({ error: 'Sign in to SMT with Cloudflare Access.' }, 401);
         }
 
+        if (url.pathname.startsWith('/api/')) {
+            const gate = await teacherSession(request, identity, sessionRequest);
+            if (gate) return gate;
+        }
         if (insights) return explainPlanning(request, env);
         if (workspace) {
             if (request.method !== 'GET' && request.method !== 'PUT') {

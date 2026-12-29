@@ -80,3 +80,9 @@ Open **Learner Projections → Revenue Summary** or the active setup's **Allocat
 Revenue compares adjacent planning years. For each matched cohort, the learner effect is the change in count multiplied by the earlier fee. The fee effect is the change in fee multiplied by the later count. Unmatched cohorts contribute the remaining change separately. Incomplete comparisons show gaps and links to the relevant inputs. Allocation blockers use the same filtered, sequential simulation as Smart auto-allocate. Earlier proposals consume capacity in that simulation even before you apply them.
 
 **Explain with AI** sends aggregate numbers on demand to the authenticated Cloudflare Worker at `/api/planning-insights`. The Worker accepts fixed numeric fields only and uses its Workers AI binding. Inference uses the Cloudflare account's AI quota. Review the underlying figures before acting. Local Vite has no AI binding and keeps the calculations and navigation available when inference is unavailable.
+
+### Hosted teacher sign-in
+
+Cloudflare Access protects the sandbox. After passing Access, use the same email for Supabase sign-in. Set the Supabase Site URL and redirect allowlist to https://smt.ylaher.workers.dev/ and keep email confirmation enabled. The administrator must match SUPERADMIN_EMAIL and an enabled administrator in teacher_access. In Settings → User Access, approve a teacher with a verified destination address. Ensure that address also has Cloudflare Access permission. Revoke access before changing or deleting an approved profile.
+
+The dedicated SMT Supabase project uses the migrations in supabase/migrations and the teacher-access Edge Function. The function verifies every caller with auth.getUser. Deploy it with the gateway JWT check disabled to support Supabase asymmetric signing keys. The Worker checks both identities on each API request. Only the public project URL and publishable key belong in utils/smtProject.ts.
