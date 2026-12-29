@@ -1,13 +1,13 @@
 import OutstandingItems from './OutstandingItems';
 import {encode,startOf,endOf,overlaps,unavailableAt} from '../utils/phaseRules';
 import {useRef,useState} from 'react';
-import {days, lessonsFor, timeLabel, slotLabel, type PhaseSchedule} from '../utils/phaseTimetable';
+import {suggestFix, type LessonMove, days, lessonsFor, timeLabel, slotLabel, type PhaseSchedule} from '../utils/phaseTimetable';
 import type {SetupData} from '../utils/academicSetup2027';
 
 const button = 'rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-600';
 export default function PhaseTimetable({data,schedule,editable,busy,ready,change}:{
     data:SetupData; schedule:PhaseSchedule; editable:boolean; busy:boolean; ready:boolean;
-    change:(action:string,lesson?:number,slot?:number)=>void;
+    change:(action:string,lesson?:number,slot?:number,fix?:LessonMove[])=>void;
 }) {
     const [filter,setFilter]=useState('');
     const [selected,select]=useState(-1);
@@ -30,6 +30,7 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
     const rows=[...new Set(lessons.flatMap((l,i)=>visible(i)?l.choices.map(t=>encode(0,startOf(t),endOf(t))):[]))].sort((a,b)=>startOf(a)-startOf(b)||endOf(a)-endOf(b));
     const index=lessons[selected] && visible(selected)?selected:missing.find(visible) ?? -1;
     const current=lessons[index];
+    const fix=editable && ready && current && times[index]<0 ? suggestFix(lessons,schedule,index) : [];
     function label(i:number) {
         const l=lessons[i];
         return [groups.get(l.group),subjects.get(l.subject),l.teachers.map(t=>staff.get(t)).join(', ')].join(' · ');
@@ -108,6 +109,17 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
                 </button>}
                 <strong>{label(index)} · #{current.occurrence}</strong>
                 {editable && ready && <div className="mt-2">
+                    {!!fix.length && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-teal-50 p-3 text-teal-950 dark:bg-teal-950 dark:text-teal-100">
+                        <div>
+                            <strong>Suggested · {slotLabel(fix[0][2])}</strong>
+                            {fix.length===1 && <p className="text-xs">No other lessons move</p>}
+                            {fix.slice(1).map(([i,from,to])=><p key={i} className="text-xs">
+                                Move {label(i)} · #{lessons[i].occurrence} · {slotLabel(from)} → {slotLabel(to)}
+                            </p>)}
+                        </div>
+                        <button type="button" disabled={busy} className={button+' bg-teal-800 text-white'}
+                            onClick={()=>change('fix',index,undefined,fix)}>Apply fix</button>
+                    </div>}
                     <select aria-label="Move lesson" disabled={busy} className={button+' max-w-full dark:bg-slate-900'} value={times[index]}
                         onChange={e=>change('move',index,Number(e.target.value))}>
                         <option value={-1}>Unscheduled</option>
@@ -127,9 +139,9 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
                                     onClick={()=>locate(other,t)}>{text} · #{lessons[other].occurrence} →</button> : text}</li>;
                         })}
                     </ul>}
-                    <p className="mt-2 text-xs">{!current.choices.length?'No teaching periods remain for this mode. Check days, periods and breaks in Timetable settings.':
+                    {!fix.length && <p className="mt-2 text-xs">{!current.choices.length?'No teaching periods remain for this mode. Check days, periods and breaks in Timetable settings.':
                         current.choices.every(t=>!!conflict(t))?'No free slot. Check the unavailable times above, optimise or release a fixed lesson.':
-                        'Moves save immediately. Choosing Unscheduled frees its period.'}</p>
+                        'Moves save immediately. Choosing Unscheduled frees its period.'}</p>}
                 </div>}
             </div> : <p className="text-sm">{editable?'Select a lesson to move it.':'Review the schedule alongside the allocation matrix.'}</p>}
             {filter && <p className="text-sm">Scheduled time · {times.reduce((n,t,i)=>n+(t>=0&&visible(i)?endOf(t)-startOf(t):0),0)} minutes this week</p>}

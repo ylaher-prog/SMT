@@ -85,6 +85,19 @@ test('phase access, independent review and separate distribution gates', async (
         expect((await move(3,20)).status).toBe(409);
         expect((await move(3,-1)).status).toBe(200);
         expect((await send('head','request',4)).status).toBe(403);
+        const {suggestFix,lessonsFor}=await import('../utils/phaseTimetable');
+        const gap = await (await send('head')).json();
+        const fix = suggestFix(lessonsFor(gap.setup.data,gap.schedule.rules),gap.schedule,0);
+        expect(fix).toHaveLength(1);
+        const apply = (moves:number[][])=>send('head','fix',4,'tentative','A',{lesson:0,fix:moves});
+        expect((await apply([[0,-1,18]])).status).toBe(409);
+        const snapshot = new Map(db);
+        expect((await apply(fix)).status).toBe(200);
+        expect((await (await send('head')).json()).schedule.times).toEqual([fix[0][2],...gap.schedule.times.slice(1)]);
+        expect((await apply(fix)).status).toBe(409);
+        // Resume the manual placement scenario at the same revision.
+        db.clear();
+        snapshot.forEach((value,key)=>db.set(key,value));
         expect((await move(4,17)).status).toBe(200);
         expect((await (await send('smt')).json()).schedule.times[0]).toBe(17);
         expect((await send('head','request',5)).status).toBe(200);
@@ -248,4 +261,21 @@ test('optimisation frees a bottleneck without moving fixed lessons or introducin
     const pinned=timetable(lessons,first.times,[],true,true,[0]);
     expect(pinned.times[0]).toBe(16);
     expect(pinned.missing).toBe(1);
+});
+
+test('targeted fixes prefer free periods and protect pinned and shared lessons', async ()=>{
+    const {suggestFix}=await import('../utils/phaseTimetable');
+    const {defaults}=await import('../utils/phaseRules');
+    const lessons=[
+        {group:'A',teachers:['T','U'],subject:'M',choices:[16,17],occurrence:1},
+        {group:'A',teachers:['V'],subject:'S',choices:[16,18],occurrence:1},
+        {group:'B',teachers:['U'],subject:'S',choices:[16,19],occurrence:1},
+    ];
+    const schedule={generated:true,rules:defaults,times:[-1,16,16],pinned:[],blocked:[]};
+    expect(suggestFix(lessons,schedule,0)).toEqual([[0,-1,17]]);
+    const shared={...schedule,blocked:[['U',[17]] as [string,number[]]]};
+    expect(suggestFix(lessons,shared,0)).toEqual([[0,-1,16],[1,16,18],[2,16,19]]);
+    expect(suggestFix(lessons,{...shared,pinned:[1]},0)).toEqual([]);
+    expect(suggestFix(lessons,{...shared,blocked:[['U',[17,19]]]},0)).toEqual([]);
+    expect(schedule.times).toEqual([-1,16,16]);
 });

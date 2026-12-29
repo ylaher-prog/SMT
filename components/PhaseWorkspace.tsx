@@ -3,7 +3,7 @@ import type { Change } from '../worker/phaseChanges';
 import PhaseRulesEditor from './PhaseRulesEditor';
 import type {PhaseRules} from '../utils/phaseRules';
 import PhaseTimetable from './PhaseTimetable';
-import type {PhaseSchedule} from '../utils/phaseTimetable';
+import type {LessonMove,PhaseSchedule} from '../utils/phaseTimetable';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { setup2027Path, splitValues, type SetupData } from '../utils/academicSetup2027';
 import { academicSetupChanged, type ActiveSetup } from '../utils/setupCatalogue';
@@ -77,7 +77,7 @@ export default function PhaseWorkspace({id}:{id:string}) {
         selectStep(previous => Math.min(previous, unlocked));
         if (!unlocked) setEditing(false);
     }, [unlocked]);
-    async function act(action:string,changes?:AcademicAllocationChange[],lesson?:number,slot?:number,rules?:PhaseRules,change?:Change) {
+    async function act(action:string,changes?:AcademicAllocationChange[],lesson?:number,slot?:number,rules?:PhaseRules,change?:Change,fix?:LessonMove[]) {
         if (!view || saving.current) throw Error('Wait for the current save.');
         saving.current=true;
         setOutcome('');
@@ -86,7 +86,7 @@ export default function PhaseWorkspace({id}:{id:string}) {
         setError('');
         try {
             const res = await fetch(endpoint(id,phase),{method:'PUT',headers:{'Content-Type':'application/json'},
-                body:JSON.stringify({action,change,changes,lesson,slot,rules,stage:view.stage,revision:view.review.revision,version:view.setup.version,
+                body:JSON.stringify({action,fix,change,changes,lesson,slot,rules,stage:view.stage,revision:view.review.revision,version:view.setup.version,
                     note:view.admin ? note : undefined})});
             const result = await res.json();
             if (!res.ok) throw Error(result.error || 'Unable to complete this action.');
@@ -201,7 +201,7 @@ export default function PhaseWorkspace({id}:{id:string}) {
         {showWeek && editing ? <div key={phase+stage+review.revision}><PhaseRulesEditor data={setup.data} rules={view.schedule.rules}
             editable={view.editable} generated={view.schedule.generated} busy={busy} cancel={()=>setEditing(false)}
             save={rules=>void act('configure',undefined,undefined,undefined,rules)}/></div> : showWeek ? <div key={phase+stage}><PhaseTimetable data={setup.data} schedule={view.schedule} editable={view.editable} busy={busy}
-            ready={view.ready} change={(action,lesson,slot)=>void act(action,undefined,lesson,slot)} /></div> :
+            ready={view.ready} change={(action,lesson,slot,fix)=>void act(action,undefined,lesson,slot,undefined,undefined,fix)} /></div> :
         current===0 && <div key={phase + stage}><AcademicAllocationMatrix setup={setup} phaseView={view} canEdit={view.editable && !busy} canAutoAllocate={view.editable}
             workloadReport={<Workloads view={view}/>} onSave={(_,__,changes) => act('save',changes)}
             onSaveProjection={async () => { throw Error('Use the phase approval workflow.'); }} /></div>}

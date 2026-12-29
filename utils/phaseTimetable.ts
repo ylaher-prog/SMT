@@ -60,7 +60,19 @@ export function blockedSlots(lessons:Lesson[], external:Bookings, rules:PhaseRul
     return [...result].filter(([,times])=>times.size).map(([code,times])=>[code,[...times]]);
 }
 
+export type LessonMove = [lesson:number, from:number, to:number];
+
+export function suggestFix(lessons:Lesson[], schedule:PhaseSchedule, target:number):LessonMove[] {
+    if (!schedule.generated || schedule.times[target] !== -1 || !lessons[target]) return [];
+    return plan(lessons,schedule.times,schedule.blocked,false,false,schedule.pinned,target).fix;
+}
+
 export function timetable(lessons:Lesson[], existing:number[], blocked:Bookings, fill=false, optimise=false, pinned:number[]=[]) {
+    const {times,conflicts,missing}=plan(lessons,existing,blocked,fill,optimise,pinned);
+    return {times,conflicts,missing};
+}
+
+function plan(lessons:Lesson[], existing:number[], blocked:Bookings, fill:boolean, optimise:boolean, pinned:number[], target?:number) {
     const unavailable=new Map(blocked.map(([code,times])=>[code,new Set(times)]));
     const locked=new Set(pinned);
     const choices=lessons.map(l=>l.choices.filter(t=>!l.teachers.some(code=>unavailable.get(code)?.has(t))));
@@ -106,20 +118,54 @@ export function timetable(lessons:Lesson[], existing:number[], blocked:Bookings,
         if(!choices[i].includes(t) || blockers(i,t).length) conflicts.push(i);
         else place(i,t);
     });
+    const bestFree=(i:number)=>{
+        let best=-1,score=Infinity;
+        for(const t of choices[i]) {
+            if(blockers(i,t).length) continue;
+            const value=cost(i,t);
+            if(value<score) {best=t;score=value;}
+        }
+        return best;
+    };
+    // Evaluate only the selected gap. Undo each trial before scoring the next.
+    let fix:LessonMove[]=[];
+    if(target!==undefined && !conflicts.length) {
+        const direct=bestFree(target);
+        if(direct>=0) fix=[[target,-1,direct]];
+        else {
+            let bestScore=Infinity;
+            for(const t of choices[target]) {
+                const displaced=blockers(target,t);
+                if(displaced.length>2 || displaced.some(j=>locked.has(j))) continue;
+                if(fix.length && displaced.length+1>fix.length) continue;
+                const orders=displaced.length===2 ? [displaced,[...displaced].reverse()] : [displaced];
+                for(const order of orders) {
+                    const trial:LessonMove[]=[[target,-1,t]];
+                    displaced.forEach(j=>place(j,-1));
+                    place(target,t);
+                    let score=cost(target,t);
+                    for(const j of order) {
+                        const to=bestFree(j);
+                        if(to<0) break;
+                        score+=cost(j,to);
+                        trial.push([j,existing[j],to]);
+                        place(j,to);
+                    }
+                    if(trial.length===order.length+1 && (!fix.length || trial.length<fix.length || score<bestScore)) {
+                        fix=trial;
+                        bestScore=score;
+                    }
+                    place(target,-1);
+                    displaced.forEach(j=>place(j,existing[j]));
+                }
+            }
+        }
+    }
     const original=[...times];
     if(fill) {
         if(optimise) times.forEach((t,i)=>{if(t>=0 && !locked.has(i)) place(i,-1);});
         const queue=lessons.map((_,i)=>i).filter(i=>times[i]<0)
             .sort((a,b)=>choices[a].length-choices[b].length || loads[b]-loads[a] || lessons[a].occurrence-lessons[b].occurrence);
-        const bestFree=(i:number)=>{
-            let best=-1,score=Infinity;
-            for(const t of choices[i]) {
-                if(blockers(i,t).length) continue;
-                const value=cost(i,t);
-                if(value<score) {best=t;score=value;}
-            }
-            return best;
-        };
         for(const i of queue) {
             const t=bestFree(i);
             if(t>=0) place(i,t);
@@ -150,5 +196,5 @@ export function timetable(lessons:Lesson[], existing:number[], blocked:Bookings,
             if(times.filter(t=>t<0).length>original.filter(t=>t<0).length) times.splice(0,times.length,...original);
         }
     }
-    return {times,conflicts,missing:times.filter(t=>t<0).length};
+    return {fix,times,conflicts,missing:times.filter(t=>t<0).length};
 }

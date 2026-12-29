@@ -22,7 +22,8 @@ test('returns to the original unscheduled lesson after freeing a conflicting per
                     const [times, setTimes] = useState([-1, choices[0]]);
                     return <PhaseTimetable data={data} editable ready busy={false}
                         schedule={{ times, generated:true, rules:defaults, blocked:[], pinned:[] }}
-                        change={(action, index, time) => {
+                        change={(action, index, time, fix) => {
+                            if (action === 'fix') setTimes(times.map((t,i) => fix.find(([j])=>j===i)?.[2] ?? t));
                             if (action === 'move') setTimes(times.map((t,i) => i === index ? time : t));
                         }}/>;
                 }
@@ -43,7 +44,9 @@ test('returns to the original unscheduled lesson after freeing a conflicting per
     await back.click();
     await expect(move).toBeFocused();
     await expect(move).toHaveValue('-1');
-    await move.selectOption(blocked!);
+    await expect(page.getByText('No other lessons move')).toBeVisible();
+    await page.getByRole('button', { name: 'Apply fix' }).click();
+    await expect(page.getByRole('button', { name: 'Apply fix' })).toHaveCount(0);
     await expect(page.getByText('2 of 2 periods scheduled')).toBeVisible();
     await expect(page.getByRole('region', { name: 'Outstanding items' })).toHaveCount(0);
 });
