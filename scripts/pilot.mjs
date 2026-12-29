@@ -12,12 +12,19 @@ const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'));
 const bundle = await build({ entryPoints:[config.main], bundle:true, format:'esm', write:false, logLevel:'error' });
 const storage = mkdtempSync(join(tmpdir(),'smt-pilot-'));
 const users = new Set(['admin','teacher','lead','other','visitor']);
+let queued = {id:crypto.randomUUID(),code:'TS',name:'Test Staff',email:'test@example.org'};
+const outcomes=[];
 const options = convertV4MiniflareOptions({
     modules:true, script:bundle.outputFiles[0].text,
     compatibilityDate:config.compatibility_date, compatibilityFlags:config.compatibility_flags,
     durableObjects:{SENIOR_PLAN:{className:'SeniorPhasePlan',useSQLite:true}},
     bindings:{SUPERADMIN_EMAIL:'admin@example.org'},
     outboundService:async req => {
+        if (new URL(req.url).pathname === '/rest/v1/sandbox_teacher_import') {
+            assert.equal(req.headers.get('authorization'),'Bearer pilot.admin.fixture');
+            if(req.method==='PATCH') outcomes.push((await req.json()).outcome);
+            return Response.json([queued]);
+        }
         if (new URL(req.url).pathname !== '/functions/v1/teacher-access') return new Response(null,{status:503});
         const name = req.headers.get('authorization')?.split('.')[1];
         return Response.json(users.has(name) ? {email:name+'@example.org',admin:name==='admin'} : {error:'revoked'});
@@ -115,6 +122,24 @@ try {
     await call('teacher',workspace,403);
     assert.equal((await call('teacher',session)).staff.code,'teacher');
     console.log('Passed: fresh-store roster, phase permissions and workspace recovery');
+    // Local Worker only. Exercise the sandbox-only path using synthetic auth and storage.
+    const exchange = async role=>{
+        const host='https://smt.ylaher.workers.dev';
+        const result=await runtime.dispatchFetch(host+session,{method:'POST',headers:{Origin:host,'X-SMT-Session':'pilot.'+role+'.fixture'}});
+        assert.equal(result.status,200);
+        await result.text();
+    };
+    await exchange('teacher');
+    assert.equal(outcomes.length,0);
+    await exchange('admin');
+    await exchange('admin');
+    queued={...queued,id:crypto.randomUUID(),email:'elsewhere@example.org'};
+    await exchange('admin');
+    assert.deepEqual(outcomes,['saved','saved','conflict']);
+    const active = await call('admin',setup+'?view=active');
+    assert.deepEqual(active.data.teachers.filter(t=>t.Code==='TS').map(t=>t.Email),['test@example.org']);
+    await call('lead',setup+'?view=active',403);
+    console.log('Passed: admin-only roster import, retry, duplicate protection and private staff emails');
     users.delete('teacher');
     await call('teacher',session,403);
     await call('admin',session,200,undefined,'DELETE');

@@ -1,3 +1,4 @@
+import {runImport,saveTeacher} from './teacherImport';
 import { academicArchive } from "./academicArchive";
 import { publishedWeek } from './publishedWeek';
 import { schoolWorkspace } from './schoolWorkspace';
@@ -95,6 +96,9 @@ export class SeniorPhasePlan {
             }, request.method === 'PUT' ? await request.text() : undefined);
         }
         // Internal Durable Object call only. The public router never forwards this path.
+        if (pathname === '/internal/teacher-import' && request.method==='POST' && request.headers.get('X-Smt-Admin')==='1') {
+            return new Response(await saveTeacher(this.state.storage, await request.json()));
+        }
         if (pathname === '/internal/school-workspace') {
             const email = request.headers.get('X-Smt-Email');
             const setup = url.searchParams.get('setup') || defaultSetupId;
@@ -221,7 +225,7 @@ export class SeniorPhasePlan {
                 const phases = ledPhases(normalized.data, request.headers.get('X-Smt-Email') || '');
                 return respond(phaseData(metadata, normalized, phases.map(p => p.Code)));
             }
-            return respond(view === 'active' ? sharedActiveSetup(metadata, record, true) : normalizeAcademicSetup(record));
+            return respond(view === 'active' ? sharedActiveSetup(metadata, record, true, true) : normalizeAcademicSetup(record));
         }
         const body = await request.json().catch(() => undefined);
         if (view === 'apply-growth') {
@@ -244,7 +248,7 @@ export class SeniorPhasePlan {
                     const updated: Setup2027 = { ...current, data, version,
                         audit: [{ version, at: new Date().toISOString(), action: 'Saved' as const }, ...current.audit].slice(0, 25) };
                     await transaction.put(key, updated);
-                    return respond(sharedActiveSetup(destination, updated, true));
+                    return respond(sharedActiveSetup(destination, updated, true, true));
                 } catch (error) {
                     return respond({ error: error instanceof Error ? error.message : 'Could not apply learner growth.' }, 400);
                 }
@@ -275,7 +279,7 @@ export class SeniorPhasePlan {
                         audit: [{ version, at, action: 'Saved' as const }, ...current.audit].slice(0, 25),
                     };
                     await transaction.put(key, updated);
-                    return respond(sharedActiveSetup(metadata, updated, true));
+                    return respond(sharedActiveSetup(metadata, updated, true, true));
                 } catch (cause) {
                     return respond({ error: cause instanceof Error ? cause.message : 'The allocations could not be saved.' }, 400);
                 }
@@ -402,7 +406,19 @@ export default {
         }
 
         const identity = await teacherSession(request, sessionRequest, env.SUPERADMIN_EMAIL);
-        if (identity instanceof Response) return identity;
+        if (identity instanceof Response) {
+            if (sessionRequest && request.method==='POST' && identity.ok && url.hostname==='smt.ylaher.workers.dev'
+                && (await identity.clone().json()).admin===true) {
+                await runImport(request.headers.get('X-SMT-Session')!, async body=>{
+                    const roster = env.SENIOR_PLAN.get(env.SENIOR_PLAN.idFromName('academic-setup-2027'));
+                    const result = await roster.fetch(new URL('/internal/teacher-import',url).href,
+                        {method:'POST',headers:{'X-Smt-Admin':'1'},body});
+                    if (!result.ok) throw new Error('Import failed');
+                    return result.text();
+                }).catch(()=>console.warn('Sandbox teacher import deferred'));
+            }
+            return identity;
+        }
 
         const phaseRequest = setup2027Request && url.searchParams.get('view') === 'phase-workflow';
         let staff: StaffAccess | undefined;

@@ -158,8 +158,8 @@ export function academicPortalData(active: ActiveSetup, tenantId: string, existi
         teacherIds.set(row.Code, id);
         const status = Object.values(EmploymentStatus).find(value => value.toLowerCase() === row.Status?.toLowerCase());
         return {
-            email: '', avatarUrl: '', startDate: '', markingTasks: 0, slas: { messageResponse: 0, markingTurnaround: 0 },
-            ...existing, id, fullName: row.Name, employeeCode: row.Code, positionId: row.Position,
+            avatarUrl: '', startDate: '', markingTasks: 0, slas: { messageResponse: 0, markingTurnaround: 0 },
+            ...existing, email: row.Email?.trim() ?? '', id, fullName: row.Name, employeeCode: row.Code, positionId: row.Position,
             employmentStatus: status ?? (/^inactive$/i.test(row.Status ?? '') ? EmploymentStatus.Exited : EmploymentStatus.Permanent),
             specialties: splitValues(row.TeachingSubjects).map(subjectId), maxPeriodsByMode: Object.fromEntries(periodLimits(row.MaxPeriods)),
             maxLearners: Math.min(teacherLearnerLimit(row.MaxLearners) ?? 0, Number.MAX_SAFE_INTEGER), tenantIds: [tenantId],

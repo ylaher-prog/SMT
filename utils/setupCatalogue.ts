@@ -201,7 +201,7 @@ export function readLocalSetup(metadata: SetupMetadata): Setup2027 {
 
 export interface ActiveSetup { phaseHead?: boolean; metadata: SetupMetadata; version?: number; data?: SetupData }
 
-export function sharedActiveSetup(metadata: SetupMetadata, record: Setup2027, showEmpty = false): ActiveSetup {
+export function sharedActiveSetup(metadata: SetupMetadata, record: Setup2027, showEmpty = false, includeEmail = false): ActiveSetup {
     if (!showEmpty && metadata.id === defaultSetupId && !record.version) return { metadata };
     const data = normalizeAcademicSetup(record).data;
     return {
@@ -210,6 +210,7 @@ export function sharedActiveSetup(metadata: SetupMetadata, record: Setup2027, sh
             ...data,
             teachers: data.teachers.map(row => ({
                 Code: row.Code, Name: row.Name, Position: row.Position, Status: row.Status,
+                ...(includeEmail ? {Email: row.Email ?? ''} : {}),
                 Phases: row.Phases, Programmes: row.Programmes, TeachingSubjects: row.TeachingSubjects, HeadDepartments: row.HeadDepartments, Departments: row.Departments,
                 MaxLearners: row.MaxLearners, MaxPeriods: row.MaxPeriods,
             })),
