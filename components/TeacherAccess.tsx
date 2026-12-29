@@ -135,14 +135,14 @@ export function TeacherAccess({teachers,tenant}:{teachers:Teacher[],tenant:strin
   for (const {teacher} of rows) {
     if (!profiles.has(teacher.id) && teacher.tenantIds.includes(tenant)) entries.push(teacher.id)
   }
-  const people = entries.filter(id=>!roster.get(id)?.administrator).map(id=>{
+  // Exclude the retired demo profile, independent of the email on a new teacher record.
+  const people = entries.filter(id=>id!=='smt-01' && !roster.get(id)?.administrator).map(id=>{
     const row = roster.get(id)
     const current = profiles.get(id)
     const teacher = row?.enabled || !current ? row!.teacher : current
     const email = teacher.email?.trim().toLowerCase()
     const status:Status = row?.enabled ? 'Approved' : row ? 'Revoked' : 'Pending'
-    const reason = id==='smt-01' || email==='aisha.ahmed@qurtubaonline.co.za' ? 'Sample record · invitations disabled'
-      : !current ? 'No matching teacher in this setup'
+    const reason = !current ? 'No matching teacher in this setup'
       : current.employmentStatus==='Exited' ? 'Employment ended'
       : !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? 'Add a valid email in Academic Setup'
       : row?.enabled && email!==current.email?.trim().toLowerCase() ? 'Email changed · revoke before approving again'
@@ -186,28 +186,28 @@ export function TeacherAccess({teachers,tenant}:{teachers:Teacher[],tenant:strin
       const count = bulk ? ' ('+targets.length+')' : ''
       const disabled = busy || !targets.length || (action!=='revoke' && targets.some(t=>t.reason))
       return <button type="button" disabled={disabled} onClick={()=>void act(action,targets)}
-        className={'rounded-lg border px-3 py-2 font-semibold disabled:opacity-40 '+(action==='revoke'?'border-red-200 text-red-700':'bg-emerald-900 text-white')}>
+        className={'rounded-md border px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 '+(action==='revoke'?'border-red-200 text-red-700 dark:border-red-800 dark:text-red-300':'border-transparent bg-brand-primary text-white hover:brightness-110')}>
         {labels[action]}{bulk && all?' all':''}{count}
       </button>
     }
     return <div className="flex flex-wrap gap-2">{tab==='Approved'?<>{button('resend')}{button('revoke')}</>:button('approve')}</div>
   }
-  return <section className="rounded-xl bg-white p-5 text-sm text-slate-900">
-    <button className="float-right underline" disabled={busy} onClick={()=>void signOut()}>Sign out</button>
-    <h2 className="text-xl font-bold">User access</h2>
-    <p className="mt-1 text-slate-600">Administrator · {access.teacher.email}</p>
-    <p className="my-3">Use the email saved on each active teacher in Academic Setup. Approval sends a sign-in link. Revoke access before changing an approved email or role.</p>
-    <div className="flex flex-wrap gap-2 border-b">
+  return <section className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-brand-text-dark dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 sm:p-5">
+    <button className="float-right font-semibold text-brand-primary hover:underline dark:text-rose-300" disabled={busy} onClick={()=>void signOut()}>Sign out</button>
+    <h2 className="text-lg font-semibold">User access</h2>
+    <p className="mt-1 text-brand-text-light dark:text-slate-300">Administrator · {access.teacher.email}</p>
+    <p className="my-3 text-brand-text-light dark:text-slate-300">Use the email saved on each active teacher in Academic Setup. Approval sends a sign-in link. Revoke access before changing an approved email or role.</p>
+    <div className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-700">
       {tabs.map(status=><button type="button" key={status} aria-pressed={tab===status} disabled={busy}
-        className={'border-b-2 px-3 py-3 font-semibold '+(tab===status?'border-emerald-800 text-emerald-900':'border-transparent text-slate-500')}
+        className={'border-b-2 px-3 py-3 text-[0.925rem] font-semibold transition-colors '+(tab===status?'border-brand-primary text-brand-primary dark:border-rose-400 dark:text-rose-300':'border-transparent text-slate-600 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white')}
         onClick={()=>{setTab(status);setSelected([]);setQuery('')}}>{status} ({people.filter(p=>p.status===status).length})</button>)}
     </div>
-    {tab==='Revoked' && <p className="mt-3 text-slate-600">Reapprove a teacher to restore access and send a new sign-in link to their current school email. Their record will return to Approved.</p>}
+    {tab==='Revoked' && <p className="mt-3 text-brand-text-light dark:text-slate-300">Reapprove a teacher to restore access and send a new sign-in link to their current school email. Their record will return to Approved.</p>}
     <input type="search" disabled={busy} aria-label="Search teachers" placeholder="Search name or email" value={query}
-      onChange={e=>{setQuery(e.target.value);setSelected([])}} className="my-3 w-full rounded-lg border p-3"/>
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 p-3">
+      onChange={e=>{setQuery(e.target.value);setSelected([])}} className="my-3 w-full rounded-md border border-slate-200 bg-white px-3 py-2 focus-visible:outline-brand-primary dark:border-slate-700 dark:bg-slate-800 dark:text-white"/>
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 p-3 dark:bg-slate-800">
       <label className="flex items-center gap-2 font-medium">
-        <input type="checkbox" checked={all} disabled={busy || !eligible.length}
+        <input className="h-4 w-4 accent-brand-primary" type="checkbox" checked={all} disabled={busy || !eligible.length}
           ref={el=>{if(el) el.indeterminate=chosen.length>0 && !all}}
           onChange={()=>setSelected(all?[]:eligible.map(p=>p.key))}/>
         Select all ({eligible.length}) · {chosen.length} selected
@@ -215,16 +215,16 @@ export function TeacherAccess({teachers,tenant}:{teachers:Teacher[],tenant:strin
       {actions(chosen,true)}
     </div>
     <p role="status" className="my-3 font-medium">{message}</p>
-    {errors.length>0 && <details open className="text-red-800"><summary>{errors.length} need attention</summary>
+    {errors.length>0 && <details open className="text-red-800 dark:text-red-300"><summary>{errors.length} need attention</summary>
       {errors.map((error,i)=><p key={i}>{error}</p>)}</details>}
     {!visible.length && <p className="py-6 text-center text-slate-500">No matching teachers in {tab}.</p>}
     {visible.map(entry=>{
       const {teacher,reason,key} = entry
-      return <div key={key} className="flex flex-wrap items-center gap-3 border-t py-4">
-        <input type="checkbox" aria-label={'Select '+teacher.fullName} disabled={busy || (!!reason && tab!=='Approved')}
+      return <div key={key} className="flex flex-wrap items-center gap-3 border-t border-slate-200 py-3 dark:border-slate-700">
+        <input className="h-4 w-4 accent-brand-primary" type="checkbox" aria-label={'Select '+teacher.fullName} disabled={busy || (!!reason && tab!=='Approved')}
           checked={chosen.includes(entry)} onChange={()=>setSelected(ids=>ids.includes(key)?ids.filter(id=>id!==key):[...ids,key])}/>
-        <div className="mr-auto min-w-0 break-words"><strong>{teacher.fullName}</strong><div>{teacher.email || 'No email'}</div>
-          {reason && <div className="text-amber-800">{reason}</div>}</div>
+        <div className="mr-auto min-w-0 break-words"><strong>{teacher.fullName}</strong><div className="text-brand-text-light dark:text-slate-300">{teacher.email || 'No email'}</div>
+          {reason && <div className="text-amber-800 dark:text-amber-300">{reason}</div>}</div>
         {actions([entry])}
       </div>
     })}

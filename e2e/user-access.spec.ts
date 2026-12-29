@@ -10,7 +10,7 @@ test('bulk staff actions respect status, search, sample records and partial fail
       import {supabase} from './lib/supabase'
       const make = id=>({id,fullName:id,email:id+'@example.org',tenantIds:['school'],positionId:'staff'})
       const teacher = make('admin')
-      const teachers = [make('Ada'),make('Ava'),{...make('Ben'),email:''}]
+      const teachers = [make('smt-01'),make('Ada'),make('Ava'),{...make('Ben'),email:''}]
       const roster = [{teacher,administrator:true,enabled:true},{teacher:make('smt-01'),enabled:false}]
       window.actions=[]
       supabase.auth.initialize=async()=>({})
@@ -53,15 +53,15 @@ test('bulk staff actions respect status, search, sample records and partial fail
   await expect(page.getByText(/Ada — Email failed/)).toBeVisible()
   await select()
   await click(/Revoke all/)
-  await click(/Revoked \(3\)/)
-  await expect(page.getByLabel('Select smt-01')).toBeDisabled()
+  await click(/Revoked \(2\)/)
+  await expect(page.getByLabel('Select smt-01')).toHaveCount(0)
   await select()
   await expect(page.getByLabel('Select Ava')).toBeChecked()
   await click(/Reapprove & invite all/)
   await click(/Approved \(2\)/)
   await page.getByRole('searchbox').fill('Ada')
   await click(/^Revoke$/)
-  await click(/Revoked \(2\)/)
+  await click(/Revoked \(1\)/)
   await page.getByRole('searchbox').fill('Ada')
   await click(/^Reapprove & invite$/)
   await click(/Approved \(2\)/)
