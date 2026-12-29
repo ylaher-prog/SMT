@@ -114,7 +114,6 @@ export function SignIn({children}:{children:(identity:Identity)=>React.ReactNode
 const tabs = ['Pending','Approved','Revoked'] as const
 type Status = typeof tabs[number]
 type Action = 'approve' | 'resend' | 'revoke'
-const labels = {approve:'Approve & invite', resend:'Reinvite', revoke:'Revoke'}
 
 export function TeacherAccess({teachers,tenant}:{teachers:Teacher[],tenant:string}) {
   const access = useAccess()
@@ -123,6 +122,7 @@ export function TeacherAccess({teachers,tenant}:{teachers:Teacher[],tenant:strin
   const [message,setMessage] = useState('')
   const [errors,setErrors] = useState<string[]>([])
   const [tab,setTab] = useState<Status>('Pending')
+  const labels = {approve:tab==='Revoked'?'Reapprove & invite':'Approve & invite', resend:'Reinvite', revoke:'Revoke'}
   const [query,setQuery] = useState('')
   const [selected,setSelected] = useState<string[]>([])
   useEffect(()=>setRows(access?.roster || []),[access])
@@ -202,6 +202,7 @@ export function TeacherAccess({teachers,tenant}:{teachers:Teacher[],tenant:strin
         className={'border-b-2 px-3 py-3 font-semibold '+(tab===status?'border-emerald-800 text-emerald-900':'border-transparent text-slate-500')}
         onClick={()=>{setTab(status);setSelected([]);setQuery('')}}>{status} ({people.filter(p=>p.status===status).length})</button>)}
     </div>
+    {tab==='Revoked' && <p className="mt-3 text-slate-600">Reapprove a teacher to restore access and send a new sign-in link to their current school email. Their record will return to Approved.</p>}
     <input type="search" disabled={busy} aria-label="Search teachers" placeholder="Search name or email" value={query}
       onChange={e=>{setQuery(e.target.value);setSelected([])}} className="my-3 w-full rounded-lg border p-3"/>
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 p-3">

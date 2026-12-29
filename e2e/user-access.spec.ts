@@ -18,7 +18,11 @@ test('bulk staff actions respect status, search, sample records and partial fail
       const invoke=async(_, {body})=>{
         if(body.action==='session') return {data:{admin:true,teacher,roster:structuredClone(roster)}}
         window.actions.push(body.action+' '+body.id)
-        if(body.action==='approve') roster.push({teacher:body.teacher,enabled:true})
+        if(body.action==='approve') {
+          const existing=roster.find(r=>r.teacher.id===body.id)
+          if(existing) Object.assign(existing,{teacher:body.teacher,enabled:true})
+          else roster.push({teacher:body.teacher,enabled:true})
+        }
         if(body.action==='revoke') roster.find(r=>r.teacher.id===body.id).enabled=false
         if(body.action==='resend' && body.id==='Ada') return {data:{error:'Email failed'}}
         return {data:{ok:true}}
@@ -53,5 +57,15 @@ test('bulk staff actions respect status, search, sample records and partial fail
   await expect(page.getByLabel('Select smt-01')).toBeDisabled()
   await select()
   await expect(page.getByLabel('Select Ava')).toBeChecked()
-  expect(await page.evaluate(()=>(window as any).actions)).toEqual(['approve Ada','approve Ava','resend Ada','resend Ava','revoke Ada','revoke Ava'])
+  await click(/Reapprove & invite all/)
+  await click(/Approved \(2\)/)
+  await page.getByRole('searchbox').fill('Ada')
+  await click(/^Revoke$/)
+  await click(/Revoked \(2\)/)
+  await page.getByRole('searchbox').fill('Ada')
+  await click(/^Reapprove & invite$/)
+  await click(/Approved \(2\)/)
+  await expect(page.getByLabel('Select Ada')).toBeVisible()
+  await expect(page.getByLabel('Select Ava')).toBeVisible()
+  expect(await page.evaluate(()=>(window as any).actions)).toEqual(['approve Ada','approve Ava','resend Ada','resend Ava','revoke Ada','revoke Ava','approve Ada','approve Ava','revoke Ada','approve Ada'])
 })
