@@ -27,7 +27,7 @@ On Codex Cloud, use the installed browser with `PLAYWRIGHT_CHROMIUM_EXECUTABLE_P
 
 Cloudflare Workers Builds publishes the `sandbox` branch to one stable sandbox URL. Vite outputs the site to `dist/`, which Wrangler uploads as static assets.
 
-In Cloudflare **Workers & Pages**, open the existing Worker named `smt`. Enable Zero Trust and open the Worker's **Access** tab. Protect **All traffic** and set an allow policy for invited tester emails with **One-time PIN** as the login method. Check the sign-in prompt on the Worker URL before directing builds from `sandbox` to it.
+Supabase handles hosted sign-in. After verifying the new Worker deployment, disable Cloudflare Access only for the SMT workers.dev hostname. The root sign-in page is public. The Worker checks Supabase on protected requests.
 
 In the Worker's **Settings → Builds**, select the connected `ylaher-prog/SMT` repository and use these build settings:
 
@@ -53,9 +53,9 @@ The shared setup uses the same Cloudflare storage and Super Admin permissions as
 
 On the Cloudflare sandbox, the Super Admin can use **Allocations → Senior Phase → Save shared plan** to save the 2026 sample assignments. The legacy shared plan is restricted to the Super Admin. Phase heads use the active setup’s allocation workflow. **Open latest plan** reloads the current shared version. If someone saves a newer version, SMT keeps your unsaved edits on screen and asks you to reopen the plan before you can save again. If a shared plan already exists, opening it takes precedence over any earlier browser-only sample plan.
 
-Cloudflare creates the plan’s SQLite-backed Durable Object during deployment from the migration in `wrangler.jsonc`. The API verifies the Cloudflare Access identity for the SMT application using the configured public issuer and audience. Keep the Worker’s **All traffic** Access policy enabled and update the issuer and audience if the Access application is replaced. The shared plan uses the saved 2026 Senior Phase classes and subjects, with the built-in sandbox teachers.
+Cloudflare creates the plan’s SQLite-backed Durable Object during deployment from the migration in `wrangler.jsonc`. Only the verified Super Admin can save the shared plan.
 
-In Cloudflare **Workers & Pages → smt → Settings → Variables and secrets**, add `SUPERADMIN_EMAIL` as a secret containing the designated administrator’s Cloudflare sign-in email. SMT checks the verified email before loading Settings or accepting any shared-plan save. When the secret is absent, nobody receives management access. The administrator also needs an enabled Supabase administrator profile.
+Keep `SUPERADMIN_EMAIL` set to the designated administrator’s approved Supabase email in Worker settings. The verified email must match this value and the account must have an enabled administrator profile.
 
 ### Future production release
 
@@ -83,21 +83,21 @@ Revenue compares adjacent planning years. For each matched cohort, the learner e
 
 ### Hosted teacher sign-in
 
-Cloudflare Access protects the sandbox. After passing Access, use the same email for Supabase sign-in. Set the Supabase Site URL and redirect allowlist to https://smt.ylaher.workers.dev/ and keep email confirmation enabled. The administrator must match SUPERADMIN_EMAIL and an enabled administrator in teacher_access. In Settings → User Access, approve a teacher with a verified destination address. Ensure that address also has Cloudflare Access permission. Revoke access before changing or deleting an approved profile.
+Set the Supabase Site URL and redirect allowlist to https://smt.ylaher.workers.dev/ and keep email confirmation enabled. In Settings → User Access, approve a teacher with a matching active staff record. Revoke access before changing or deleting an approved profile. Use Resend for an existing approved account.
 
-The dedicated SMT Supabase project uses the migrations in supabase/migrations and the teacher-access Edge Function. The function verifies every caller with auth.getUser. Deploy it with the gateway JWT check disabled to support Supabase asymmetric signing keys. The Worker checks both identities on each API request. Only the public project URL and publishable key belong in utils/smtProject.ts.
+The dedicated SMT Supabase project uses the migrations in supabase/migrations and the teacher-access Edge Function. The function verifies every caller with auth.getUser. Deploy it with the gateway JWT check disabled to support Supabase asymmetric signing keys. The Worker checks current Supabase approval on each API request. Only the public project URL and publishable key belong in utils/smtProject.ts.
 
 
 ### Hosted access checks before inviting staff
 
-Keep the whole Worker behind Cloudflare Access. The configured administrator can initialise the roster without an academic staff record, provided Supabase also recognises the account as an enabled administrator.
+The configured administrator can initialise the roster without an academic staff record.
 
-1. In the active academic setup give each staff member a unique code, an email matching both sign-ins and an employment status. Permanent, Part Time, Locum, Contract, Active and Probation are recognised. Blank or unrecognised status, on leave, inactive, exited and ambiguous records are denied. Switching setups changes the active roster.
+1. In the active academic setup give each staff member a unique code, an email matching the approved Supabase address and an employment status. Permanent, Part Time, Locum, Contract, Active and Probation are recognised. Blank or unrecognised status, on leave, inactive, exited and ambiguous records are denied. Switching setups changes the active roster.
 2. Confirm that approved ordinary staff see only their verified account and any granted Learner Analytics link. Management screens and legacy personal workspace endpoints are restricted to the Super Admin. Existing stored workspaces remain intact.
 3. Assign each phase head an eligible position and the appropriate phase Lead code. Verify the phase allocation workflow with two heads from different phases and confirm independent administrator approval.
-4. Check an unapproved account, an email mismatch, revocation and sign-out on separate browsers. Sign out in the profile menu or staff header. This requests Worker session deletion, Supabase local sign-out and Cloudflare Access logout. It does not clear IndexedDB or sign out the upstream identity provider.
+4. Check an unapproved account, an email mismatch, revocation and sign-out on separate browsers. Sign out in the profile menu or staff header. This requests Worker session deletion and Supabase local sign-out. It does not clear IndexedDB or sign out the upstream identity provider.
 5. Recheck analytics permissions with a separate granted account. If starting at a protected deep link, sign in through the SMT home page first.
 
-The portal rechecks the session on focus and every minute. The Worker verifies both identities on protected requests. The local development server retains the sample user for synthetic testing.
+The portal rechecks the session on focus and every minute. The Worker verifies current Supabase approval on protected requests. The local development server retains the sample user for synthetic testing.
 
 See [Operational acceptance and recovery](docs/release-checks.md) for school workspace ownership, backups and production rehearsal.

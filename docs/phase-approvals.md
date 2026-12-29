@@ -1,12 +1,12 @@
 # Phase allocation approvals
 
-The hosted sandbox identifies phase heads by their verified Cloudflare Access email, active staff record and phase lead code. Configure these in Academic Setup. The configured Super Admin reviews each phase as SMT. Tentative and final releases require separate requests and decisions.
+The hosted sandbox identifies phase heads by their verified Supabase email, active staff record and phase lead code. Configure these in Academic Setup. The configured Super Admin reviews each phase as SMT. Tentative and final releases require separate requests and decisions.
 
 ## Setup
 
-Use the hosted sandbox with Cloudflare Access. Local Vite uses the existing sample allocations because it has no verified identities or shared approval storage.
+Use the hosted sandbox with Supabase sign-in. Local Vite uses the existing sample allocations because it has no verified identities or shared approval storage.
 
-1. Give each PH a unique staff email matching their Access sign-in. Enable phase leadership on their position and select them as Lead in Phases.
+1. Give each PH a unique staff email matching their Supabase sign-in. Enable phase leadership on their position and select them as Lead in Phases.
 2. Set explicit phase memberships for staff, including subject heads. Link each subject to a department and assign its head using HeadDepartments. Resolve any overlapping programme ownership before editing.
 3. Set SUPERADMIN_EMAIL to an independent SMT reviewer. Reviewers use Allocations and the phase selector to find pending requests. The review queue is in the portal.
 4. For email, configure the Worker secret RESEND_API_KEY and set ALLOCATION_FROM to a sender verified in Resend. Without these settings, sending stays disabled. A release sends one message per assigned teacher, copying the PH and relevant phase department heads. The batch limit is 100 teachers. Each email includes groups, subjects, modes and that teacher’s own weekly schedule.

@@ -11,10 +11,6 @@
     "binding": "ASSETS",
     "run_worker_first": ["/api/planning-insights", "/api/allocations/senior-phase", "/api/academic-setup", "/api/academic-setup/2027", "/api/academic-colours", "/api/session", "/api/workspace", "/admin-assets/*", "/learner-analytics", "/learner-analytics/", "/learner-analytics/access", "/learner-analytics/access/", "/learner-assets/*", "/api/learner-analytics", "/api/learner-analytics/access"]
   },
-  "vars": {
-    "ACCESS_ISSUER": "https://aged-sun-f5ad.cloudflareaccess.com",
-    "ACCESS_AUDIENCE": "77561981e48f96f55a40230d315c110b5b368e133010d745d5ea5875c52367fb"
-  },
   "durable_objects": {
     "bindings": [{ "name": "SENIOR_PLAN", "class_name": "SeniorPhasePlan" }]
   },

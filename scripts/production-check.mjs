@@ -7,17 +7,15 @@ import { join } from 'node:path';
 const rehearsal = process.argv.includes('--rehearse');
 const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'));
 const values = rehearsal ? {
-    SITE: 'https://school.example.invalid', ACCESS_ISSUER: 'https://rehearsal.cloudflareaccess.com',
-    ACCESS_AUDIENCE: '0'.repeat(64), PROJECT: 'x'.repeat(20), KEY:'sb_publishable_rehearsal_only',
-} : Object.fromEntries(['SITE','ACCESS_ISSUER','ACCESS_AUDIENCE','PROJECT','KEY'].map(k => [k,process.env['SMT_PROD_'+k] || '']));
-const { SITE, ACCESS_ISSUER, ACCESS_AUDIENCE, PROJECT, KEY } = values;
+    SITE: 'https://school.example.invalid',
+    PROJECT: 'x'.repeat(20), KEY:'sb_publishable_rehearsal_only',
+} : Object.fromEntries(['SITE','PROJECT','KEY'].map(k => [k,process.env['SMT_PROD_'+k] || '']));
+const { SITE, PROJECT, KEY } = values;
 const sandbox = readFileSync('utils/smtProject.ts','utf8');
 if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}$/.test(SITE) || SITE.endsWith('.workers.dev') ||
-    !/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(ACCESS_ISSUER) ||
-    !/^[a-f0-9]{64}$/.test(ACCESS_AUDIENCE) || ACCESS_AUDIENCE === config.vars.ACCESS_AUDIENCE ||
     !/^[a-z0-9]{20}$/.test(PROJECT) || sandbox.includes(PROJECT) ||
     !/^sb_publishable_[A-Za-z0-9_-]+$/.test(KEY) || sandbox.includes(KEY)) {
-    throw Error('Provide a separate production site, Access issuer and audience, Supabase project reference and publishable key.');
+    throw Error('Provide a separate production site, Supabase project reference and publishable key.');
 }
 const root = mkdtempSync(join(tmpdir(),'smt-release-'));
 const sha = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
@@ -33,7 +31,7 @@ output(fn,readFileSync(join(dir,fn),'utf8').replaceAll('https://smt.ylaher.worke
 config.name = 'smt-production';
 config.workers_dev = false;
 config.preview_urls = false;
-config.vars = { ACCESS_ISSUER, ACCESS_AUDIENCE, RELEASE_SHA:sha };
+config.vars = { RELEASE_SHA:sha };
 config.observability = { enabled:true, logs:{enabled:true,invocation_logs:false} };
 config.assets.run_worker_first = true;
 output('wrangler.jsonc',JSON.stringify(config,null,2));
