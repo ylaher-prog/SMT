@@ -99,3 +99,5 @@ Keep the whole Worker behind Cloudflare Access. The configured administrator can
 5. Recheck analytics permissions with a separate granted account. If starting at a protected deep link, sign in through the SMT home page first.
 
 The portal rechecks the session on focus and every minute. The Worker verifies both identities on protected requests. The local development server retains the sample user for synthetic testing.
+
+See [Operational acceptance and recovery](docs/release-checks.md) for school workspace ownership, backups and production rehearsal.

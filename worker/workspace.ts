@@ -1,3 +1,4 @@
+import { defaultSetupId } from '../utils/setupCatalogue';
 import type { DurableObjectStorage, Request as WorkerRequest } from '@cloudflare/workers-types';
 import { z } from 'zod';
 import { cloudWorkspaceLimit, workspaceSections, type CloudSections, type CloudVersions, type WorkspaceSection } from '../utils/workspaceCloud';
@@ -27,7 +28,9 @@ export async function workspaceRequest(storage: DurableObjectStorage, request: W
 
     if (request.method === 'GET') {
         const sections: CloudSections = {};
-        const date = new URL(request.url).searchParams.get('checkpoint');
+        const query = new URL(request.url).searchParams;
+        const setupId = query.get('setup') || defaultSetupId;
+        const date = query.get('checkpoint');
         if (date === 'list') return respond({ days: sql.exec<{day:string}>(
             'SELECT DISTINCT day FROM workspace_history ORDER BY day DESC').toArray().map(row => row.day) });
         if (date !== null) {
@@ -36,10 +39,10 @@ export async function workspaceRequest(storage: DurableObjectStorage, request: W
                 const section = sections[row.name] ??= { version:row.version, content:'' };
                 section.content += row.content;
             }
-            return Object.keys(sections).length ? respond({date, sections}) : respond({error:'Checkpoint unavailable.'},404);
+            return Object.keys(sections).length ? respond({setupId, date, sections}) : respond({error:'Checkpoint unavailable.'},404);
         }
         for (const row of metadata()) sections[row.name] = { version: row.version, content: readSection(row.name) };
-        return respond({ sections });
+        return respond({ setupId, sections });
     }
     const reader = request.body?.getReader();
     if (!reader) return respond({ error: 'Workspace changes are required.' }, 400);

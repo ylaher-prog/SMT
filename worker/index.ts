@@ -1,3 +1,4 @@
+import { academicArchive } from "./academicArchive";
 import { publishedWeek } from './publishedWeek';
 import { schoolWorkspace } from './schoolWorkspace';
 import { teacherSession } from './teacherSession';
@@ -221,6 +222,10 @@ export class SeniorPhasePlan {
         const id = query.get('id') ?? defaultSetupId;
         const catalogue = await this.state.storage.get<SetupCatalogue>(catalogueStorageKey) ?? initialCatalogue;
         if (request.method === 'GET') {
+            if (view === 'archive') {
+                if (request.headers.get('X-Smt-Admin') !== '1') return respond({},403);
+                return academicArchive(this.state.storage, id);
+            }
             if (view === 'staff-session') {
                 const email = request.headers.get('X-Smt-Email');
                 if (!email || !catalogue.setups.some(row => row.id === catalogue.activeId)) return respond(null);
