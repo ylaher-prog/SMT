@@ -111,41 +111,120 @@ export function SignIn({children}:{children:(identity:Identity)=>React.ReactNode
     retry={()=>{setChecking(true); retry(n=>n+1)}} switchAccount={signOut}/>
 }
 
+const tabs = ['Pending','Approved','Revoked'] as const
+type Status = typeof tabs[number]
+type Action = 'approve' | 'resend' | 'revoke'
+const labels = {approve:'Approve & invite', resend:'Reinvite', revoke:'Revoke'}
+
 export function TeacherAccess({teachers,tenant}:{teachers:Teacher[],tenant:string}) {
   const access = useAccess()
   const [rows,setRows] = useState(access?.roster || [])
   const [busy,setBusy] = useState(false)
   const [message,setMessage] = useState('')
+  const [errors,setErrors] = useState<string[]>([])
+  const [tab,setTab] = useState<Status>('Pending')
+  const [query,setQuery] = useState('')
+  const [selected,setSelected] = useState<string[]>([])
   useEffect(()=>setRows(access?.roster || []),[access])
+  useEffect(()=>{setSelected([]); setQuery(''); setMessage(''); setErrors([])},[tenant])
   if (!access?.admin) return null
-  const profiles = new Map<string,Teacher>()
-  for (const row of rows) if (row.teacher.tenantIds.includes(tenant)) profiles.set(row.teacher.id,row.teacher)
-  for (const teacher of teachers) profiles.set(teacher.id,teacher)
-  async function act(action:string,t:Teacher) {
-    if (action !== 'resend' && !window.confirm((action==='approve'?'Approve and invite ':'Revoke access for ')+t.email+'?')) return
-    setBusy(true)
-    try {
-      await request(action,t)
-      setMessage(action==='revoke'?'Access revoked.':'Invitation requested for '+t.email)
-    } catch(e) {setMessage(e instanceof TypeError ? 'Check your connection and retry access.' : (e as Error).message)}
-    finally {
-      try {setRows((await request('session')).roster)}
-      catch {setMessage('Refresh to verify access status.')}
-      setBusy(false)
-    }
+
+  const roster = new Map(rows.map(row=>[row.teacher.id,row]))
+  const profiles = new Map(teachers.map(t=>[t.id,t]))
+  const entries = teachers.map(teacher=>teacher.id)
+  for (const {teacher} of rows) {
+    if (!profiles.has(teacher.id) && teacher.tenantIds.includes(tenant)) entries.push(teacher.id)
   }
-  return <section className="p-5 text-slate-900 bg-white rounded-lg">
-    <button className="float-right underline" onClick={()=>void signOut()}>Sign out</button>
-    <h2 className="font-bold text-xl">User access</h2>
-    <p>Use the email on the active teacher record in Academic Setup. Approving a teacher sends a sign-in link. Revoke before changing the approved email or role.</p>
+  const people = entries.filter(id=>!roster.get(id)?.administrator).map(id=>{
+    const row = roster.get(id)
+    const current = profiles.get(id)
+    const teacher = row?.enabled || !current ? row!.teacher : current
+    const email = teacher.email?.trim().toLowerCase()
+    const status:Status = row?.enabled ? 'Approved' : row ? 'Revoked' : 'Pending'
+    const reason = id==='smt-01' || email==='aisha.ahmed@qurtubaonline.co.za' ? 'Sample record · invitations disabled'
+      : !current ? 'No matching teacher in this setup'
+      : current.employmentStatus==='Exited' ? 'Employment ended'
+      : !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? 'Add a valid email in Academic Setup'
+      : row?.enabled && email!==current.email?.trim().toLowerCase() ? 'Email changed · revoke before approving again'
+      : !teacher.fullName || !teacher.positionId || !teacher.tenantIds?.length ? 'Complete the teacher profile'
+      : ''
+    return {teacher,status,reason,key:JSON.stringify([tenant,id,status,email,teacher.positionId])}
+  }).sort((a,b)=>a.teacher.fullName.localeCompare(b.teacher.fullName))
+  type Entry = typeof people[number]
+  const visible = people.filter(p=>p.status===tab &&
+    [p.teacher.fullName,p.teacher.email].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+  const eligible = visible.filter(p=>!p.reason || tab==='Approved')
+  const chosen = eligible.filter(p=>selected.includes(p.key))
+  const all = eligible.length>0 && chosen.length===eligible.length
+
+  async function act(action:Action,targets:Entry[]) {
+    if (busy || !targets.length || (action!=='revoke' && targets.some(t=>t.reason))) return
+    const names = targets.slice(0,6).map(t=>t.teacher.email).join('\n')
+    const extra = targets.length>6 ? '\nand '+(targets.length-6)+' more' : ''
+    const effect = action==='revoke' ? 'They will lose access immediately.' : 'Each teacher will receive a sign-in email.'
+    if (!window.confirm(labels[action]+' '+targets.length+' teacher(s)?\n'+effect+'\n\n'+names+extra)) return
+    setBusy(true)
+    setErrors([])
+    const failed:string[] = []
+    let completed = 0
+    try {
+      for (const {teacher} of targets) {
+        setMessage(labels[action]+' · '+(completed+1)+' of '+targets.length)
+        try { await request(action,teacher) }
+        catch(e) { failed.push(teacher.fullName+' — '+(e instanceof Error ? e.message : 'Check access before retrying.')) }
+        completed++
+      }
+      setSelected([])
+      setErrors(failed)
+      setMessage(labels[action]+' · '+(completed-failed.length)+' of '+completed+' successful.')
+      try { setRows((await request('session')).roster) }
+      catch { setMessage(m=>m+' Refresh to verify the latest status.') }
+    } finally {setBusy(false)}
+  }
+  function actions(targets:Entry[],bulk=false) {
+    const button = (action:Action)=>{
+      const count = bulk ? ' ('+targets.length+')' : ''
+      const disabled = busy || !targets.length || (action!=='revoke' && targets.some(t=>t.reason))
+      return <button type="button" disabled={disabled} onClick={()=>void act(action,targets)}
+        className={'rounded-lg border px-3 py-2 font-semibold disabled:opacity-40 '+(action==='revoke'?'border-red-200 text-red-700':'bg-emerald-900 text-white')}>
+        {labels[action]}{bulk && all?' all':''}{count}
+      </button>
+    }
+    return <div className="flex flex-wrap gap-2">{tab==='Approved'?<>{button('resend')}{button('revoke')}</>:button('approve')}</div>
+  }
+  return <section className="rounded-xl bg-white p-5 text-sm text-slate-900">
+    <button className="float-right underline" disabled={busy} onClick={()=>void signOut()}>Sign out</button>
+    <h2 className="text-xl font-bold">User access</h2>
+    <p className="mt-1 text-slate-600">Administrator · {access.teacher.email}</p>
+    <p className="my-3">Use the email saved on each active teacher in Academic Setup. Approval sends a sign-in link. Revoke access before changing an approved email or role.</p>
+    <div className="flex flex-wrap gap-2 border-b">
+      {tabs.map(status=><button type="button" key={status} aria-pressed={tab===status} disabled={busy}
+        className={'border-b-2 px-3 py-3 font-semibold '+(tab===status?'border-emerald-800 text-emerald-900':'border-transparent text-slate-500')}
+        onClick={()=>{setTab(status);setSelected([]);setQuery('')}}>{status} ({people.filter(p=>p.status===status).length})</button>)}
+    </div>
+    <input type="search" disabled={busy} aria-label="Search teachers" placeholder="Search name or email" value={query}
+      onChange={e=>{setQuery(e.target.value);setSelected([])}} className="my-3 w-full rounded-lg border p-3"/>
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 p-3">
+      <label className="flex items-center gap-2 font-medium">
+        <input type="checkbox" checked={all} disabled={busy || !eligible.length}
+          ref={el=>{if(el) el.indeterminate=chosen.length>0 && !all}}
+          onChange={()=>setSelected(all?[]:eligible.map(p=>p.key))}/>
+        Select all ({eligible.length}) · {chosen.length} selected
+      </label>
+      {actions(chosen,true)}
+    </div>
     <p role="status" className="my-3 font-medium">{message}</p>
-    {Array.from(profiles.values()).map(t=>{
-      const row = rows.find(r=>r.teacher.id===t.id)
-      const button = (action:string,label:string) => <button className="border rounded px-3 py-2 disabled:opacity-50" disabled={busy || (action==='approve' && (!t.email || t.employmentStatus==='Exited'))} onClick={()=>act(action,action==='approve'?t:row!.teacher)}>{label}</button>
-      return <div key={t.id} className="flex flex-wrap gap-3 items-center border-t py-4">
-        <div className="mr-auto"><strong>{t.fullName}</strong><div>{row?.enabled?row.teacher.email:t.email}</div></div>
-        <span>{row?.administrator?'Administrator':row?.enabled?'Approved':row?'Revoked':'Pending'}</span>
-        {!row?.administrator && (row?.enabled ? <>{button('resend','Resend')}{button('revoke','Revoke')}</> : button('approve','Approve & invite'))}
+    {errors.length>0 && <details open className="text-red-800"><summary>{errors.length} need attention</summary>
+      {errors.map((error,i)=><p key={i}>{error}</p>)}</details>}
+    {!visible.length && <p className="py-6 text-center text-slate-500">No matching teachers in {tab}.</p>}
+    {visible.map(entry=>{
+      const {teacher,reason,key} = entry
+      return <div key={key} className="flex flex-wrap items-center gap-3 border-t py-4">
+        <input type="checkbox" aria-label={'Select '+teacher.fullName} disabled={busy || (!!reason && tab!=='Approved')}
+          checked={chosen.includes(entry)} onChange={()=>setSelected(ids=>ids.includes(key)?ids.filter(id=>id!==key):[...ids,key])}/>
+        <div className="mr-auto min-w-0 break-words"><strong>{teacher.fullName}</strong><div>{teacher.email || 'No email'}</div>
+          {reason && <div className="text-amber-800">{reason}</div>}</div>
+        {actions([entry])}
       </div>
     })}
   </section>
