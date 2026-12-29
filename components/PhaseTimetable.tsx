@@ -1,11 +1,12 @@
 import OutstandingItems from './OutstandingItems';
 import {encode,startOf,endOf,overlaps,unavailableAt} from '../utils/phaseRules';
 import {useRef,useState} from 'react';
-import {suggestFix, type LessonMove, days, lessonsFor, timeLabel, slotLabel, type PhaseSchedule} from '../utils/phaseTimetable';
+import {suggestAllFixes, suggestFix, type LessonMove, days, lessonsFor, timeLabel, slotLabel, type PhaseSchedule} from '../utils/phaseTimetable';
 import type {SetupData} from '../utils/academicSetup2027';
 
 const button = 'rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-600';
-export default function PhaseTimetable({data,schedule,editable,busy,ready,change}:{
+export default function PhaseTimetable({data,schedule,editable,busy,ready,change,revision}:{
+    revision?:number;
     data:SetupData; schedule:PhaseSchedule; editable:boolean; busy:boolean; ready:boolean;
     change:(action:string,lesson?:number,slot?:number,fix?:LessonMove[])=>void;
 }) {
@@ -19,6 +20,12 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
     const staff=new Map(data.teachers.map(t=>[t.Code,t.Name]));
     const subjects=new Map(data.subjects.map(s=>[s.CourseCode,s.CourseSubjectName]));
     const missing=lessons.flatMap((_,i)=>times[i]===-1?[i]:[]);
+    const dialog=useRef<HTMLDialogElement>(null);
+    const [preview,setPreview]=useState<{moves:LessonMove[]; version:string}>();
+    const previewVersion=()=>JSON.stringify([revision,schedule,lessons.map(l=>[l.group,l.subject,l.occurrence,l.teachers])]);
+    const stale=preview && (!editable || !ready || preview.version!==previewVersion());
+    const resolved=new Set(preview?.moves.filter(([,from])=>from<0).map(([i])=>i));
+    const manual=missing.filter(i=>!resolved.has(i));
     const visible=(i:number)=>!filter || filter==='g'+lessons[i].group || lessons[i].teachers.some(t=>'t'+t===filter);
     const cells=new Map<number,number[]>();
     times.forEach((t,i)=>{
@@ -93,8 +100,43 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
                 {generated?'Regenerate timetable':'Generate timetable'}
             </button>
             {generated && <button className={button} disabled={busy||!ready} onClick={()=>change('optimise')}>Optimise timetable</button>}
-            {generated && !!missing.length && <button className={button} disabled={busy || !ready} onClick={()=>change('fill')}>Fill open periods</button>}
+            {generated && !!missing.length && <button className={button+' bg-teal-800 text-white'} disabled={busy || !ready}
+                onClick={()=>{
+                    setPreview({moves:suggestAllFixes(lessons,schedule),version:previewVersion()});
+                    dialog.current?.showModal();
+                }}>Fix all clashes</button>}
         </div>}
+        <dialog ref={dialog} aria-label="Review clash fixes" onClose={()=>setPreview(undefined)}
+            className="m-auto w-[min(94vw,38rem)] rounded-xl p-5 text-sm shadow-xl backdrop:bg-slate-950/50 dark:bg-slate-900 dark:text-white">
+            <h3 className="text-lg font-bold">Review clash fixes · Whole phase</h3>
+            {stale ? <p role="alert">The timetable changed. Open a new preview.</p> : preview && <>
+                <p className="my-2 font-medium">{resolved.size} to fix · {preview.moves.length-resolved.size} other lessons moved · {manual.length} for manual review</p>
+                <div className="max-h-[50vh] overflow-auto">
+                    {preview.moves.map(([i,from,to])=><div key={i} className="border-t py-2 dark:border-slate-700">
+                        <strong>{label(i)} · #{lessons[i].occurrence}</strong>
+                        <p>{from<0?'Unscheduled':slotLabel(from)} → {slotLabel(to)}</p>
+                    </div>)}
+                    {!!manual.length && <details className="border-t py-2" open={!resolved.size}>
+                        <summary className="cursor-pointer font-semibold">Manual review ({manual.length})</summary>
+                        {manual.map(i=><button key={i} className="block py-1 text-left underline" onClick={()=>{
+                            dialog.current?.close();
+                            locate(i);
+                        }}>{label(i)} · #{lessons[i].occurrence} →</button>)}
+                    </details>}
+                </div>
+            </>}
+            <div className="mt-4 flex justify-end gap-2">
+                <button className={button} onClick={()=>dialog.current?.close()}>Cancel</button>
+                {preview && !stale && !!resolved.size && <button className={button+' bg-teal-800 text-white'} disabled={busy}
+                    onClick={()=>{
+                        dialog.current?.close();
+                        setOrigin(null);
+                        select(-1);
+                        setFilter('');
+                        change('fixAll',undefined,undefined,preview.moves);
+                    }}>Apply safe fixes</button>}
+            </div>
+        </dialog>
         {!ready && <p className="text-sm">Resolve allocation issues in the matrix before scheduling.</p>}
         {generated && <>
             <p className="text-xs">Optimising can move automatic placements to resolve clashes and spread lessons across days. Moving a lesson fixes it in place. Choose Unscheduled to release it.</p>

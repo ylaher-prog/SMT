@@ -97,7 +97,8 @@ export default function PhaseWorkspace({id}:{id:string}) {
             }
             if(result.optimisation) {
                 const {before,after,moved,released}=result.optimisation;
-                if(action==='fix') setOutcome(after ? 'Fix saved · '+after+' unscheduled' : 'Fix saved · No clashes');
+                if(action==='fixAll') setOutcome((before-after)+' fixed · '+(after ? after+' for manual review' : 'No clashes'));
+                else if(action==='fix') setOutcome(after ? 'Fix saved · '+after+' unscheduled' : 'Fix saved · No clashes');
                 else setOutcome('Unscheduled periods: '+before+' → '+after+' · '+moved+' lessons moved'+
                     (released?' · '+released+' fixed placements released':'')+
                     (after?' · Review the remaining gaps below.':' · No clashes.'));
@@ -201,7 +202,7 @@ export default function PhaseWorkspace({id}:{id:string}) {
         {outcome && showWeek && !editing && <p role="status" className="rounded-lg bg-teal-50 p-3 text-sm font-medium text-teal-950 dark:bg-teal-950 dark:text-teal-100">{outcome}</p>}
         {showWeek && editing ? <div key={phase+stage+review.revision}><PhaseRulesEditor data={setup.data} rules={view.schedule.rules}
             editable={view.editable} generated={view.schedule.generated} busy={busy} cancel={()=>setEditing(false)}
-            save={rules=>void act('configure',undefined,undefined,undefined,rules)}/></div> : showWeek ? <div key={phase+stage}><PhaseTimetable data={setup.data} schedule={view.schedule} editable={view.editable} busy={busy}
+            save={rules=>void act('configure',undefined,undefined,undefined,rules)}/></div> : showWeek ? <div key={phase+stage}><PhaseTimetable revision={review.revision} data={setup.data} schedule={view.schedule} editable={view.editable} busy={busy}
             ready={view.ready} change={(action,lesson,slot,fix)=>void act(action,undefined,lesson,slot,undefined,undefined,fix)} /></div> :
         current===0 && <div key={phase + stage}><AcademicAllocationMatrix setup={setup} phaseView={view} canEdit={view.editable && !busy} canAutoAllocate={view.editable}
             workloadReport={<Workloads view={view}/>} onSave={(_,__,changes) => act('save',changes)}

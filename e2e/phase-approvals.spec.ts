@@ -92,6 +92,13 @@ test('phase access, independent review and separate distribution gates', async (
         const apply = (moves:number[][])=>send('head','fix',4,'tentative','A',{lesson:0,fix:moves});
         expect((await apply([[0,-1,18]])).status).toBe(409);
         const snapshot = new Map(db);
+        const batch=(moves:number[][])=>send('head','fixAll',4,'tentative','A',{fix:moves});
+        expect((await batch([[0,-1,18]])).status).toBe(409);
+        expect((await batch(fix)).status).toBe(200);
+        expect((await (await send('head')).json()).schedule.times).toEqual([fix[0][2],...gap.schedule.times.slice(1)]);
+        expect((await batch(fix)).status).toBe(409);
+        db.clear();
+        snapshot.forEach((value,key)=>db.set(key,value));
         expect((await apply(fix)).status).toBe(200);
         expect((await (await send('head')).json()).schedule.times).toEqual([fix[0][2],...gap.schedule.times.slice(1)]);
         expect((await apply(fix)).status).toBe(409);
@@ -278,4 +285,20 @@ test('targeted fixes prefer free periods and protect pinned and shared lessons',
     expect(suggestFix(lessons,{...shared,pinned:[1]},0)).toEqual([]);
     expect(suggestFix(lessons,{...shared,blocked:[['U',[17,19]]]},0)).toEqual([]);
     expect(schedule.times).toEqual([-1,16,16]);
+});
+
+test('batch repairs share a working week and never move pinned lessons or double-book staff',async ()=>{
+    const {suggestAllFixes,timetable}=await import('../utils/phaseTimetable');
+    const {defaults}=await import('../utils/phaseRules');
+    const lessons=[[16,17],[16],[17,18],[19,20],[19]].map((choices,i)=>({
+        group:String(i),teachers:['shared'],subject:'M',choices,occurrence:1,
+    }));
+    const schedule={generated:true,rules:defaults,times:[16,-1,-1,19,-1],pinned:[3],blocked:[]};
+    const moves=suggestAllFixes(lessons,schedule);
+    expect(moves).toEqual([[0,16,17],[1,-1,16],[2,-1,18]]);
+    const times=[...schedule.times];
+    for(const [i,,to] of moves) times[i]=to;
+    expect(timetable(lessons,times,[])).toEqual({times,missing:1,conflicts:[]});
+    expect(suggestAllFixes(lessons,{...schedule,times})).toEqual([]);
+    expect(schedule.times).toEqual([16,-1,-1,19,-1]);
 });

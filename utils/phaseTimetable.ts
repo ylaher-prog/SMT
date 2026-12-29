@@ -67,12 +67,17 @@ export function suggestFix(lessons:Lesson[], schedule:PhaseSchedule, target:numb
     return plan(lessons,schedule.times,schedule.blocked,false,false,schedule.pinned,target).fix;
 }
 
+export function suggestAllFixes(lessons:Lesson[], schedule:PhaseSchedule):LessonMove[] {
+    if (!schedule.generated || schedule.times.length!==lessons.length) return [];
+    return plan(lessons,schedule.times,schedule.blocked,false,false,schedule.pinned,'all').fix;
+}
+
 export function timetable(lessons:Lesson[], existing:number[], blocked:Bookings, fill=false, optimise=false, pinned:number[]=[]) {
     const {times,conflicts,missing}=plan(lessons,existing,blocked,fill,optimise,pinned);
     return {times,conflicts,missing};
 }
 
-function plan(lessons:Lesson[], existing:number[], blocked:Bookings, fill:boolean, optimise:boolean, pinned:number[], target?:number) {
+function plan(lessons:Lesson[], existing:number[], blocked:Bookings, fill:boolean, optimise:boolean, pinned:number[], target?:number|'all') {
     const unavailable=new Map(blocked.map(([code,times])=>[code,new Set(times)]));
     const locked=new Set(pinned);
     const choices=lessons.map(l=>l.choices.filter(t=>!l.teachers.some(code=>unavailable.get(code)?.has(t))));
@@ -127,9 +132,9 @@ function plan(lessons:Lesson[], existing:number[], blocked:Bookings, fill:boolea
         }
         return best;
     };
-    // Evaluate only the selected gap. Undo each trial before scoring the next.
-    let fix:LessonMove[]=[];
-    if(target!==undefined && !conflicts.length) {
+    // Trial moves must restore the working week, including earlier accepted fixes.
+    function repair(target:number):LessonMove[] {
+        let fix:LessonMove[]=[];
         const direct=bestFree(target);
         if(direct>=0) fix=[[target,-1,direct]];
         else {
@@ -138,6 +143,7 @@ function plan(lessons:Lesson[], existing:number[], blocked:Bookings, fill:boolea
                 const displaced=blockers(target,t);
                 if(displaced.length>2 || displaced.some(j=>locked.has(j))) continue;
                 if(fix.length && displaced.length+1>fix.length) continue;
+                const before=new Map(displaced.map(j=>[j,times[j]]));
                 const orders=displaced.length===2 ? [displaced,[...displaced].reverse()] : [displaced];
                 for(const order of orders) {
                     const trial:LessonMove[]=[[target,-1,t]];
@@ -148,7 +154,7 @@ function plan(lessons:Lesson[], existing:number[], blocked:Bookings, fill:boolea
                         const to=bestFree(j);
                         if(to<0) break;
                         score+=cost(j,to);
-                        trial.push([j,existing[j],to]);
+                        trial.push([j,before.get(j)!,to]);
                         place(j,to);
                     }
                     if(trial.length===order.length+1 && (!fix.length || trial.length<fix.length || score<bestScore)) {
@@ -156,10 +162,32 @@ function plan(lessons:Lesson[], existing:number[], blocked:Bookings, fill:boolea
                         bestScore=score;
                     }
                     place(target,-1);
-                    displaced.forEach(j=>place(j,existing[j]));
+                    displaced.forEach(j=>place(j,before.get(j)!));
                 }
             }
         }
+        return fix;
+    }
+    let fix:LessonMove[]=[];
+    if (target==='all' && !conflicts.length) {
+        // Schedule the least flexible gaps first. Retry skipped gaps after a relocation.
+        const gaps=times.flatMap((t,i)=>t<0?[i]:[])
+            .sort((a,b)=>choices[a].length-choices[b].length || loads[b]-loads[a]);
+        let progress;
+        do {
+            progress=false;
+            for (const i of gaps) {
+                if (times[i]>=0) continue;
+                const moves=repair(i);
+                if (!moves.length) continue;
+                for (const [j,,to] of moves) place(j,to);
+                progress=true;
+            }
+        } while (progress && gaps.some(i=>times[i]<0));
+        // Only preview the final destination, even if a lesson moved more than once.
+        times.forEach((to,i)=>{if(to!==existing[i]) fix.push([i,existing[i],to]);});
+    } else if (typeof target==='number' && !conflicts.length) {
+        fix=repair(target);
     }
     const original=[...times];
     if(fill) {

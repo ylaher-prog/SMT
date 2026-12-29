@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { buildSync } from 'esbuild';
 
-async function openWeek(page:Page, periods=2) {
+async function openWeek(page:Page, periods=2, available=Infinity) {
     const bundle = buildSync({
         stdin: {
             loader: 'tsx', resolveDir: process.cwd(),
@@ -21,9 +21,9 @@ async function openWeek(page:Page, periods=2) {
                 function Week() {
                     const [times, setTimes] = useState([-1, choices[0], ...Array(${periods}-2).fill(-1)]);
                     return <PhaseTimetable data={data} editable ready busy={false}
-                        schedule={{ times, generated:true, rules:defaults, blocked:[], pinned:[] }}
+                        schedule={{ times, generated:true, rules:defaults, blocked:[['T', choices.slice(${available})]], pinned:[] }}
                         change={(action, index, time, fix) => {
-                            if (action === 'fix') setTimes(times.map((t,i) => fix.find(([j])=>j===i)?.[2] ?? t));
+                            if (action === 'fix' || action === 'fixAll') setTimes(times.map((t,i) => fix.find(([j])=>j===i)?.[2] ?? t));
                             if (action === 'move') setTimes(times.map((t,i) => i === index ? time : t));
                         }}/>;
                 }
@@ -77,4 +77,23 @@ test('keeps the saved lesson selected and cycles through remaining clashes witho
     await apply.click();
     await expect(page.getByText('4 of 4 periods scheduled')).toBeVisible();
     await expect(next).toHaveCount(0);
+});
+
+test('previews the whole phase, cancels without saving and applies only safe fixes',async ({page})=>{
+    await openWeek(page,4,3);
+    const preview=page.getByRole('dialog',{name:'Review clash fixes'});
+    const open=page.getByRole('button',{name:'Fix all clashes'});
+    const apply=preview.getByRole('button',{name:'Apply safe fixes'});
+    await open.click();
+    await expect(preview).toContainText('2 to fix · 0 other lessons moved · 1 for manual review');
+    await expect(preview.getByText(/Unscheduled →/)).toHaveCount(2);
+    await preview.getByRole('button',{name:'Cancel'}).click();
+    await expect(page.getByText('1 of 4 periods scheduled')).toBeVisible();
+    await open.click();
+    await apply.click();
+    await expect(page.getByText('3 of 4 periods scheduled')).toBeVisible();
+    await open.click();
+    await expect(apply).toHaveCount(0);
+    await preview.getByRole('button',{name:/Grade 5/}).click();
+    await expect(page.getByLabel('Move lesson')).toBeFocused();
 });

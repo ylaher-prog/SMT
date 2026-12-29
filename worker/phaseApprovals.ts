@@ -1,6 +1,6 @@
 import { changeKey, changeSchema, effective, impact, replacePhase, today, type Draft, type Entry, type Snapshot } from './phaseChanges';
 import { defaults, order, rulesProblem, rulesSchema, type PhaseRules } from '../utils/phaseRules';
-import { suggestFix, blockedSlots, lessonsFor, reservations, slotLabel, timetable, type Bookings, type Lesson } from '../utils/phaseTimetable';
+import { suggestAllFixes, suggestFix, blockedSlots, lessonsFor, reservations, slotLabel, timetable, type Bookings, type Lesson } from '../utils/phaseTimetable';
 import type { DurableObjectStorage, Request as WorkerRequest } from '@cloudflare/workers-types';
 import { z } from 'zod';
 import { phaseIncludesProgramme, phaseHeadTeachers, splitValues, isTeacherAvailable, normalizeAcademicSetup, initialSetup2027, type SetupData, type Setup2027 } from '../utils/academicSetup2027';
@@ -53,8 +53,8 @@ async function digest(value:unknown) {
 }
 const command = academicAllocationSave.pick({version:true}).extend({
     revision: z.number().int().nonnegative(), stage: z.enum(['tentative','final','change']), change:changeSchema.optional(),
-    fix:z.array(z.tuple([z.number().int(),z.number().int(),z.number().int()])).min(1).max(3).optional(),
-    action: z.enum(['fix','startChange','cancelChange','configure','optimise','generate','fill','move','save','request','approve','return','withdraw','send','startFinal']),
+    fix:z.array(z.tuple([z.number().int(),z.number().int(),z.number().int()])).min(1).max(20000).optional(),
+    action: z.enum(['fixAll','fix','startChange','cancelChange','configure','optimise','generate','fill','move','save','request','approve','return','withdraw','send','startFinal']),
     lesson:z.number().int().nonnegative().optional(), slot:z.number().int().min(-1).max(15000000).optional(), rules:rulesSchema.optional(),
     changes: academicAllocationSave.shape.changes.optional(), note: z.string().trim().max(500).optional(),
 }).strict();
@@ -320,11 +320,12 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
             }
             await tx.put(rulesKey,action.rules);
             next.status='draft';
-        } else if (['generate','move','fill','optimise','fix'].includes(action.action) && ready &&
+        } else if (['generate','move','fill','optimise','fix','fixAll'].includes(action.action) && ready &&
             ['draft','returned'].includes(review.status)) {
             const candidate = action.action==='generate' ? [] : [...schedule.times];
-            if (action.action==='fix') {
-                const fix = suggestFix(lessons,schedule,action.lesson ?? -1);
+            const applyingFix = action.action==='fix' || action.action==='fixAll';
+            if (applyingFix) {
+                const fix = action.action==='fixAll' ? suggestAllFixes(lessons,schedule) : suggestFix(lessons,schedule,action.lesson ?? -1);
                 if (!fix.length || JSON.stringify(action.fix)!==JSON.stringify(fix))
                     return deny('The suggested fix changed. Review the latest timetable.',409);
                 for (const [i,,to] of fix) candidate[i]=to;
@@ -336,7 +337,7 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
             }
             const keep=action.action==='generate'?[]:pinned.filter(i=>action.action!=='move' || i!==action.lesson);
             if(action.action==='move' && action.slot!>=0) keep.push(action.lesson!);
-            const proposed = timetable(lessons,candidate,blocked,action.action!=='move' && action.action!=='fix',
+            const proposed = timetable(lessons,candidate,blocked,action.action!=='move' && !applyingFix,
                 action.action==='generate' || action.action==='optimise',keep);
             if (proposed.conflicts.length) return deny('This period is unavailable for the teacher, group or mode.',409);
             if(action.action!=='move') optimisation=summary(proposed.times,keep);
