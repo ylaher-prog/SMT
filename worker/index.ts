@@ -7,7 +7,6 @@ import { applyGrowthSchema, saveProjectionSchema } from '../utils/learnerProject
 import { applyLearnerGrowth, updateLearnerProjection } from '../utils/learnerProjections';
 import { academicAllocationSave, applyAcademicAllocations } from '../utils/allocation2027';
 import { academicYearForSetup, catalogueChangeSchema, catalogueStorageKey, changeCatalogue, createSetupRecord, defaultSetupId, initialCatalogue, setupStorageKey as catalogueSetupKey, sharedActiveSetup, setupDeletionImpact, type SetupCatalogue } from '../utils/setupCatalogue';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { DurableObjectNamespace, DurableObjectState, Fetcher, Request as WorkerRequest } from '@cloudflare/workers-types';
 import { z } from 'zod';
 import { MOCK_ALLOCATIONS, MOCK_TEACHERS, MOCK_TENANTS } from '../constants';
@@ -32,8 +31,6 @@ interface Env extends MailConfig {
     AI?: { run(model: string, input: unknown): Promise<{ response?: string }> };
     ASSETS: Fetcher;
     SENIOR_PLAN: DurableObjectNamespace;
-    ACCESS_ISSUER: string;
-    ACCESS_AUDIENCE: string;
     SUPERADMIN_EMAIL?: string;
     LEARNER_ANALYTICS_GOOGLE_SERVICE_ACCOUNT?: string;
 }
@@ -43,31 +40,6 @@ const respond = (data: unknown, status = 200) => Response.json(data, { status, h
 const maximumBodyBytes = 192 * 1024;
 const sampleTeacherIds = new Set(MOCK_TEACHERS.filter(teacher =>
     teacher.tenantIds.includes(seniorPlanScope.tenantId)).map(teacher => teacher.id));
-
-let keyset: ReturnType<typeof createRemoteJWKSet> | undefined;
-let keysetIssuer: string | undefined;
-
-async function getIdentity(request: WorkerRequest, env: Env): Promise<SandboxIdentity | undefined> {
-    const assertion = request.headers.get('Cf-Access-Jwt-Assertion');
-    if (!assertion || !env.ACCESS_ISSUER || !env.ACCESS_AUDIENCE) return;
-    try {
-        if (!keyset || keysetIssuer !== env.ACCESS_ISSUER) {
-            keyset = createRemoteJWKSet(new URL('/cdn-cgi/access/certs', env.ACCESS_ISSUER));
-            keysetIssuer = env.ACCESS_ISSUER;
-        }
-        const { payload } = await jwtVerify(assertion, keyset, {
-            issuer: env.ACCESS_ISSUER,
-            audience: env.ACCESS_AUDIENCE,
-            algorithms: ['RS256'],
-            requiredClaims: ['exp', 'sub', 'email'],
-        });
-        if (typeof payload.email !== 'string' || !payload.email.trim()) return;
-        const email = payload.email.trim().toLowerCase();
-        return { email, isSuperAdmin: email === env.SUPERADMIN_EMAIL?.trim().toLowerCase() };
-    } catch {
-        return;
-    }
-}
 
 const planSaveSchema = z.object({
     version: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
@@ -404,13 +376,8 @@ export default {
         const learnerAsset = url.pathname.startsWith(learnerAnalyticsAssets);
         if (!insights && !workspace && !learnerAPI && !learnerAdminPage && !learnerPage && !learnerAsset && !sessionRequest && !sharedPlanRequest && !setupRequest && !setup2027Request && !coloursRequest && !settingsAsset) return env.ASSETS.fetch(request);
 
-        const identity = await getIdentity(request, env);
-        if (!identity) {
-            return respond({ error: 'Sign in to SMT with Cloudflare Access.' }, 401);
-        }
-
-        const gate = await teacherSession(request, identity, sessionRequest);
-        if (gate) return gate;
+        const identity = await teacherSession(request, sessionRequest, env.SUPERADMIN_EMAIL);
+        if (identity instanceof Response) return identity;
 
         const phaseRequest = setup2027Request && url.searchParams.get('view') === 'phase-workflow';
         let staff: StaffAccess | undefined;

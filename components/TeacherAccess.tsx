@@ -19,7 +19,7 @@ export async function signOut() {
   try { await fetch('/api/session',{method:'DELETE', redirect:'error'}) }
   finally {
     try { await supabase.auth.signOut({scope:'local'}) }
-    finally { window.location.replace('/cdn-cgi/access/logout') }
+    finally { window.location.replace('/') }
   }
 }
 
@@ -40,7 +40,7 @@ export function SignIn({children}:{children:(identity:Identity)=>React.ReactNode
           const exchange = await fetch('/api/session', {
             method:'POST', redirect:'error', headers:{'X-SMT-Session':session.access_token}
           })
-          if (!exchange.ok) throw new Error('Sign in with the approved email you used for Cloudflare Access.')
+          if (!exchange.ok) throw new Error('Use your approved SMT email address. If your link expired, request another one.')
           const gate = await exchange.json()
           if (!gate.ok) throw new Error('Unable to verify your sandbox account.')
           const result = await request('session')
@@ -89,7 +89,7 @@ export function SignIn({children}:{children:(identity:Identity)=>React.ReactNode
       setBusy(true)
       try {
         const {error} = await supabase.auth.signInWithOtp({
-          email,options:{shouldCreateUser:true,emailRedirectTo:window.location.origin + '/'}
+          email,options:{shouldCreateUser:false,emailRedirectTo:window.location.origin + '/'}
         })
         if (error?.status === 429) return setMessage('Too many requests. Wait a few minutes before trying again.')
         if (error && error.code !== 'otp_disabled' && error.code !== 'user_not_found') {
@@ -135,7 +135,7 @@ export function TeacherAccess({teachers,tenant}:{teachers:Teacher[],tenant:strin
   return <section className="p-5 text-slate-900 bg-white rounded-lg">
     <button className="float-right underline" onClick={()=>void signOut()}>Sign out</button>
     <h2 className="font-bold text-xl">User access</h2>
-    <p>Add teachers under Academic Setup and allow their email in Cloudflare Access. Approval emails a sign-in link. Revoke before changing the approved email or role.</p>
+    <p>Use the email on the active teacher record in Academic Setup. Approving a teacher sends a sign-in link. Revoke before changing the approved email or role.</p>
     <p role="status" className="my-3 font-medium">{message}</p>
     {Array.from(profiles.values()).map(t=>{
       const row = rows.find(r=>r.teacher.id===t.id)

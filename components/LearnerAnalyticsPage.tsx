@@ -63,7 +63,7 @@ function AccessManager() {
 
     return <section className={panel} aria-labelledby="learner-access-title">
         <h2 id="learner-access-title" className={heading}>Manage access</h2>
-        <p className="mb-4 mt-1 text-sm">Use the person’s Cloudflare sign-in email. Cloudflare Access still controls entry to SMT.</p>
+        <p className="mb-4 mt-1 text-sm">Use the teacher’s approved SMT sign-in email. Analytics permission is separate from sign-in approval.</p>
         <form className="space-y-3" onSubmit={event => { event.preventDefault(); void save(email, role); }}>
             <div className="grid gap-3 sm:grid-cols-2">
                 <label className="text-sm">Staff email<input className={field} type="email" required maxLength={254} value={email} onChange={event => setEmail(event.target.value)} /></label>

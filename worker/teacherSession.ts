@@ -11,8 +11,8 @@ function response(body: unknown, status: number, session?: string) {
     return Response.json(body, {status, headers});
 }
 
-// Keep Cloudflare Access as the outer gate. Both identities must agree.
-export async function teacherSession(request: Pick<Request,'method'|'url'|'headers'>, identity: SandboxIdentity, sessionRoute: boolean) {
+// Recheck the Supabase user and current approval for every protected request.
+export async function teacherSession(request: Pick<Request,'method'|'url'|'headers'>, sessionRoute: boolean, adminEmail?: string): Promise<Response | SandboxIdentity> {
     const exchange = sessionRoute && request.method === 'POST';
     const logout = sessionRoute && request.method === 'DELETE';
     if ((exchange || logout) && request.headers.get('Origin') !== new URL(request.url).origin) {
@@ -30,9 +30,14 @@ export async function teacherSession(request: Pick<Request,'method'|'url'|'heade
         });
         if (!result.ok) return response({error:'Unable to check teacher approval.'},503);
         const profile = await result.json() as {email?:string, admin?:boolean};
-        if (profile.email !== identity.email) return response({error:'Use the same approved email for Cloudflare and SMT.'},403);
-        identity.isSuperAdmin = identity.isSuperAdmin && profile.admin === true;
-        if (exchange) return response({ok:true,admin:identity.isSuperAdmin},200,token);
+        const email = typeof profile.email === 'string' ? profile.email.trim().toLowerCase() : '';
+        if (!email || !email.includes('@') || typeof profile.admin !== 'boolean') {
+            return response({error:'An approved SMT account is required.'},403);
+        }
+        // Preserve the existing administrator allowlist independently of login.
+        const isSuperAdmin = profile.admin && email === adminEmail?.trim().toLowerCase();
+        if (exchange) return response({ok:true,admin:isSuperAdmin},200,token);
+        return {email, isSuperAdmin};
     } catch {
         return response({error:'Unable to check teacher approval.'},503);
     }
