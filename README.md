@@ -41,7 +41,7 @@ In the Worker's **Settings → Builds**, select the connected `ylaher-prog/SMT` 
 
 After the first build, open the same `workers.dev` URL in a private window and test sign-in with an invited email. Verify that uninvited visitors cannot open the app. Every subsequent push to `sandbox` will trigger a build and deployment to that URL.
 
-Run `npm test` and `npm run build` before pushing. To check the Worker bundle locally without deploying it, run `npx wrangler deploy --dry-run` after the Vite build.
+Run `npm run check:release` on a clean candidate before promotion. Use `npm run test:pilot` to exercise local sign-in, staff permissions, concurrent saves and recovery. To check the Worker bundle locally without deploying it, run `npx wrangler deploy --dry-run` after the Vite build.
 
 ### Shared academic setup
 

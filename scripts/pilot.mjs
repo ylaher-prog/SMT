@@ -1,0 +1,125 @@
+import { pilotBrowser } from './pilot-browser.mjs';
+// Run the actual Worker and SQLite Durable Objects locally. Block outbound traffic
+// except for a synthetic approval service, with no credentials or delivery provider.
+import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
+import { build } from 'esbuild';
+import assert from 'node:assert/strict';
+import { readFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'));
+const bundle = await build({ entryPoints:[config.main], bundle:true, format:'esm', write:false, logLevel:'error' });
+const storage = mkdtempSync(join(tmpdir(),'smt-pilot-'));
+const users = new Set(['admin','teacher','lead','other','visitor']);
+const options = convertV4MiniflareOptions({
+    modules:true, script:bundle.outputFiles[0].text,
+    compatibilityDate:config.compatibility_date, compatibilityFlags:config.compatibility_flags,
+    durableObjects:{SENIOR_PLAN:{className:'SeniorPhasePlan',useSQLite:true}},
+    bindings:{SUPERADMIN_EMAIL:'admin@example.org'},
+    outboundService:async req => {
+        if (new URL(req.url).pathname !== '/functions/v1/teacher-access') return new Response(null,{status:503});
+        const name = req.headers.get('authorization')?.split('.')[1];
+        return Response.json(users.has(name) ? {email:name+'@example.org',admin:name==='admin'} : {error:'revoked'});
+    },
+});
+options.resourcePersistencePath = storage;
+let runtime = new Miniflare(options);
+const origin = 'https://pilot.example.org';
+const session = '/api/session';
+const setup = '/api/academic-setup/2027';
+const workspace = '/api/workspace';
+const cookies = new Map();
+async function call(user,path,status=200,body,method=body?'PUT':'GET') {
+    const headers = {Origin:origin,'Content-Type':'application/json'};
+    if (cookies.has(user)) headers.Cookie = cookies.get(user);
+    if (method==='POST') headers['X-SMT-Session']='pilot.'+user+'.fixture';
+    const response = await runtime.dispatchFetch(origin+path,{headers,method,body:JSON.stringify(body)});
+    const result = await response.json();
+    assert.equal(response.status,status,user+' '+method+' '+path+' '+JSON.stringify(result).slice(0,140));
+    if (method==='POST') cookies.set(user,response.headers.get('set-cookie').split(';')[0]);
+    if (method==='DELETE') {
+        assert.match(response.headers.get('set-cookie'),/Max-Age=0/);
+        cookies.delete(user);
+    }
+    return result;
+}
+const data = {
+    years:[], curricula:[], grades:[], modes:[], programmes:[], subjects:[], groups:[], departments:[], allocations:[],
+    positions:[{Code:'PH',Name:'Head',CanHeadPhase:'Yes'},{Code:'T',Name:'Teacher'}],
+    phases:[{Code:'A',Name:'Alpha',Lead:'lead'},{Code:'B',Name:'Beta',Lead:'other'}],
+    teachers:['teacher','lead','other'].map(Code=>({Code,Name:Code,Email:Code+'@example.org',
+        Position:Code==='teacher'?'T':'PH',Phases:Code==='other'?'B':'A',Status:'Permanent'})),
+};
+try {
+    await call('guest',session,401);
+    for (const user of users) await call(user,session,200,undefined,'POST');
+    assert.equal((await call('admin',session)).isSuperAdmin,true);
+    await call('admin',setup,200,{version:0,data,complete:false});
+    await call('visitor',session,403);
+    assert.equal((await call('teacher',session)).staff.phaseHead,false);
+    assert.equal((await call('lead',session)).staff.phaseHead,true);
+    await call('teacher',workspace,403);
+    await call('lead',setup+'?view=archive',403);
+    const phase = setup+'?view=phase-workflow&id=2027&phase=A';
+    await call('other',phase,403);
+    await call('teacher',phase,403);
+    const view = await call('lead',phase);
+    assert.deepEqual(view.phases.map(p=>p.code),['A']);
+    const archive = await call('admin',setup+'?view=archive');
+    assert.equal(archive.record.data.teachers.length,3);
+    console.log('Passed: approved sessions, school roster, two phase heads, teacher and administrator isolation');
+    const save = (version,value) => ({sections:{allTaskBoards:{version,content:JSON.stringify([value])}}});
+    await call('admin',workspace,200,save(0,'initial'));
+    const writes = await Promise.all(['one','two'].map(value => runtime.dispatchFetch(origin+workspace,{
+        method:'PUT',headers:{Origin:origin,Cookie:cookies.get('admin'),'Content-Type':'application/json'},
+        body:JSON.stringify(save(1,value)),
+    })));
+    assert.deepEqual(writes.map(r=>r.status).sort(),[200,409]);
+    await Promise.all(writes.map(r=>r.text()));
+    const saved = await call('admin',workspace);
+    assert.equal(saved.sections.allTaskBoards.version,2);
+    const {days} = await call('admin',workspace+'?checkpoint=list');
+    assert.equal(days.length,1);
+    assert.equal((await call('admin',workspace+'?checkpoint='+days[0])).sections.allTaskBoards.content,'["initial"]');
+    await runtime.dispose();
+    runtime = new Miniflare(options);
+    assert.deepEqual(await call('admin',workspace),saved);
+    console.log('Passed: concurrent edits, stale-write rejection, daily checkpoint and persistence across restart');
+    const start = performance.now();
+    await Promise.all(Array.from({length:20},()=>call('teacher',session)));
+    console.log('20 concurrent local staff session reads completed in',Math.round(performance.now()-start),'ms');
+    await pilotBrowser(runtime,origin);
+
+    // A different storage root proves that the exported records can be reloaded
+    // without any dependence on the old database or browser cache.
+    await runtime.dispose();
+    runtime = new Miniflare({...options,resourcePersistencePath:mkdtempSync(join(tmpdir(),'smt-recovery-'))});
+    cookies.clear();
+    for (const user of users) await call(user,session,200,undefined,'POST');
+    assert.deepEqual((await call('admin',workspace)).sections,{});
+    await call('teacher',session,403);
+    assert.equal(saved.setupId,archive.setup.id);
+    await call('admin',setup,200,{data:archive.record.data,version:0,complete:false});
+    const sections = Object.fromEntries(Object.entries(saved.sections).map(([key,section])=>
+        [key,{version:0,content:section.content}]));
+    await call('admin',workspace,200,{sections});
+    const recovered = await call('admin',workspace);
+    for (const [key,section] of Object.entries(saved.sections)) {
+        assert.equal(recovered.sections[key].content,section.content);
+    }
+    const restored = await call('admin',setup+'?view=archive');
+    assert.deepEqual(restored.record.data,archive.record.data);
+    assert.deepEqual((await call('lead',phase)).phases,view.phases);
+    await call('other',phase,403);
+    await call('teacher',workspace,403);
+    assert.equal((await call('teacher',session)).staff.code,'teacher');
+    console.log('Passed: fresh-store roster, phase permissions and workspace recovery');
+    users.delete('teacher');
+    await call('teacher',session,403);
+    await call('admin',session,200,undefined,'DELETE');
+    await call('admin',workspace,401);
+    console.log('Passed: approval revocation and logout');
+} finally {
+    await runtime.dispose();
+}

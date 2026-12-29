@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "test": "playwright test",
     "check:production": "node scripts/production-check.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:pilot": "node scripts/pilot.mjs",
+    "check:release": "npm run typecheck && npm audit --audit-level=high && npm run build && wrangler deploy --dry-run && npm run test:pilot && npm test && npm run check:production -- --rehearse"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.1",
@@ -28,6 +30,8 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.7.1",
+    "esbuild": "0.25.12",
+    "miniflare": "5.20261208.1",
     "postcss": "^8.5.35",
     "tailwindcss": "^3.4.19",
     "typescript": "~5.8.2",
