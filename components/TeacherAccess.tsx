@@ -1,3 +1,4 @@
+import {SignInPanel} from './SignInPanel'
 import React, {createContext, useContext, useEffect, useState} from 'react'
 import {supabase} from '../lib/supabase'
 import type {Teacher} from '../types'
@@ -27,24 +28,45 @@ export function SignIn({children}:{children:(identity:Identity)=>React.ReactNode
   const [identity,setIdentity] = useState<Identity|null>(null)
   const [checking,setChecking] = useState(true)
   const [message,setMessage] = useState('')
-  const [busy,setBusy] = useState(false)
+  const [attempt,retry] = useState(0)
+  const [invalid,setInvalid] = useState(false)
   useEffect(()=>{
 
     let version = 0
     let pending = 0
+    let activeToken: string | undefined
+    let running = false
+    let queued = false
     async function check() {
+      if (running) { queued = true; return }
+      running = true
       const current = ++version
       try {
+        const {error} = await supabase.auth.initialize()
         const {data:{session}} = await supabase.auth.getSession()
+        if (current !== version) return
+        activeToken = session?.access_token
+        if (/(?:^#|&)error=/.test(location.hash) || location.href.endsWith('#')) {
+          history.replaceState(history.state,'',location.pathname + location.search)
+        }
+        if (error && !session) setInvalid(true)
         if (session) {
-          const exchange = await fetch('/api/session', {
+          let exchange = await fetch('/api/session', {
             method:'POST', redirect:'error', headers:{'X-SMT-Session':session.access_token}
           })
-          if (!exchange.ok) throw new Error('Use your approved SMT email address. If your link expired, request another one.')
+          if (!exchange.ok && exchange.status >= 500) {
+            await new Promise(resolve=>setTimeout(resolve,1200))
+            if (current !== version) return
+            exchange = await fetch('/api/session',{method:'POST',redirect:'error',headers:{'X-SMT-Session':session.access_token}})
+          }
+          if (!exchange.ok) throw new Error(exchange.status === 403
+            ? 'SMT could not confirm account approval. Ask your administrator to check access.'
+            : 'Your email was verified, but SMT could not start your session. Retry without requesting a new link.')
           const gate = await exchange.json()
           if (!gate.ok) throw new Error('Unable to verify your sandbox account.')
           const result = await request('session')
           const response = await fetch('/api/session', {cache:'no-store',redirect:'error'})
+          if (response.status === 401) throw new Error('Allow cookies for this site, then retry access.')
           if (!response.ok) throw new Error('Ask SMT to verify your active staff record and employment status.')
           const verified = await response.json()
           if (!result.teacher?.id || !verified.email || verified.email !== result.teacher.email ||
@@ -56,19 +78,23 @@ export function SignIn({children}:{children:(identity:Identity)=>React.ReactNode
           if (current === version) setIdentity({...result, session:verified, admin:verified.isSuperAdmin})
           return
         }
-        if (current === version) setIdentity(null)
+        if (current === version) { setIdentity(null); setMessage('') }
       } catch (e) {
         if (current === version) {
           setIdentity(null)
-          setMessage((e as Error).message)
+          setMessage(e instanceof TypeError ? 'Check your connection and retry access.' : (e as Error).message)
         }
       } finally {
+        running = false
         if (current === version) setChecking(false)
+        if (queued) { queued = false; void check() }
       }
     }
-    const {data:{subscription}} = supabase.auth.onAuthStateChange((event)=>{
+    void check()
+    const {data:{subscription}} = supabase.auth.onAuthStateChange((event,session)=>{
+      if (event === 'INITIAL_SESSION' || (event === 'SIGNED_IN' && session?.access_token === activeToken)) return
       window.clearTimeout(pending)
-      if (event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') { pending = window.setTimeout(check,0); return }
+      if (event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') { pending = window.setTimeout(()=>{if (activeToken !== session?.access_token) void check()},0); return }
       ++version
       setIdentity(null)
       setChecking(true)
@@ -78,35 +104,11 @@ export function SignIn({children}:{children:(identity:Identity)=>React.ReactNode
     window.addEventListener('pageshow', restore)
     window.addEventListener('focus', check)
     const timer = window.setInterval(check,60000)
-    return ()=>{ window.removeEventListener('pageshow',restore); window.removeEventListener('focus',check); ++version; window.clearTimeout(pending); subscription.unsubscribe(); clearInterval(timer) }
-  },[])
-  if (checking) return <p className="p-8">Checking access…</p>
+    return ()=>{ window.removeEventListener('pageshow',restore); window.removeEventListener('focus',check); ++version; queued = false; window.clearTimeout(pending); subscription.unsubscribe(); clearInterval(timer) }
+  },[attempt])
   if (identity) return <Access.Provider value={identity}>{children(identity)}</Access.Provider>
-  return <main className="text-slate-900 min-h-screen bg-slate-100 grid place-items-center p-6">
-    <form className="bg-white rounded-xl shadow p-8 space-y-5 max-w-sm w-full" onSubmit={async event=>{
-      event.preventDefault()
-      const email = String(new FormData(event.currentTarget).get('email')).trim().toLowerCase()
-      setBusy(true)
-      try {
-        const {error} = await supabase.auth.signInWithOtp({
-          email,options:{shouldCreateUser:false,emailRedirectTo:window.location.origin + '/'}
-        })
-        if (error?.status === 429) return setMessage('Too many requests. Wait a few minutes before trying again.')
-        if (error && error.code !== 'otp_disabled' && error.code !== 'user_not_found') {
-          return setMessage('Could not request a link. Ask your administrator to check email delivery.')
-        }
-        setMessage('If your account is eligible, check your email for a sign-in link.')
-      } catch {setMessage('Connection failed. Try again.')}
-      finally {setBusy(false)}
-    }}>
-      <h1 className="text-2xl font-bold">Sign in to SMT Sandbox</h1>
-      <p>Use the email on your approved teacher profile.</p>
-      <label className="block">Email address<input className="mt-2 border rounded p-3 w-full" name="email" type="email" autoComplete="email" required/></label>
-      <button disabled={busy} className="w-full bg-indigo-700 text-white rounded p-3">{busy?'Sending…':'Email me a sign-in link'}</button>
-      <p role="status">{message}</p>
-      <button type="button" className="underline" onClick={()=>void signOut()}>Sign out and switch accounts</button>
-    </form>
-  </main>
+  return <SignInPanel checking={checking} failure={message} invalid={invalid}
+    retry={()=>{setChecking(true); retry(n=>n+1)}} switchAccount={signOut}/>
 }
 
 export function TeacherAccess({teachers,tenant}:{teachers:Teacher[],tenant:string}) {
@@ -125,7 +127,7 @@ export function TeacherAccess({teachers,tenant}:{teachers:Teacher[],tenant:strin
     try {
       await request(action,t)
       setMessage(action==='revoke'?'Access revoked.':'Invitation requested for '+t.email)
-    } catch(e) {setMessage((e as Error).message)}
+    } catch(e) {setMessage(e instanceof TypeError ? 'Check your connection and retry access.' : (e as Error).message)}
     finally {
       try {setRows((await request('session')).roster)}
       catch {setMessage('Refresh to verify access status.')}

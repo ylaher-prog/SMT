@@ -10,6 +10,7 @@ const email = role + '@example.org';
 const session = role ? {access_token:'pilot.'+role+'.fixture',user:{email}} : null;
 export const supabase = {
     auth: {
+        initialize: async () => ({error:null}),
         getSession: async () => ({data:{session}}),
         signOut: async () => ({}),
         onAuthStateChange(callback) {
