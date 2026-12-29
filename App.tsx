@@ -129,6 +129,7 @@ const App: React.FC = () => import.meta.env.PROD
 function StaffPortal({ session }: {session: SandboxIdentity}) {
     const staff = session.staff!;
     return <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
+        <div className="hub-strip mb-4">SMT HUB <strong>SANDBOX</strong></div>
         <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b pb-4">
             <div><h1 className="text-xl font-bold">{staff.name}</h1>
                 <p className="text-sm">{session.email} · {staff.phaseHead ? 'Phase Head' : 'Staff'}</p></div>

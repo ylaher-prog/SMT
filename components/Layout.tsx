@@ -56,7 +56,7 @@ const Layout: React.FC<LayoutProps> = (props) => {
   return (<WorkspaceFocus.Provider value={focused}>
     <div className={`flex h-dvh flex-col bg-brand-bg font-sans text-brand-text-dark dark:bg-brand-navy dark:text-gray-300 lg:flex-row ${focused ? `workspace-focus ${tableFilters ? '' : 'workspace-hide-table-filters'}` : ''}`}>
       {!focused && <div className="flex items-center justify-between bg-brand-navy px-4 py-2 text-white lg:hidden">
-        <span className="font-semibold">SMT <span className="ml-1 text-sm font-normal text-slate-300">QOA</span></span>
+        <span className="font-semibold">SMT HUB <span className="ml-1 text-sm font-normal text-slate-300">QOA</span></span>
         <button
           type="button"
           aria-label={navigationOpen ? 'Close navigation' : 'Open navigation'}
@@ -78,6 +78,7 @@ const Layout: React.FC<LayoutProps> = (props) => {
         mobileOpen={navigationOpen}
       />}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        {props.sandboxProfile && <div className="hub-strip">SMT HUB <strong>SANDBOX</strong></div>}
         <Header
           pageTitle={pageTitles[activePage]}
           focused={focused}

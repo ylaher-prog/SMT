@@ -1,30 +1,27 @@
 .smt-login {
   min-height:100dvh; display:grid; grid-template-columns:48% 52%;
-  background:#fbfaf6; color:#103932; font:16px/1.6 system-ui,sans-serif; color-scheme:light;
+  background:#F7F8FA; color:#0B2042; font:16px/1.6 system-ui,sans-serif; color-scheme:light;
 }
 .smt-login aside {
-  background:radial-gradient(ellipse at bottom,#21584d,#07352f 70%,#072e29);
+  background:radial-gradient(ellipse at bottom,#303960,#0B2042 70%,#071935);
   color:#fff9e9; display:flex; flex-direction:column; overflow:hidden;
 }
 .academy {display:flex; align-items:center; gap:15px; margin:6vh 5vw 0; font:clamp(20px,2vw,32px) Georgia,serif}
-.academy svg,.academy-title i {color:#e3c284}
-.academy-title {margin:auto 5vw; padding:5vh 0; font:normal clamp(34px,4.1vw,88px)/1.09 Georgia,serif; letter-spacing:-.045em}
+.academy-title {margin:auto 5vw; padding:5vh 0; font:normal clamp(34px,6.3vw,106px)/1.09 Georgia,serif; letter-spacing:-.045em}
 .arcade {width:100%; color:#cfb27b; mask-image:linear-gradient(transparent,#000 15%)}
 .smt-login section {display:grid; place-items:center; padding:48px 6vw}
 .smt-login form {width:min(100%,420px); overflow-wrap:anywhere}
-.smt-kicker {display:flex; align-items:center; gap:14px; color:#89682e; font:bold 12px system-ui; text-transform:uppercase; letter-spacing:.18em}
-.smt-kicker:before {content:''; width:36px; height:2px; background:#bc9652}
 .smt-login h1 {font:normal clamp(40px,4vw,62px)/1.1 Georgia,serif; margin:24px 0 16px; letter-spacing:-.04em}
-.smt-login p {color:#566863; margin:0 0 34px}
+.smt-login p {color:#4B5563; margin:0 0 34px}
 .smt-login label {font-size:14px; font-weight:600}
 .smt-login label span {display:flex; align-items:center; gap:14px; background:white; border:1px solid #c8d0cb; padding:0 17px; border-radius:8px; color:#62776e; margin:9px 0 18px}
-.smt-login label span:focus-within {outline:2px solid #bb9654; outline-offset:2px}
-.smt-login input {height:54px; flex:1; min-width:0; font:400 16px system-ui; outline:none; background:white; color:#103932; border:0; padding:0; box-shadow:none}
+.smt-login label span:focus-within {outline:2px solid #AD9040; outline-offset:2px}
+.smt-login input {height:54px; flex:1; min-width:0; font:400 16px system-ui; outline:none; background:white; color:#0B2042; border:0; padding:0; box-shadow:none}
 .smt-login button,.smt-login footer {display:flex; align-items:center; justify-content:center; gap:12px}
-.smt-login button {width:100%; min-height:55px; background:#0c473d; color:white; font-size:16px; font-weight:600; border-radius:8px}
-.smt-login button:hover {background:#145c4d}
+.smt-login button {width:100%; min-height:55px; background:#8D1D4B; color:white; font-size:16px; font-weight:600; border-radius:8px}
+.smt-login button:hover {background:#73143d}
 .smt-login button:disabled {opacity:.7; cursor:wait}
-.smt-login button.alternate {background:transparent; color:#165649; text-decoration:underline; font-size:14px}
+.smt-login button.alternate {background:transparent; color:#8D1D4B; text-decoration:underline; font-size:14px}
 .smt-login footer {border-top:1px solid #dedfd6; padding-top:23px; margin-top:36px; color:#60706b; font-size:13px}
 .smt-login p[role=alert] {margin:18px 0; color:#903c23; font-size:15px}
 .smt-login p[role=alert]+button {margin-top:26px}
@@ -32,8 +29,18 @@
   .smt-login {grid-template-columns:100%; grid-template-rows:auto 1fr}
   .smt-login aside {position:relative; height:clamp(114px,22vh,190px); justify-content:center}
   .academy {margin:0 7vw; position:relative; z-index:1; width:48%; line-height:1.2}
-  .academy svg {flex-shrink:0}
-  .academy-title {display:none}
+  .academy-title {font-size:clamp(28px,7vw,44px);margin:12px 7vw 0;padding:0;z-index:1}
+  .academy-title small {display:none}
   .arcade {position:absolute; width:66%; right:-10%; bottom:0; mask-image:linear-gradient(90deg,transparent,#000 44%)}
-  .smt-login section {padding:36px 7vw}
+  .smt-login section {padding:24px 7vw}
+}
+.academy-title i {color:#e3c284}
+.academy-title small {font:500 clamp(12px,1.2vw,21px) system-ui; text-transform:uppercase; letter-spacing:.18em; margin-top:16px; display:block}
+.qoa-logo {width:clamp(116px,16vh,160px); height:auto; margin:0 auto 32px}
+.hub-strip {display:flex; align-items:center; justify-content:center; gap:12px; background:#0B2042; padding:4px; color:white; font:bold 12px system-ui; letter-spacing:.12em}
+.academy strong,.hub-strip strong {background:#dc102c; color:white; border-radius:5px; font:800 12px system-ui; letter-spacing:.15em; padding:5px 12px}
+.academy strong {padding:9px 18px; border:1px solid #ff6376}
+@media(max-width:780px){
+  .academy-title small {display:none}
+  .qoa-logo {width:104px; margin-bottom:15px}
 }

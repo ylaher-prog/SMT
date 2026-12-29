@@ -107,7 +107,7 @@ const Sidebar = ({ activePage, setActivePage, permissions, mobileOpen }: Sidebar
   return (
     <aside id="workspace-navigation" className={`${mobileOpen ? 'block' : 'hidden'} shrink-0 overflow-y-auto bg-brand-navy text-white max-lg:max-h-[45dvh] lg:block ${collapsed ? 'lg:w-[4.5rem]' : 'lg:w-60'}`}>
       <div className={`hidden border-b border-white/15 py-4 lg:flex ${collapsed ? 'flex-col items-center gap-2 px-2' : 'items-center justify-between gap-2 px-4'}`}>
-        <span className="text-xl font-semibold tracking-tight">SMT</span>
+        <span className="text-xl font-semibold tracking-tight">{collapsed ? "SMT" : "SMT HUB"}</span>
         <button type="button" className="rounded-md p-2 hover:bg-white/10 focus-visible:outline focus-visible:outline-white"
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!collapsed} aria-controls="workspace-destinations"
           onClick={() => setExpanded(collapsed)}>

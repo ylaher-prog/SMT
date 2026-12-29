@@ -6,7 +6,7 @@ function Arcade() {
   return <svg aria-hidden="true" className="arcade" viewBox="0 0 680 440" fill="none" stroke="currentColor">
     <defs>
       <linearGradient id="sky" x2="0" y2="1">
-        <stop stopColor="#104540"/><stop offset="1" stopColor="#ab925e"/>
+        <stop stopColor="#0B2042"/><stop offset="1" stopColor="#ab925e"/>
       </linearGradient>
       <pattern id="tile" width="40" height="40" patternUnits="userSpaceOnUse">
         <path d="M0 0H40V40H0Z M20 0L40 20 20 40 0 20Z M6 6H34V34H6Z" strokeWidth=".7"/>
@@ -15,16 +15,16 @@ function Arcade() {
         <path fill="url(#sky)" d="M-115 440V268C-222 126 -70 71 0 36C70 71 222 126 115 268V440"/>
         <circle cy="209" r="38" fill="#eed8a1" stroke="none"/>
         {Array.from({length:5},(_,i)=><circle key={i} cy="209" r={46+i*9} opacity=".28" strokeWidth=".6"/>)}
-        <path fill="#40665a" d="M-115 440V266Q-80 234 10 262T115 240V440"/>
-        <path fill="#24534b" d="M-115 440V298Q-80 304 0 272T115 280V440"/>
-        <path fill="#113d38" d="M-115 440V294Q-60 264 10 300T115 303V440"/>
-        {[-83,-57,65,91].map((x,i)=><path key={x} transform={`translate(${x} ${212+i%2*36})`} fill="#0a332f" strokeWidth=".5" d="M0 0Q-26 100 0 110Q26 100 0 0M0 65V135"/>)}
-        <path d="M-115 440V345H115V440" fill="#0b3631"/>
+        <path fill="#51516b" d="M-115 440V266Q-80 234 10 262T115 240V440"/>
+        <path fill="#333c60" d="M-115 440V298Q-80 304 0 272T115 280V440"/>
+        <path fill="#182d50" d="M-115 440V294Q-60 264 10 300T115 303V440"/>
+        {[-83,-57,65,91].map((x,i)=><path key={x} transform={`translate(${x} ${212+i%2*36})`} fill="#091b38" strokeWidth=".5" d="M0 0Q-26 100 0 110Q26 100 0 0M0 65V135"/>)}
+        <path d="M-115 440V345H115V440" fill="#122744"/>
         {[350,359,373,396,430].map(y=><path key={y} d={`M-115 ${y}h230`} opacity=".55"/>)}
         {[-110,-55,0,55,110].map(x=><path key={x} d={`M${x/5} 345L${x} 440`} opacity=".55"/>)}
         {[-1,1].map(k=><g key={k} transform={`scale(${k} 1)`}>
           <path d="M0 22C85 63 238 124 128 268M0 16C94 57 245 125 134 268"/>
-          <path fill="#103c36" d="M103 268H157V276H103ZM107 276H153L145 297H115ZM111 297H149V304H111ZM115 304H145V440H115Z"/>
+          <path fill="#0B2042" d="M103 268H157V276H103ZM107 276H153L145 297H115ZM111 297H149V304H111ZM115 304H145V440H115Z"/>
           <path d="M120 304V440M139 304V440M111 284H149M115 290H145"/>
         </g>)}
       </g>
@@ -72,13 +72,13 @@ export function SignInPanel({checking,failure,invalid,retry,switchAccount}:Props
   }
   return <main className="smt-login">
     <aside>
-      <div className="academy"><BookOpen size={36} strokeWidth={1.4}/> Qurtuba Online Academy</div>
-      <div className="academy-title">School Management<br/><i>Team</i></div>
+      <div className="academy"><strong>SANDBOX</strong></div>
+      <div className="academy-title">SMT <i>HUB</i><small>School Management Team</small></div>
       <Arcade/>
     </aside>
     <section>
       <form onSubmit={send}>
-        <div className="smt-kicker">SMT &nbsp; / &nbsp; Sandbox</div>
+        <img className="qoa-logo" src="/qoa.png" alt="Qurtuba Online Academy"/>
         <h1>{checking?'Checking access…':failure?'Access interrupted':sent?'Check your email':'Staff sign-in'}</h1>
         {checking ? <p role="status">Verifying your session…</p> : failure ? <>
           <p role="alert">{failure}</p>
@@ -101,7 +101,6 @@ export function SignInPanel({checking,failure,invalid,retry,switchAccount}:Props
 
 const icon = (d:string)=>({size,strokeWidth=1.7}:{size:number,strokeWidth?:number})=>
   <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinejoin="round" strokeLinecap="round"><path d={d}/></svg>
-const BookOpen = icon('M12 7Q7 3 2 4V19Q7 18 12 21Q17 18 22 19V4Q17 3 12 7V21M5 8L9 10M15 10L19 8')
 const Mail = icon('M2 5H22V19H2ZM2 5L12 13L22 5')
 const ArrowRight = icon('M3 12H21M14 5L21 12L14 19')
 const LockKeyhole = icon('M4 10H20V22H4ZM7 10V7A5 5 0 0 1 17 7V10M12 15V17')
