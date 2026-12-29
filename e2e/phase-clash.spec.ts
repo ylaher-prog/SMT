@@ -1,7 +1,7 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { buildSync } from 'esbuild';
 
-test('returns to the original unscheduled lesson after freeing a conflicting period', async ({ page }) => {
+async function openWeek(page:Page, periods=2) {
     const bundle = buildSync({
         stdin: {
             loader: 'tsx', resolveDir: process.cwd(),
@@ -13,13 +13,13 @@ test('returns to the original unscheduled lesson after freeing a conflicting per
 
                 const data = {
                     groups: [{ Code:'C', Name:'Grade 5', Mode:'Live' }],
-                    subjects: [{ CourseCode:'M', CourseSubjectName:'Maths', Periods:'Live:2' }],
+                    subjects: [{ CourseCode:'M', CourseSubjectName:'Maths', Periods:'Live:${periods}' }],
                     teachers: [{ Code:'T', Name:'Alex' }],
                     allocations: [{ Class:'C', Subject:'M', Teacher:'T' }],
                 };
                 const choices = choicesFor('Live', defaults);
                 function Week() {
-                    const [times, setTimes] = useState([-1, choices[0]]);
+                    const [times, setTimes] = useState([-1, choices[0], ...Array(${periods}-2).fill(-1)]);
                     return <PhaseTimetable data={data} editable ready busy={false}
                         schedule={{ times, generated:true, rules:defaults, blocked:[], pinned:[] }}
                         change={(action, index, time, fix) => {
@@ -33,6 +33,10 @@ test('returns to the original unscheduled lesson after freeing a conflicting per
         jsx: 'automatic', bundle: true, write: false,
     });
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
+}
+
+test('returns to the original unscheduled lesson after freeing a conflicting period', async ({ page }) => {
+    await openWeek(page);
     const move = page.getByLabel('Move lesson');
     const blocked = await move.locator('option:disabled').first().getAttribute('value');
     await page.getByRole('button', { name: /Group busy.*#2/ }).click();
@@ -49,4 +53,28 @@ test('returns to the original unscheduled lesson after freeing a conflicting per
     await expect(page.getByRole('button', { name: 'Apply fix' })).toHaveCount(0);
     await expect(page.getByText('2 of 2 periods scheduled')).toBeVisible();
     await expect(page.getByRole('region', { name: 'Outstanding items' })).toHaveCount(0);
+});
+
+test('keeps the saved lesson selected and cycles through remaining clashes without applying more fixes', async ({page})=>{
+    await openWeek(page,4);
+    const next=page.getByRole('button',{name:/Next clash/});
+    const apply=page.getByRole('button',{name:'Apply fix'});
+    const move=page.getByLabel('Move lesson');
+    await apply.click();
+    await expect(move).not.toHaveValue('-1');
+    await expect(apply).toHaveCount(0);
+    await expect(next).toContainText('2 left');
+    await next.click();
+    await expect(move).toBeFocused();
+    await expect(next).toHaveAttribute('title',/#4$/);
+    await next.click();
+    await expect(next).toHaveAttribute('title',/#3$/);
+    await expect(page.getByText('2 of 4 periods scheduled')).toBeVisible();
+    await apply.click();
+    await expect(next).toContainText('1 left');
+    await next.click();
+    await expect(next).toHaveCount(0);
+    await apply.click();
+    await expect(page.getByText('4 of 4 periods scheduled')).toBeVisible();
+    await expect(next).toHaveCount(0);
 });

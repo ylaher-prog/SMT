@@ -30,6 +30,10 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
     const rows=[...new Set(lessons.flatMap((l,i)=>visible(i)?l.choices.map(t=>encode(0,startOf(t),endOf(t))):[]))].sort((a,b)=>startOf(a)-startOf(b)||endOf(a)-endOf(b));
     const index=lessons[selected] && visible(selected)?selected:missing.find(visible) ?? -1;
     const current=lessons[index];
+    // Stay within the active filter first and wrap around skipped lessons.
+    const remaining=missing.filter(i=>i!==index);
+    const nextGap=remaining.find(i=>i>index && visible(i)) ?? remaining.find(visible)
+        ?? remaining.find(i=>i>index) ?? remaining[0];
     const fix=editable && ready && current && times[index]<0 ? suggestFix(lessons,schedule,index) : [];
     function label(i:number) {
         const l=lessons[i];
@@ -107,7 +111,15 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
                     onClick={()=>locate(source)}>
                     ← Back to {label(source)} · #{lessons[source].occurrence} · {slotLabel(origin.time)} {conflict(origin.time,source) ? 'still blocked' : 'now free'}
                 </button>}
-                <strong>{label(index)} · #{current.occurrence}</strong>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <strong>{label(index)} · #{current.occurrence}</strong>
+                    {nextGap!==undefined && !canReturn && <button type="button" disabled={busy}
+                        className="rounded px-2 py-1 text-xs font-semibold text-teal-800 hover:underline dark:text-teal-200"
+                        title={label(nextGap)+' · #'+lessons[nextGap].occurrence}
+                        onClick={()=>locate(nextGap)}>
+                        Next clash · {missing.length} left →
+                    </button>}
+                </div>
                 {editable && ready && <div className="mt-2">
                     {!!fix.length && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-teal-50 p-3 text-teal-950 dark:bg-teal-950 dark:text-teal-100">
                         <div>
@@ -118,7 +130,11 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
                             </p>)}
                         </div>
                         <button type="button" disabled={busy} className={button+' bg-teal-800 text-white'}
-                            onClick={()=>change('fix',index,undefined,fix)}>Apply fix</button>
+                            onClick={()=>{
+                                // Keep the previewed lesson selected through the save and refresh.
+                                select(index);
+                                change('fix',index,undefined,fix);
+                            }}>Apply fix</button>
                     </div>}
                     <select aria-label="Move lesson" disabled={busy} className={button+' max-w-full dark:bg-slate-900'} value={times[index]}
                         onChange={e=>change('move',index,Number(e.target.value))}>

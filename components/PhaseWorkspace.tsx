@@ -97,7 +97,8 @@ export default function PhaseWorkspace({id}:{id:string}) {
             }
             if(result.optimisation) {
                 const {before,after,moved,released}=result.optimisation;
-                setOutcome('Unscheduled periods: '+before+' → '+after+' · '+moved+' lessons moved'+
+                if(action==='fix') setOutcome(after ? 'Fix saved · '+after+' unscheduled' : 'Fix saved · No clashes');
+                else setOutcome('Unscheduled periods: '+before+' → '+after+' · '+moved+' lessons moved'+
                     (released?' · '+released+' fixed placements released':'')+
                     (after?' · Review the remaining gaps below.':' · No clashes.'));
             }
