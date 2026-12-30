@@ -6,10 +6,13 @@ import { join } from 'node:path';
 
 const rehearsal = process.argv.includes('--rehearse');
 const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'));
+const productionSite = 'https://smt.qurtubaonline.co.za';
+if (!rehearsal && process.env.SMT_PROD_SITE && process.env.SMT_PROD_SITE !== productionSite)
+    throw Error('Production site must match ' + productionSite);
 const values = rehearsal ? {
     SITE: 'https://school.example.invalid',
     PROJECT: 'x'.repeat(20), KEY:'sb_publishable_rehearsal_only',
-} : Object.fromEntries(['SITE','PROJECT','KEY'].map(k => [k,process.env['SMT_PROD_'+k] || '']));
+} : { SITE:productionSite, PROJECT:process.env.SMT_PROD_PROJECT || '', KEY:process.env.SMT_PROD_KEY || '' };
 const { SITE, PROJECT, KEY } = values;
 const sandbox = readFileSync('utils/smtProject.ts','utf8');
 if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}$/.test(SITE) || SITE.endsWith('.workers.dev') ||
@@ -27,7 +30,18 @@ symlinkSync(join(process.cwd(),'node_modules'),join(dir,'node_modules'),'dir');
 const output = (path,value) => writeFileSync(join(dir,path),value);
 output('utils/smtProject.ts', "export const projectUrl = 'https://"+PROJECT+".supabase.co';\nexport const publishableKey = '"+KEY+"';\n");
 const fn = 'supabase/functions/teacher-access/index.ts';
-output(fn,readFileSync(join(dir,fn),'utf8').replaceAll('https://smt.ylaher.workers.dev/',SITE+'/'));
+const inviteSource = readFileSync(join(dir,fn),'utf8');
+const sandboxRedirect = 'https://smt.ylaher.workers.dev/';
+if (inviteSource.split(sandboxRedirect).length !== 3)
+    throw Error('Review invitation and resend redirects before releasing.');
+output(fn,inviteSource.replaceAll(sandboxRedirect,SITE+'/'));
+const label = rehearsal ? 'REHEARSAL' : 'LIVE';
+for (const path of ['index.html','components/Layout.tsx','components/SignInPanel.tsx','components/StaffPortal.tsx']) {
+    const source = readFileSync(join(dir,path),'utf8');
+    if (!source.includes('SANDBOX')) throw Error('Review environment label in '+path);
+    output(path, source.replaceAll('SANDBOX',label).replaceAll('>Sandbox<','>'+label+'<'));
+}
+if (config.routes || config.route) throw Error('Remove inherited routes before building the unrouted candidate.');
 config.name = 'smt-production';
 config.workers_dev = false;
 config.preview_urls = false;
