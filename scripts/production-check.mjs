@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 const rehearsal = process.argv.includes('--rehearse');
 const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'));
-const productionSite = 'https://smt.qoa.co.za';
+const productionSite = 'https://smt-production.ylaher.workers.dev';
 if (!rehearsal && process.env.SMT_PROD_SITE && process.env.SMT_PROD_SITE !== productionSite)
     throw Error('Production site must match ' + productionSite);
 const values = rehearsal ? {
@@ -15,7 +15,7 @@ const values = rehearsal ? {
 } : { SITE:productionSite, PROJECT:process.env.SMT_PROD_PROJECT || '', KEY:process.env.SMT_PROD_KEY || '' };
 const { SITE, PROJECT, KEY } = values;
 const sandbox = readFileSync('utils/smtProject.ts','utf8');
-if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}$/.test(SITE) || SITE.endsWith('.workers.dev') ||
+if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}$/.test(SITE) || (!rehearsal && SITE !== productionSite) ||
     !/^[a-z0-9]{20}$/.test(PROJECT) || sandbox.includes(PROJECT) ||
     !/^sb_publishable_[A-Za-z0-9_-]+$/.test(KEY) || sandbox.includes(KEY)) {
     throw Error('Provide a separate production site, Supabase project reference and publishable key.');
@@ -43,7 +43,7 @@ for (const path of ['index.html','components/Layout.tsx','components/SignInPanel
 }
 if (config.routes || config.route) throw Error('Remove inherited routes before building the unrouted candidate.');
 config.name = 'smt-production';
-config.workers_dev = false;
+config.workers_dev = !rehearsal;
 config.preview_urls = false;
 config.vars = { RELEASE_SHA:sha };
 config.observability = { enabled:true, logs:{enabled:true,invocation_logs:false} };
@@ -52,4 +52,4 @@ output('wrangler.jsonc',JSON.stringify(config,null,2));
 for (const args of [['vite','build'],['wrangler','deploy','--dry-run','--outdir','worker-bundle']]) {
     execFileSync(join(dir,'node_modules','.bin',args[0]),args.slice(1),{cwd:dir,stdio:'inherit'});
 }
-console.log(rehearsal ? 'Rehearsal only. Discard this bundle.' : 'Unrouted production candidate.', sha, dir);
+console.log(rehearsal ? 'Rehearsal only. Discard this bundle.' : 'Production candidate (dry run only).', sha, dir);
