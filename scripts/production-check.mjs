@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 const rehearsal = process.argv.includes('--rehearse');
 const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'));
-const productionSite = 'https://smt.qurtubaonline.co.za';
+const productionSite = 'https://smt.qoa.co.za';
 if (!rehearsal && process.env.SMT_PROD_SITE && process.env.SMT_PROD_SITE !== productionSite)
     throw Error('Production site must match ' + productionSite);
 const values = rehearsal ? {
