@@ -6,6 +6,8 @@ test('academic archive spans pages and excludes unrelated setups and identities'
     const id = defaultSetupId;
     const rows = new Map<string, unknown>([
         [setupStorageKey(id),{version:9,data:{teachers:[]}}],
+        ['desk:'+JSON.stringify(id)+':staff:1',{kind:'leave'}],
+        ['desk:'+JSON.stringify(id+'2')+':staff:1',{title:'private'}],
         ['learner-grants', ['private']],
         ['phase-review:["2028","X"]', {note:'private'}],
         ['school-workspace:["tenant-1","2027"]', 'private'],
@@ -21,7 +23,8 @@ test('academic archive spans pages and excludes unrelated setups and identities'
     expect(result.headers.get('Cache-Control')).toContain('no-store');
     const archive = await result.json();
     expect(archive.record.version).toBe(9);
-    expect(archive.entries).toHaveLength(10);
+    expect(archive.entries).toHaveLength(11);
+    expect(archive.entries.map(([,value]: [string,unknown]) => value)).toContainEqual({kind:'leave'});
     expect(JSON.stringify(archive)).not.toContain('private');
     expect((await academicArchive(storage as never,'unknown')).status).toBe(404);
 });

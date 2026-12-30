@@ -12,8 +12,9 @@ export async function academicArchive(storage: DurableObjectStorage, id: string)
         const entries: [string,unknown][] = [];
         let bytes = 0;
         const encoder = new TextEncoder();
-        for (const kind of ['review','week','rules','changes']) {
-            const prefix = 'phase-' + kind + ':[' + JSON.stringify(id) + ',';
+        const prefixes = ['review','week','rules','changes'].map(kind => 'phase-' + kind + ':[' + JSON.stringify(id) + ',');
+        prefixes.push('desk:' + JSON.stringify(id) + ':');
+        for (const prefix of prefixes) {
             let cursor: string | undefined;
             for (;;) {
                 const page = await tx.list({prefix, limit:8, ...(cursor ? {startAfter:cursor} : {})});

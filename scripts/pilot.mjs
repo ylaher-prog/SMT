@@ -99,6 +99,10 @@ try {
     assert.deepEqual(view.phases.map(p=>p.code),['A']);
     const archive = await call('admin',setup+'?view=archive');
     assert.equal(archive.record.data.teachers.length,3);
+    const archivedDesk = archive.entries.filter(([key])=>key.startsWith('desk:')).map(([,item])=>item);
+    const byId = (a,b)=>a.id.localeCompare(b.id);
+    assert.deepEqual(archivedDesk.sort(byId),(await call('admin',desk)).items.sort(byId));
+    await call('teacher',setup+'?view=archive',403);
     console.log('Passed: approved sessions, school roster, two phase heads, teacher and administrator isolation');
     const save = (version,value) => ({sections:{allTaskBoards:{version,content:JSON.stringify([value])}}});
     await call('admin',workspace,200,save(0,'initial'));

@@ -20,7 +20,7 @@ export default function WorkspaceBackups({ setup = defaultSetupId }: { setup?: s
     return <section className="rounded-xl border bg-white p-5 dark:bg-slate-800">
         <h3 className="text-lg font-semibold">Management workspace backups</h3>
         <p className="my-2 text-sm">Downloads include confidential management records for the current setup.
-            Store them securely. Download the academic archive separately for setup and phase approvals. Supabase accounts need their own backup.</p>
+            Store them securely. Download the academic archive separately for setup, phase approvals and confidential staff leave, tasks and notices. Supabase accounts need their own backup.</p>
         <div className="flex flex-wrap gap-4 text-sm font-medium underline">
             <a href={path} download={`smt-${setup}-current.json`}>Download saved workspace</a>
             <a href={'/api/academic-setup/2027?view=archive&id='+encodeURIComponent(setup)} download>Download academic archive</a>

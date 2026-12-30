@@ -24,9 +24,10 @@ function restore(kind,key,version,content) {
 }
 restore('academic',academic.setup.id,academic.record.version,JSON.stringify(academic.record));
 for (const [key, value] of academic.entries) {
-    assert.ok(['review','week','rules','changes'].some(kind =>
+    const desk = key.startsWith('desk:' + JSON.stringify(academic.setup.id) + ':');
+    assert.ok(desk || ['review','week','rules','changes'].some(kind =>
         key.startsWith('phase-'+kind+':['+JSON.stringify(academic.setup.id)+',')));
-    restore('phase',key,0,JSON.stringify(value));
+    restore(desk ? 'desk' : 'phase',key,0,JSON.stringify(value));
 }
 for (const [name, section] of Object.entries(workspace.sections)) {
     restore('workspace',name,section.version,section.content);
