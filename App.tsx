@@ -1,3 +1,5 @@
+import StaffPortal from './components/StaffPortal';
+import {AdminDesk} from './components/StaffDesk';
 import { curriculumColourKey } from './utils/curriculumCodes';
 import { academicYearForSetup, defaultSetupId } from './utils/setupCatalogue';
 import { academicPortalData, isAcademicSetupGroup, useActiveAcademicSetup } from './utils/activeAcademicSetup';
@@ -24,7 +26,7 @@ import { workspaceStorageAccount } from './utils/workspaceCloud';
 import { clearBrowserWorkspace, useBrowserWorkspace, useWorkspaceField } from './utils/useBrowserWorkspace';
 import { useAcademicSetup } from './utils/useAcademicSetup';
 import { learnerAnalyticsAdminPage, learnerAnalyticsPage } from './utils/learnerAnalytics';
-import { SignIn, signOut, useAccess } from './components/TeacherAccess';
+import { SignIn, useAccess } from './components/TeacherAccess';
 import { type SandboxIdentity } from './utils/sandboxAccess';
 import { generateNotification } from './utils/notifications';
 import { formatLogDetails } from './utils/logging';
@@ -123,35 +125,10 @@ function settingsYearFromUrl() {
 const App: React.FC = () => import.meta.env.PROD
     ? <SignIn>{({ teacher, session }) => session.isSuperAdmin
         ? <Management key={teacher.id} sandboxIdentity={session} />
-        : <StaffPortal key={teacher.id} session={session} />}</SignIn>
+        : <StaffPortal key={JSON.stringify([session.email,session.staff?.code,session.staff?.setupId])} session={session}>
+          {session.staff?.phaseHead && <Suspense fallback={<p>Loading allocations…</p>}><PhaseWorkspace id={session.staff.setupId}/></Suspense>}
+        </StaffPortal>}</SignIn>
     : <Management />;
-
-function StaffPortal({ session }: {session: SandboxIdentity}) {
-    const staff = session.staff!;
-    return <main className="min-h-screen bg-slate-50 p-4 text-slate-900 sm:p-8">
-        <div className="hub-strip mb-4">SMT HUB <strong>SANDBOX</strong></div>
-        <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b pb-4">
-            <div><h1 className="text-xl font-bold">{staff.name}</h1>
-                <p className="text-sm">{session.email} · {staff.phaseHead ? 'Phase Head' : 'Staff'}</p></div>
-            {session.canViewLearnerAnalytics && <a className="underline" href={learnerAnalyticsPage}>Learner Analytics</a>}
-            <button type="button" className="font-semibold underline" onClick={() => void signOut()}>Sign out</button>
-        </header>
-        <section className="mb-6 rounded-lg border bg-white p-5">
-            <h2 className="mb-2 font-semibold">My published week</h2>
-            {staff.week?.length ? <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-                <thead><tr>{['Day and time (SAST)', 'Phase', 'Class', 'Subject'].map(label =>
-                    <th className="py-2 pr-4" key={label}>{label}</th>)}</tr></thead>
-                <tbody>{staff.week.map((lesson, index) => <tr className="border-t" key={index}>
-                    <td className="whitespace-nowrap py-2 pr-4">{lesson.slot}</td><td>{lesson.phase}</td>
-                    <td>{lesson.group}</td><td>{lesson.subject}</td>
-                </tr>)}</tbody>
-            </table></div> : <p>No published lessons are available for your account.</p>}
-        </section>
-        {staff.phaseHead ? <Suspense fallback={<p>Loading allocations…</p>}>
-            <PhaseWorkspace key={JSON.stringify([session.email, staff.code, staff.setupId])} id={staff.setupId} />
-        </Suspense> : <p>Your staff account is verified. Contact SMT if you need additional access.</p>}
-    </main>;
-}
 
 function Management({ sandboxIdentity }: { sandboxIdentity?: SandboxIdentity }) {
     const announceSave = useSaveFeedback();
@@ -646,7 +623,7 @@ function Management({ sandboxIdentity }: { sandboxIdentity?: SandboxIdentity }) 
                 return <Timetable timeGrids={timeGrids} setTimeGrids={setAllTimeGrids} timeConstraints={timeConstraints} setTimeConstraints={setAllTimeConstraints} timetableHistory={timetableHistory} setTimetableHistory={setAllTimetableHistory} teachers={teachers} classGroups={classGroups} setClassGroups={setTimetableGroups} allocations={allocations} academicStructure={academicStructure} currentAcademicYear={currentAcademicYear} permissions={permissions} logAction={logAction} currentTenantId={currentTenantId} />;
             case 'tasks':
                 // FIX: Pass currentTenantId to Tasks component
-                return <Tasks boards={taskBoards} setBoards={setAllBoards} allTeachers={operationalStaff} currentUser={currentUser} permissions={permissions} workflowTemplates={workflowTemplates} setWorkflowTemplates={setAllWorkflowTemplates} parentQueries={parentQueries} procurementRequests={procurementRequests} observations={observations} currentTenantId={currentTenantId} />;
+                return <>{sandboxIdentity?.isSuperAdmin && <AdminDesk account={sandboxIdentity.email} leave={false}/> }<Tasks boards={taskBoards} setBoards={setAllBoards} allTeachers={operationalStaff} currentUser={currentUser} permissions={permissions} workflowTemplates={workflowTemplates} setWorkflowTemplates={setAllWorkflowTemplates} parentQueries={parentQueries} procurementRequests={procurementRequests} observations={observations} currentTenantId={currentTenantId} /></>;
             case 'workflow':
                  // FIX: Pass currentTenantId to Workflow component
                  return <Workflow workflows={workflows} setWorkflows={setAllWorkflows} allTeachers={operationalStaff} taskBoards={taskBoards} permissions={permissions} currentTenantId={currentTenantId} />;
@@ -655,7 +632,7 @@ function Management({ sandboxIdentity }: { sandboxIdentity?: SandboxIdentity }) 
                  return <Payroll teachers={teachers} permissions={permissions} logAction={logAction} workloads={workloads} rateCards={rateCards} payrollHistory={payrollHistory} setPayrollHistory={setAllPayrollHistory} currentUser={currentUser} currentTenantId={currentTenantId} />;
             case 'leave':
                 // FIX: Pass currentTenantId to Leave component
-                return <Leave teachers={teachers} setTeachers={setAllTeachers} leaveRequests={leaveRequests} setLeaveRequests={setAllLeaveRequests} currentAcademicYear={currentAcademicYear} permissions={permissions} logAction={logAction} sendNotification={sendNotification} leavePolicies={leavePolicies} allocations={allocations} timetableHistory={timetableHistory} timeGrids={timeGrids} academicStructure={academicStructure} workloads={workloads} classGroups={classGroups} currentTenantId={currentTenantId} />;
+                return <>{sandboxIdentity?.isSuperAdmin && <AdminDesk account={sandboxIdentity.email} leave={true}/> }<Leave teachers={teachers} setTeachers={setAllTeachers} leaveRequests={leaveRequests} setLeaveRequests={setAllLeaveRequests} currentAcademicYear={currentAcademicYear} permissions={permissions} logAction={logAction} sendNotification={sendNotification} leavePolicies={leavePolicies} allocations={allocations} timetableHistory={timetableHistory} timeGrids={timeGrids} academicStructure={academicStructure} workloads={workloads} classGroups={classGroups} currentTenantId={currentTenantId} /></>;
             case 'observations':
                 // FIX: Pass currentTenantId to Monitoring component
                 return <Monitoring teachers={teachers} observations={observations} setObservations={setAllObservations} academicStructure={academicStructure} phaseStructures={phaseStructures} monitoringTemplates={monitoringTemplates} setMonitoringTemplates={setAllMonitoringTemplates} currentAcademicYear={currentAcademicYear} permissions={permissions} classGroups={classGroups} allocations={allocations} logAction={logAction} currentUser={currentUser} currentTenantId={currentTenantId} />;

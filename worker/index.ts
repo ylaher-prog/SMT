@@ -1,3 +1,5 @@
+import {deskPath} from '../utils/staffDesk';
+import {staffDesk} from './staffDesk';
 import {runImport,saveTeacher} from './teacherImport';
 import { academicArchive } from "./academicArchive";
 import { publishedWeek } from './publishedWeek';
@@ -88,6 +90,7 @@ export class SeniorPhasePlan {
     async fetch(request: WorkerRequest): Promise<Response> {
         const url = new URL(request.url);
         const { pathname } = url;
+        if (pathname === deskPath) return staffDesk(this.state.storage, request);
         if (pathname === learnerAnalyticsPath || pathname === learnerAnalyticsAccessPath) {
             const email = request.headers.get('X-Smt-Email');
             if (!email) return respond({ error: 'Sign in to SMT.' }, 401);
@@ -401,7 +404,8 @@ export default {
         const learnerPage = url.pathname.replace(/\/$/, '') === learnerAnalyticsPage;
         const learnerAdminPage = url.pathname.replace(/\/$/, '') === learnerAnalyticsAdminPage;
         const learnerAsset = url.pathname.startsWith(learnerAnalyticsAssets);
-        if (!insights && !workspace && !learnerAPI && !learnerAdminPage && !learnerPage && !learnerAsset && !sessionRequest && !sharedPlanRequest && !setupRequest && !setup2027Request && !coloursRequest && !settingsAsset) {
+        const desk = url.pathname === deskPath;
+        if (!desk && !insights && !workspace && !learnerAPI && !learnerAdminPage && !learnerPage && !learnerAsset && !sessionRequest && !sharedPlanRequest && !setupRequest && !setup2027Request && !coloursRequest && !settingsAsset) {
             return env.ASSETS.fetch(request);
         }
 
@@ -420,6 +424,17 @@ export default {
             return identity;
         }
 
+        if (desk) {
+            const headers = {'X-Smt-Email':identity.email,'X-Smt-Admin':identity.isSuperAdmin?'1':'0'};
+            const roster = env.SENIOR_PLAN.get(env.SENIOR_PLAN.idFromName('academic-setup-2027'));
+            if (request.method === 'GET') return roster.fetch(request.url,{headers});
+            if (request.method !== 'PUT') return respond({},405);
+            if (request.headers.get('Origin') !== url.origin || request.headers.get('Content-Type') !== 'application/json') return respond({},403);
+            if (Number(request.headers.get('Content-Length'))>8192) return respond({},413);
+            const body=await request.text();
+            if(body.length>8192) return respond({},413);
+            return roster.fetch(request.url,{method:'PUT',body,headers});
+        }
         const phaseRequest = setup2027Request && url.searchParams.get('view') === 'phase-workflow';
         let staff: StaffAccess | undefined;
         if (!identity.isSuperAdmin) {

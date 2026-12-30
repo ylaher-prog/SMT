@@ -58,3 +58,46 @@ test('approved email request shows inbox instructions',async({page})=>{
   await page.getByRole('button',{name:/Email me/}).click()
   await expect(page.getByRole('heading',{name:'Check your email'})).toBeVisible()
 })
+
+test('teacher uses the published week, workload, inbox, profile and leave form', async({page})=>{
+  const week=[
+    {slot:'Monday 08:00–08:45',group:'Grade 8A',subject:'Mathematics',phase:'Senior'},
+    {slot:'Tuesday 09:00–09:30',group:'Grade 8A',subject:'Mathematics',phase:'Senior'},
+    {slot:'Tuesday 11:00–11:30',group:'Grade 9B',subject:'Mathematics',phase:'Senior'}
+  ]
+  const items=[{id:'1',kind:'task',title:'Review lesson plans',created:'2027-01-03',status:'Open'}]
+  await page.route('**/api/session',r=>r.request().method()==='POST'?r.fallback():r.fulfill({json:{
+    email,isSuperAdmin:false,staff:{name:'Test Teacher',code:'T1',phaseHead:false,setupId:'2027',week}}}))
+  await page.route('**/api/staff-desk',r=>{
+    if(r.request().method()==='PUT'){
+      const {action}=r.request().postDataJSON()
+      if(action.kind==='leave') items.push({...action,created:'2027-01-03',id:'2',status:'Pending'})
+      else items[0].status=action.status
+    }
+    return r.fulfill({json:{items,account:email,setup:'2027',recipients:[]}})
+  })
+  await page.goto(site+'/'+callback)
+  const button=(name:string)=>page.getByRole('button',{name,exact:true})
+  await expect(page.getByText('My published week')).toBeVisible()
+  if(process.env.SMT_SCREENSHOT) await page.screenshot({path:'/workspace/staff-desktop.png',fullPage:true})
+  await page.getByLabel('Filter lessons by day').selectOption('Monday')
+  await expect(page.locator('.desk-line')).toHaveCount(1)
+  await button('My Classes & Subjects').click()
+  await expect(page.getByText('2 lessons')).toBeVisible()
+  await button('My Workload').click()
+  await expect(page.locator('.desk-line')).toContainText('1h 45m')
+  await page.setViewportSize({width:375,height:810})
+  await button('Tasks & Notifications').click()
+  await button('Mark complete').click()
+  await expect(page.getByText('Done',{exact:true})).toBeVisible()
+  await button('My Profile').click()
+  await expect(page.locator('dd').filter({hasText:email})).toBeVisible()
+  await button('Leave Applications').click()
+  await page.locator('[name=start]').fill('2027-04-15')
+  await page.locator('[name=end]').fill('2027-04-16')
+  await button('Submit application').click()
+  await expect(button('Withdraw')).toBeVisible()
+  await button('My Timetable').click()
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(375)
+  if(process.env.SMT_SCREENSHOT) await page.screenshot({path:'/workspace/staff-phone.png',fullPage:true})
+})

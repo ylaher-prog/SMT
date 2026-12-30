@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react'
 import {supabase} from '../lib/supabase'
 import './signin.css'
 
-function Arcade() {
+export function Arcade() {
   return <svg aria-hidden="true" className="arcade" viewBox="0 0 680 440" fill="none" stroke="currentColor">
     <defs>
       <linearGradient id="sky" x2="0" y2="1">

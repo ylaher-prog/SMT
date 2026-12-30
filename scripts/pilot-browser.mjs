@@ -68,7 +68,17 @@ export async function pilotBrowser(runtime,origin) {
                     await page.getByText(role==='lead'?'Alpha':'Beta',{exact:false}).first().waitFor({state:'attached'});
                     assert.equal(await page.getByText(role==='lead'?'Beta':'Alpha',{exact:true}).count(),0);
                 }
-                if (role==='admin') await page.getByRole('button',{name:'Profile menu'}).click();
+                if (role==='admin') {
+                    const button=name=>page.getByRole('button',{name,exact:true});
+                    await button('Operations').click();
+                    await button('Leave').click();
+                    await page.getByRole('heading',{name:'Teacher leave applications'}).waitFor();
+                    await page.locator('.desk-panel').getByText('Annual',{exact:true}).waitFor();
+                    await button('Tasks').click();
+                    await page.getByRole('heading',{name:'Teacher tasks and notifications'}).waitFor();
+                    await page.locator('.desk-panel').getByText('Review lessons',{exact:true}).waitFor();
+                    await button('Profile menu').click();
+                }
                 if (role!=='visitor') {
                     await page.getByText('Sign out',{exact:true}).click();
                     await page.waitForURL(origin+'/');
