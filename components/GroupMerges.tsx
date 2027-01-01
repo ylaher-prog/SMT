@@ -95,8 +95,8 @@ export default function GroupMerges({data,busy,save,download}:Props) {
                 onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void read(file);}}/>
             <SettingsActions label="CSV">
                 <button className={menu} onClick={()=>upload.current?.click()}>Import CSV</button>
-                <button className={menu} disabled={!merges.length} onClick={()=>download('merged-groups.csv',groupMergeCsv(merges))}>Export CSV</button>
-                <button className={menu} onClick={()=>download('merged-groups-template.csv',groupMergeCsv([]))}>Template</button>
+                <button className={menu} disabled={!merges.length} onClick={()=>download('merged-groups.csv',groupMergeCsv(merges,data.groups))}>Export CSV</button>
+                <button className={menu} onClick={()=>download('merged-groups-template.csv',groupMergeCsv([],data.groups))}>Template</button>
             </SettingsActions>
             <button className={primary} disabled={busy} onClick={()=>open()}>+ Merge groups</button>
         </div>
@@ -110,7 +110,7 @@ export default function GroupMerges({data,busy,save,download}:Props) {
             <p>{preview.preview.length-preview.updated} new · {preview.updated} replaced by name</p>
             <ul className="my-3 max-h-72 divide-y overflow-auto dark:divide-slate-700">{preview.preview.map(m=>
                 <li key={m.code} className="py-2"><strong>{m.name}</strong>
-                    <p>{m.members.join(' + ')} · {m.subjects.join(', ')}</p>
+                    <p>{m.members.map(c=>groups.get(c)?.Name).join(' + ')} · {m.subjects.join(', ')}</p>
                 </li>)}</ul>
             {error && <p role="alert" className="text-red-600 dark:text-red-300">{error}</p>}
             <div className="flex justify-end gap-4"><button onClick={closeBulk}>Cancel</button>
@@ -119,7 +119,7 @@ export default function GroupMerges({data,busy,save,download}:Props) {
         {!merges.length && <p className="border-t px-4 py-6 text-center dark:border-slate-700">Teach selected electives together. Other subjects stay with each class.</p>}
         {merges.map(m=><div key={m.code} className="flex items-center gap-4 border-t p-4 dark:border-slate-700">
             <div className="min-w-0 flex-1"><strong>{m.name}</strong>
-                <p className="my-1">{m.members.map(c=>groups.get(c)?.Name??c).join(' + ')}</p>
+                <p className="my-1">{m.members.map(c=>groups.get(c)?.Name??'Missing group').join(' + ')}</p>
                 <p className="text-xs">{m.subjects.map(c=>subjects.get(c)?.CourseSubjectName??c).join(' · ')}</p>
             </div><button className="font-semibold underline" disabled={busy} onClick={()=>open(m)}>Edit</button>
         </div>)}
@@ -138,7 +138,7 @@ export default function GroupMerges({data,busy,save,download}:Props) {
                 </select></label>
                 {![...scopes.values()].some(ids=>ids.length>1) && <p>Create two classes in the same programme and scheduled mode first.</p>}
                 <MultiSelectFilter field label="Groups to merge" disabled={!scope||assigned}
-                    options={(scopes.get(scope)??[]).map(id=>({id,name:groups.get(id)!.Name+' · '+id}))}
+                    options={(scopes.get(scope)??[]).map(id=>({id,name:groups.get(id)!.Name}))}
                     selected={members} onChange={values=>{setDraft({...draft,members:values,subjects:[]});setError('');}}/>
                 <MultiSelectFilter field label="Shared subjects and elective groups" options={options} disabled={!options.length||assigned}
                     emptyLabel={members.length<2?'Choose at least two groups':!options.length?'No shared scheduled subjects available':undefined}

@@ -1,7 +1,7 @@
 import { checkCsvHeader, collectCsvIssue, csvColumns, csvInvalidValues, CsvImportError, readCsvRecord, type CsvIssue } from './csvIssues';
 import type { SetupCsvSource } from './setupCsvSource';
 import { importAiStudioSetup } from './aiStudioSetup2027';
-import { canHeadPhase, classSubjects, nextSetupCode, periodLimits, phaseHeadTeachers, programmeAllowsMode, programmeModes, programmeRuleStatus, setupCollections, configuredSetupYear, splitValues, teacherFields, type CollectionName, type ProgrammeRule, type SetupData, type SetupRow } from './academicSetup2027';
+import { canHeadPhase, classSubjects, periodLimits, phaseHeadTeachers, programmeAllowsMode, programmeModes, programmeRuleStatus, setupCollections, configuredSetupYear, splitValues, teacherFields, type CollectionName, type ProgrammeRule, type SetupData, type SetupRow } from './academicSetup2027';
 import { hierarchyHeaders, hierarchyRoot, importHierarchy, reportingPositionLabels } from './hierarchy2027';
 import { normalized, programmeCandidates } from './allocation2027';
 import { combinedSubjectPeriodRows, mergeSubjectPeriods, writeCsvRows } from './subjectPeriods2027';
@@ -22,7 +22,7 @@ const subjectCsvFields = ['CourseCode', 'CourseSubjectName', 'Type', 'Curricula'
 const subjectHeaders = [...subjectCsvFields, 'Periods'];
 const legacySubjectHeaders = [...subjectCsvFields, 'Mode', 'WeeklyPeriods', 'Team', 'TeamName', 'TeamLeader'];
 const groupHeaders = ['Programme', 'Mode', 'GroupName', 'Learners'];
-const groupExportHeaders = [...groupHeaders, 'GroupCode', 'Subjects'];
+const groupExportHeaders = [...groupHeaders, 'Subjects'];
 const programmeHeaders = ['Programme', 'Grade', 'Delivery modes', 'Curriculum', 'Programme code', 'Academic year',
     'Programme rules', 'Subjects', 'Subject codes', 'Subject names', 'Description', 'Imported programme code', 'Original programme code'];
 
@@ -51,7 +51,7 @@ export function writeSetupTableCsv(name: CollectionName, rows: SetupRow[], data?
         if (!data) return writeCsvRows([groupHeaders.map(field => field === 'Learners' ? 'Maximum learners' : field)]);
         const programmes = new Map(data.programmes.map(programme => [programme.Code, programme]));
         return writeCsvRows([groupExportHeaders.map(field => field === 'Learners' ? 'Maximum learners' : field), ...rows.map(group => [group.Programme ?? '', group.Mode, group.Name,
-            group.Learners, group.Code, classSubjects(group, programmes.get(group.Programme)).join(';')])]);
+            group.Learners, classSubjects(group, programmes.get(group.Programme)).join(';')])]);
     }
     if (name === 'subjects') {
         return writeCsvRows([subjectHeaders, ...rows.map(row => [
@@ -141,23 +141,23 @@ function importGroups(header: string[], rows: string[][], data: SetupData, issue
         if (!row.GroupName) fail('Enter a group name.', ['GroupName']);
         if (!/^\d{1,5}$/.test(row.Learners)) fail('Enter a whole number from 0 to 99999.', ['Learners']);
         if (!programme || !mode || issues.length !== issueCount) continue;
-        const matching = row.GroupCode ? [] : [...groups.values()].filter(group => group.Programme === programme.Code &&
+        const matching = [...groups.values()].filter(group => group.Programme === programme.Code &&
             group.Mode === mode && normalized(group.Name) === normalized(row.GroupName));
         if (matching.length > 1) {
-            fail('Multiple groups match this name. Export Groups and use the GroupCode column.', ['GroupName']);
+            fail('Multiple groups match this name. Give each group a unique name.', ['GroupName']);
             continue;
         }
-        const prior = row.GroupCode ? groups.get(normalized(row.GroupCode)) : matching[0];
-        const code = prior?.Code ?? (row.GroupCode || nextSetupCode(row.GroupName, groups.values(), 'group'));
+        const prior = matching[0];
+        const code = prior?.Code ?? crypto.randomUUID();
         const key = normalized(code);
         if (updated.has(key)) {
-            fail(`Group ${code} appears more than once.`, [row.GroupCode ? 'GroupCode' : 'GroupName']);
+            fail(`Group ${row.GroupName} appears more than once.`, ['GroupName']);
             continue;
         }
         const group = { Code: code, Name: row.GroupName, Programme: programme.Code, Mode: mode,
             Learners: row.Learners, Subjects: prior?.Programme === programme.Code ? prior.Subjects ?? '' : '' };
         groups.set(key, group);
-        track?.(group, csvRow, columns.map(column => column === 'GroupName' ? 'Name' : column === 'GroupCode' ? 'Code' : column));
+        track?.(group, csvRow, columns.map(column => column === 'GroupName' ? 'Name' : column));
         updated.add(key);
     }
     return { data: { ...data, groups: [...groups.values()] }, count: rows.length, skipped: 0 };
@@ -166,7 +166,7 @@ function importGroups(header: string[], rows: string[][], data: SetupData, issue
 export function importSetupTableCsv(name: CollectionName, [rawHeader, ...rows]: string[][], data: SetupData, issues: CsvIssue[], track?: SetupCsvSource) {
     if (!rawHeader?.length) throw new CsvImportError('Choose a CSV with column headings.', 0);
     if (name === 'positions') return importHierarchy(rawHeader, rows, data, issues, track);
-    if (name === 'groups' && rawHeader.some(field => normalized(field) === 'groupname' || normalized(field) === 'groupcode')) {
+    if (name === 'groups' && rawHeader.some(field => normalized(field) === 'groupname')) {
         return importGroups(rawHeader, rows, data, issues, track);
     }
     const header = name === 'subjects' ? rawHeader.map(field =>

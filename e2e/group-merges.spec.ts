@@ -88,7 +88,7 @@ test('select two groups and a shared elective block',async({page})=>{
     await dialog.getByRole('button',{name:'Remove all'}).click();
     await expect(page.getByText('0 merged groups')).toBeVisible();
     await page.getByLabel('Import merged groups CSV').setInputFiles({
-        name:'merges.csv',mimeType:'text/csv',buffer:Buffer.from(groupMergeCsv(fixture().groupMerges!))});
+        name:'merges.csv',mimeType:'text/csv',buffer:Buffer.from(groupMergeCsv(fixture().groupMerges!,fixture().groups))});
     await expect(dialog).toContainText('1 new');
     await dialog.getByText('Confirm import').click();
     await expect(page.getByText('Grade 10 F1 + Grade 10 F2')).toBeVisible();
@@ -96,9 +96,47 @@ test('select two groups and a shared elective block',async({page})=>{
 
 test('merge CSV updates by name and protects allocated merges',()=>{
     const data=fixture();
-    const csv=groupMergeCsv(data.groupMerges!);
+    const csv=groupMergeCsv(data.groupMerges!,data.groups);
+    expect(csv).toContain('Grade 10 F1;Grade 10 F2');
+    expect(csv).toContain('Group names');
     expect(previewGroupMerges(csv,data).merges).toEqual(data.groupMerges);
-    expect(()=>previewGroupMerges(csv.replace('F1;F2','F1;UNKNOWN'),data)).toThrow();
+    expect(()=>previewGroupMerges(csv.replace('Grade 10 F1;Grade 10 F2','F1;UNKNOWN'),data)).toThrow();
     data.allocations=[{Class:'M',Subject:'AF',Teacher:'A'}];
-    expect(()=>previewGroupMerges(csv.replace('F1;F2','F1;F3'),data)).toThrow(/Unassign/);
+    expect(()=>previewGroupMerges(csv.replace('Grade 10 F1;Grade 10 F2','Grade 10 F1;Grade 10 F3'),data)).toThrow(/Unassign/);
+});
+
+test('merged teacher cells span original rows even with a shared subject filter',async({page})=>{
+    const bundle=buildSync({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
+        import React from 'react';
+        import {createRoot} from 'react-dom/client';
+        import AllocationGrid from './components/AllocationGrid';
+        import {academicAllocationModel} from './utils/allocation2027';
+        const setup=${JSON.stringify(fixture())}; setup.programmes[0].Curriculum='CAPS';setup.programmes[0].Grade='10';const model=academicAllocationModel(setup);
+        function App(){
+            const [filtered,set]=React.useState(false);
+            return <><button onClick={()=>set(true)}>Shared only</button>
+                <AllocationGrid model={model} slots={model.slots.filter(s=>!filtered || s.members)}
+                    curriculumKeys={new Map()} busy={false} readOnly={false} save={async()=>{}}/></>;
+        }
+        createRoot(document.body).render(<App/>);
+    `},define:{'import.meta.env.PROD':'false'},jsx:'automatic',bundle:true,write:false,platform:'browser'});
+    await page.route('**/grid-test', route=>route.fulfill({contentType:'text/html',body:'<body></body>'}));
+    await page.goto('/grid-test');
+    await page.addScriptTag({content:bundle.outputFiles[0].text});
+    const grid=page.getByRole('table',{name:'Group subject assignments'});
+    await expect(grid.getByRole('rowheader')).toHaveCount(3);
+    await expect(grid.locator('td[rowspan="2"]')).toHaveCount(2);
+    await expect(grid.locator('td[rowspan="2"] button')).toHaveCount(2);
+    await expect(grid.getByRole('rowheader').filter({hasText:'Grade 10 F1'})).toContainText('4 periods (2 merged)');
+    await page.getByText('Shared only').click();
+    await expect(grid.getByRole('rowheader')).toHaveCount(2);
+    await expect(grid.locator('td[rowspan="2"]')).toHaveCount(2);
+    await expect(grid.getByRole('rowheader').first()).toContainText('2 periods (2 merged)');
+});
+
+test('rejects ambiguous group names in merge CSV',()=>{
+    const data=fixture();
+    const csv=groupMergeCsv(data.groupMerges!,data.groups);
+    data.groups[2].Name=data.groups[0].Name.toUpperCase();
+    expect(()=>previewGroupMerges(csv,data)).toThrow(/Multiple groups/);
 });

@@ -156,7 +156,7 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
             }];
         });
     });
-    return { slots, teachers, assignments };
+    return { slots, teachers, assignments, groups, learnerCounts };
 }
 
 export type PlanningLoad = { knownLearners?:number; learners:number; periods:[string,number][]; missing:boolean; estimated:boolean };
@@ -344,7 +344,7 @@ export function applyAcademicAllocations(data: SetupData, changes: AcademicAlloc
         }
         const [, ...otherTeachers] = model.assignments.get(key) ?? [];
         if (row.Teacher && !slots.get(key)?.eligible.some(teacher => teacher.row.Code === row.Teacher)) {
-            throw new Error(`The selected teacher is ineligible for ${row.Class} / ${row.Subject}. Check the teacher’s phase, department, subjects and mode.`);
+            throw new Error(`The selected teacher is ineligible for ${model.groups.get(row.Class)?.Name ?? 'unknown group'} / ${row.Subject}. Check the teacher’s phase, department, subjects and mode.`);
         }
         const updated = row.Teacher ? [row, ...otherTeachers.filter(teacher => teacher.Teacher !== row.Teacher)] : otherTeachers;
         if (updated.length) model.assignments.set(key, updated);

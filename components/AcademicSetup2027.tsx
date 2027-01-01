@@ -20,7 +20,7 @@ import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-    baseItemRemovalBlockers, canHeadPhase, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, defaultTeacherLearnerLimit, employmentStatuses, gradeReferences, nextSetupCode, phaseCurricula, phaseHeadTeachers, teachingOptions, setupSavePayload, removeCurriculum, removeGrade, initialSetup2027, normalizeAcademicSetup, setup2027Path, setupCollections, setupSteps, configuredSetupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherAge, teacherLearnerRanges, validReportingLine, validTeacherEmail,
+    baseItemRemovalBlockers, canHeadPhase, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, defaultTeacherLearnerLimit, employmentStatuses, gradeReferences, phaseCurricula, phaseHeadTeachers, teachingOptions, setupSavePayload, removeCurriculum, removeGrade, initialSetup2027, normalizeAcademicSetup, setup2027Path, setupCollections, setupSteps, configuredSetupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherAge, teacherLearnerRanges, validReportingLine, validTeacherEmail,
     type BaseItemCollection, type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
 import { linkSetupRecords, subjectMatchesProgramme, updateSetupLinks } from '../utils/allocation2027';
@@ -222,7 +222,7 @@ function SetupTable({ popup, teacherRequest, name, data, busy, onChange, onSaveP
             setEntryRemoval({ ok: false, message: 'Enter a valid date of birth on or before today.' });
             return;
         }
-        if (name === 'groups' && editor.index < 0) row.Code = nextSetupCode(row.Name, data.groups, 'group');
+        if (name === 'groups' && editor.index < 0) row.Code = crypto.randomUUID();
         if (name === 'curricula') {
             setEntryRemoval(undefined);
             const result = await onSaveCurriculum(row, data.curricula[editor.index]);

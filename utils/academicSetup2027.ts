@@ -107,7 +107,7 @@ export const setupSteps: { title: string; collections: CollectionName[]; descrip
     { title: 'Programmes', collections: ['programmes'], description: 'Link each programme to an academic year, curriculum, grade, and subjects.', guide: 'Review the programmes generated from your rules. Edit a programme to rename its code and keep its links. In CSV imports, keep Original programme code as it appears in the export and edit Programme code.' },
     { title: 'Subjects', collections: ['subjects'], description: 'Link subjects to programmes and set weekly periods for scheduled modes.', guide: 'Use one CSV row per subject. In Periods, list only the modes the subject is taught in, for example Live:4;Flipped Morning:2. Use Self-Paced:2 for two weekly periods or Self-Paced:0 for allocation only.' },
     { title: 'Subject Departments', collections: ['departments'], description: 'Organise subjects into departments.', guide: 'Add a department and select its subjects. In Hierarchy, enable the positions that can head departments, then assign heads in Teachers.' },
-    { title: 'Groups', collections: ['groups'], description: 'Create groups from your programmes.', guide: 'Choose a programme and an allowed delivery mode. Review its subjects, then enter the group name and maximum learner capacity. The Groups template uses programme codes. For Merged Groups, use one row per merge and separate codes with semicolons, for example F1;F2 and AF;AR.' },
+    { title: 'Groups', collections: ['groups'], description: 'Create groups from your programmes.', guide: 'Choose a programme and an allowed delivery mode. Review its subjects, then enter the group name and maximum learner capacity. The Groups template uses programme codes. For Merged Groups, use one row per merge and separate group names and subject codes with semicolons, for example Grade 10 F1;Grade 10 F2 and AF;AR.' },
     { title: 'Hierarchy', collections: ['positions'], description: 'Set up staff positions and who they report to.', guide: 'Enter a position code and name. Once saved, the position can be selected in Reports to for other positions. Leave Reports to blank in the CSV for positions that report directly to SMT.' },
     { title: 'Phases', collections: ['phases'], description: 'Create phases from curricula and programmes.', guide: 'Select the curricula first, then choose the programmes in each phase. Assign Phase Heads after adding staff in Teachers.' },
     { title: 'Teachers', collections: ['teachers'], description: 'Set each teacher’s position, phases, subject departments and weekly period limits. Programmes follow the selected phases.', guide: 'Add or import teachers and choose their positions and phases. Select any subject departments they belong to. In CSV files, separate department codes with semicolons.' },
@@ -522,7 +522,7 @@ export function teachingGroups(data:SetupData):SetupRow[] {
         const first=originals.get(m.members[0]);
         if(!first) return [];
         const capacity=m.members.reduce((sum,c)=>sum+Number(originals.get(c)?.Learners||0),0);
-        return [{Code:m.code,Name:'Merged · '+m.name+' ('+m.members.join(' + ')+')',
+        return [{Code:m.code,Name:'Merged · '+m.name,
             Programme:first.Programme,Mode:first.Mode,Learners:String(capacity),Subjects:m.subjects.join(';')}];
     });
     return [...data.groups,...merged];
@@ -656,6 +656,7 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
     const programmes = lookup('programmes', 'Code');
     const subjects = lookup('subjects', 'CourseCode');
     const groups = lookup('groups', 'Code');
+    const teaching=new Map(teachingGroups(data).map(g=>[g.Code,g]));
     const positions = lookup('positions', 'Code');
     const teachers = lookup('teachers', 'Code');
     const phases = lookup('phases', 'Code');
@@ -678,13 +679,15 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
         const fields = setupCollections[name].fields as Record<string, string>;
         for (const row of data[name] ?? []) {
             const key = name === 'allocations' ? JSON.stringify([row.Class, row.Subject, row.Teacher]) : row[setupCollections[name].primary];
+            const displayKey=name==='groups' ? row.Name : name==='allocations'
+                ? (teaching.get(row.Class)?.Name ?? 'unknown group')+' / '+row.Subject : key;
             const missing = requiredFields[name].filter(field => !row[field]?.trim());
             const unknown = Object.keys(row).filter(field =>
                 !Object.hasOwn(fields, field) && !(name === 'curricula' && field === 'ColourKey'));
             if (missing.length || unknown.length) {
-                addIssue(name, row, [...missing, ...unknown], `Check the fields for ${row[setupCollections[name].primary] || 'the new row'}.`);
+                addIssue(name, row, [...missing, ...unknown], `Check the fields for ${displayKey || 'the new row'}.`);
             }
-            if (keys.has(key)) issues[name].push(`Duplicate entry for ${name === 'allocations' ? row.Class + ' / ' + row.Subject : key}.`);
+            if (keys.has(key)) issues[name].push(`Duplicate entry for ${displayKey}.`);
             keys.add(key);
         }
         if (requireRecords && name !== 'allocations' && name !== 'departments' && data[name].length === 0) issues[name].push('Add at least one entry.');
@@ -754,18 +757,18 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
     }
     for (const row of data.groups) {
         const programme = programmes.get(row.Programme);
-        if (requireRecords && !row.Programme) issues.groups.push(`Choose a programme for ${row.Name || row.Code}.`);
+        if (requireRecords && !row.Programme) issues.groups.push(`Choose a programme for ${row.Name || 'unnamed group'}.`);
         const invalidFields = [];
         if (row.Programme && programme?.AcademicYear !== year) invalidFields.push('Programme');
         if (!modes.has(row.Mode)) invalidFields.push('Mode');
         if (!/^\d{1,5}$/.test(row.Learners)) invalidFields.push('Learners');
-        if (invalidFields.length) addIssue('groups', row, invalidFields, `Check the programme, mode, and learner count for ${row.Code}.`);
+        if (invalidFields.length) addIssue('groups', row, invalidFields, `Check the programme, mode, and learner count for ${row.Name}.`);
         if (!programmeAllowsMode(data, programme, row.Mode)) {
-            addIssue('groups', row, ['Mode'], `${row.Name || row.Code} uses ${row.Mode || 'a delivery mode'} outside the rules for ${row.Programme}. Update the programme rules or change the class first.`);
+            addIssue('groups', row, ['Mode'], `${row.Name || 'unnamed group'} uses ${row.Mode || 'a delivery mode'} outside the rules for ${row.Programme}. Update the programme rules or change the class first.`);
         }
         const courses = classSubjects(row, programme);
-        checkEntries('groups', row, `Check the subjects for ${row.Code}.`, { Subjects: courses.filter(code => !subjects.has(code)) });
-        if (requireRecords && !courses.length) issues.groups.push(`Link subjects to ${row.Code}.`);
+        checkEntries('groups', row, `Check the subjects for ${row.Name}.`, { Subjects: courses.filter(code => !subjects.has(code)) });
+        if (requireRecords && !courses.length) issues.groups.push(`Link subjects to ${row.Name}.`);
         if (requireRecords) {
             const scheduled = scheduledGroupSubjects(row, programme, subjectPeriods);
             if (scheduled.length) programmesWithScheduledSubjects.add(row.Programme);
@@ -860,7 +863,6 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
         }
     }
     issues.groups.push(...mergeIssues(data));
-    const teaching=new Map(teachingGroups(data).map(g=>[g.Code,g]));
     for (const row of data.allocations) {
         const group = teaching.get(row.Class);
         const teacher = teachers.get(row.Teacher);
@@ -868,7 +870,7 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
         if (!teacher) invalidFields.push('Teacher');
         if (!classSubjects(group, programmes.get(group?.Programme ?? '')).includes(row.Subject)) invalidFields.push(group ? 'Subject' : 'Class');
         if (invalidFields.length) {
-            addIssue('allocations', row, invalidFields, `Check the class, subject, and teacher for ${row.Class} / ${row.Subject}.`);
+            addIssue('allocations', row, invalidFields, `Check the class, subject, and teacher for ${group?.Name ?? 'unknown group'} / ${row.Subject}.`);
         }
     }
     issues.subjects.push(...electiveIssues(data));

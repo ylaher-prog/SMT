@@ -42,34 +42,38 @@ function total(values: Map<string, number>) {
     return [...values.values()].reduce((sum, value) => sum + value, 0);
 }
 
-function groupSlots(slots: Slot[]) {
+function groupSlots(slots: Slot[], model: Model) {
     const modes = [...new Set(slots.filter(slot => slot.scheduled).map(slot => slot.group.Mode))].sort(collator.compare);
     const modeTotal = (values: Map<string, number>) => modes.reduce((sum, mode) => sum + (values.get(mode) ?? 0), 0);
     const groups = new Map<string, { group: Slot['group']; programme: Slot['programme']; learnerCount?: number; cells: Map<string, Slot>; periods: number }>();
     const departments = new Map<string, { name: string; teachers: Map<string, TeacherRow> }>();
     const counted=new Set<string>();
-    const mergedCells=new Map<string,Slot>();
+    const clusters=new Map<string,string>();
     const sharedPeriods=new Map<string,number>();
     const teacherCodes = new Set<string>();
     const listed = new Set<Slot['eligible']>();
     const columns = new Map<string, { name: string; department: string }>();
     for (const slot of slots) {
         const { group, programme, subject, department } = slot;
-        const row = groups.get(group.Code) ?? { group, programme, learnerCount: slot.groupCount, cells: new Map<string, Slot>(), periods: 0 };
-        // Grade-specific course codes with the same name can share a column across groups.
-        const name = subject.CourseSubjectName;
-        const key = JSON.stringify([department?.Code, name]);
-        const column = row.cells.has(key) ? JSON.stringify([department?.Code, name, subject.CourseCode]) : key;
-        columns.set(column, { name: key === column ? name : `${name} · ${subject.CourseCode}`, department: department?.Name || 'No department' });
-        row.cells.set(column, slot);
         const shared=slot.elective && JSON.stringify([group.Code,slot.elective.name]);
-        for(const member of slot.members??[]) mergedCells.set(allocationKey(member,column),slot);
-        if(!shared || !counted.has(shared)) {
-            row.periods += slot.periods;
-            for(const member of slot.members??[]) sharedPeriods.set(member,(sharedPeriods.get(member)??0)+slot.periods);
-        }
+        const countPeriod=!shared || !counted.has(shared);
         if(shared) counted.add(shared);
-        groups.set(group.Code, row);
+        // Keep one allocation key, including when filters leave only shared subjects.
+        for(const id of slot.members ?? [group.Code]) {
+            const original=model.groups.get(id);
+            if(!original) continue;
+            const row=groups.get(id) ?? {group:original,programme,learnerCount:model.learnerCounts.get(id),cells:new Map<string,Slot>(),periods:0};
+            const name=subject.CourseSubjectName;
+            const key=JSON.stringify([department?.Code,name]);
+            const column=row.cells.has(key)?JSON.stringify([department?.Code,name,subject.CourseCode]):key;
+            columns.set(column,{name:key===column?name:name+' · '+subject.CourseCode,department:department?.Name || 'No department'});
+            row.cells.set(column,slot);
+            if(slot.members) {
+                if(!clusters.has(id)) clusters.set(id,group.Name);
+                if(countPeriod) sharedPeriods.set(id,(sharedPeriods.get(id)??0)+slot.periods);
+            } else if(countPeriod) row.periods+=slot.periods;
+            groups.set(id,row);
+        }
         // The model reuses a subject's eligible list across matching groups.
         if (listed.has(slot.eligible)) continue;
         listed.add(slot.eligible);
@@ -84,14 +88,15 @@ function groupSlots(slots: Slot[]) {
                 teacher = { staff, subjects: new Set(), periods: modeTotal(staff.byMode), limit: modeTotal(staff.limits) };
                 teachers.set(staff.row.Code, teacher);
             }
-            teacher.subjects.add(name);
+            teacher.subjects.add(subject.CourseSubjectName);
         }
     }
     return {
-        modes, mergedCells, sharedPeriods,
+        modes, sharedPeriods,
         columns: [...columns].sort(([, a], [, b]) => collator.compare(a.department, b.department) || collator.compare(a.name, b.name)),
         groups: [...groups.values()].sort((a, b) => collator.compare(a.programme.Grade, b.programme.Grade) ||
-            collator.compare(a.programme.Curriculum, b.programme.Curriculum) || collator.compare(a.group.Name, b.group.Name)),
+            collator.compare(a.programme.Curriculum, b.programme.Curriculum) ||
+            collator.compare(clusters.get(a.group.Code)??'',clusters.get(b.group.Code)??'') || collator.compare(a.group.Name, b.group.Name)),
         departments: [...departments].sort(([, a], [, b]) => collator.compare(a.name, b.name)),
         teacherCount: teacherCodes.size,
     };
@@ -339,7 +344,8 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
     curriculumKeys: Map<string, string>;
     editTeacher?: (code:string)=>void;
 }) {
-    const { columns, groups, departments, teacherCount, modes, mergedCells, sharedPeriods } = useMemo(() => groupSlots(slots), [slots]);
+    const { columns, groups, departments, teacherCount, modes, sharedPeriods } = useMemo(() => groupSlots(slots,props.model), [slots,props.model]);
+    const renderedMerges=new Set<string>();
     const [expanded, setExpanded] = useState(false);
     const colours = useMemo(()=>rosterColours(props.model),[props.model]);
     const gradeStyles = useMemo(()=>{
@@ -397,16 +403,16 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
                         </th>
                         {columns.map(([key]) => {
                             const slot = cells.get(key);
-                            const merged=mergedCells.get(allocationKey(group.Code,key));
-                            if(!slot && merged) return <td key={key} className={`${divider} border-r text-center`}>
-                                <button type="button" title={merged.group.Name} className="rounded-md bg-teal-50 px-2 py-1 text-xs font-semibold text-teal-800 hover:underline dark:bg-teal-950 dark:text-teal-200"
-                                    onClick={()=>{
-                                        const target=document.getElementById(merged.key);
-                                        target?.scrollIntoView({block:'center',inline:'center'});
-                                        (target?.querySelector('button')??target)?.focus({preventScroll:true});
-                                    }}>Merged ↗</button>
-                            </td>;
-                            return slot ? <td id={slot.key} style={{scrollMarginInlineStart:groupWidth}} tabIndex={-1} key={key} className={`${divider} border-r px-1.5 py-2 align-top focus-within:ring-2 focus-within:ring-inset focus-within:ring-teal-500`}>
+                            // A different merge can interrupt this one. Never span an unrelated class.
+                            if(slot?.members && groups[i-1]?.cells.get(key)===slot) return null;
+                            let span=1;
+                            if(slot?.members) while(groups[i+span]?.cells.get(key)===slot) span++;
+                            const first=!slot?.members || !renderedMerges.has(slot.key);
+                            if(slot?.members) renderedMerges.add(slot.key);
+                            return slot ? <td id={first?slot.key:undefined} rowSpan={span} style={{scrollMarginInlineStart:groupWidth}} tabIndex={-1} key={key}
+                                className={`${divider} border-r px-1.5 py-2 ${slot.members?'align-middle bg-teal-50 dark:bg-teal-950':'align-top'} focus-within:ring-2 focus-within:ring-inset focus-within:ring-teal-500`}>
+                                {slot.members && <p className="mb-1 text-center text-xs font-semibold text-teal-800 dark:text-teal-200"
+                                    title={slot.members.map(id=>props.model.groups.get(id)?.Name).join(' + ')}>{slot.group.Name} · {slot.members.length} groups</p>}
                                 <AssignmentContent colours={colours} slot={slot} {...props} />
                             </td> :
                                 <td key={key} className={`${divider} border-r bg-slate-100/70 text-center text-slate-400 dark:bg-slate-800/60`}>

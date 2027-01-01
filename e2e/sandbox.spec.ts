@@ -201,8 +201,8 @@ test('imports individual CSVs into academic setup', async ({ page }) => {
   const exported = await download;
   expect(exported.suggestedFilename()).toBe('groups-2027.csv');
   expect((await readFile((await exported.path())!, 'utf8')).split('\r\n')).toEqual([
-    '"Programme","Mode","GroupName","Maximum learners","GroupCode","Subjects"',
-    '"P1","Live","Class B","18","class-b","S1;S2"',
+    '"Programme","Mode","GroupName","Maximum learners","Subjects"',
+    '"P1","Live","Class B","18","S1;S2"',
   ]);
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
   await expect(groupTable.getByRole('cell', { name: 'Class A', exact: true })).toBeVisible();
