@@ -10,6 +10,7 @@ export function calculateTeacherWorkloads(
     const groupsById = new Map(classGroups.map(group => [group.id, group]));
     const subjectsById = new Map(subjects.map(subject => [subject.id, subject]));
     const assignedGroups = new Map(teachers.map(teacher => [teacher.id, new Map<string,number>()]));
+    const classes=new Map(teachers.map(t=>[t.id,new Set<string>()]));
     const workloads = new Map<string, TeacherWorkload>(teachers.map(teacher => [
         teacher.id, { totalPeriods: 0, totalLearners: 0, totalClasses: 0, periodsByMode: {} },
     ]));
@@ -24,13 +25,16 @@ export function calculateTeacherWorkloads(
         const periods = getSubjectPeriods(subject, group.curriculumId, group.grade, group.mode);
         workload.totalPeriods += periods;
         workload.periodsByMode[group.mode] = (workload.periodsByMode[group.mode] ?? 0) + periods;
-        if (!groups.has(group.id)) workload.totalClasses++;
-        const prior=groups.get(group.id)??0;
+        classes.get(allocation.teacherId)!.add(group.id);
+        workload.totalClasses=classes.get(allocation.teacherId)!.size;
         const pending=group.learnerCountPending && group.subjectLearners?.[subject.id]===undefined;
         const count=pending ? 0 : getEffectiveLearnerCount(subject,group,subjectsById);
         if(pending) workload.learnerCountPending=true;
-        workload.totalLearners+=Math.max(0,count-prior);
-        groups.set(group.id,Math.max(prior,count));
+        for(const [id,n] of group.mergedLoads?.[subject.id]??[[group.id,count] as const]) {
+            const prior=groups.get(id)??0;
+            workload.totalLearners+=Math.max(0,n-prior);
+            groups.set(id,Math.max(prior,n));
+        }
     }
     return workloads;
 }

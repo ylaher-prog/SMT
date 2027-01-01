@@ -51,12 +51,13 @@ const Dashboard = ({
         teacher.employmentStatus !== EmploymentStatus.OnLeave && teacher.employmentStatus !== EmploymentStatus.Exited
     );
     const overloadedTeachers = activeTeachers.filter(teacher => isTeacherOverloaded(teacher, workloads.get(teacher.id)));
-    const learners = visibleGroups.reduce((total, group) => total + group.learnerCount, 0);
+    const enrolledGroups=visibleGroups.filter(g=>!g.mergedLoads);
+    const learners = enrolledGroups.reduce((total, group) => total + group.learnerCount, 0);
     const { palette } = useAcademicPalette();
     const curriculumNames = new Map(curricula.map(item => [item.id, item.name]));
     const learnerBreakdown = (kind: 'curriculum' | 'mode') => {
         const counts = new Map<string, number>();
-        for (const group of visibleGroups) {
+        for (const group of enrolledGroups) {
             const code = kind === 'curriculum' ? group.curriculumId : group.mode;
             counts.set(code, (counts.get(code) ?? 0) + group.learnerCount);
         }

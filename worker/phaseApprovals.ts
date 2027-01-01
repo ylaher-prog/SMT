@@ -3,7 +3,7 @@ import { defaults, order, rulesProblem, rulesSchema, type PhaseRules } from '../
 import { teacherSubject, lessonSignature, suggestAllFixes, suggestFix, blockedSlots, lessonsFor, reservations, slotLabel, timetable, type Bookings, type Lesson } from '../utils/phaseTimetable';
 import type { DurableObjectStorage, Request as WorkerRequest } from '@cloudflare/workers-types';
 import { z } from 'zod';
-import { teachingOptions, electiveIssues, phaseTeachingSubjectCodes, phaseIncludesProgramme, phaseHeadTeachers, splitValues, isTeacherAvailable, normalizeAcademicSetup, initialSetup2027, type SetupData, type Setup2027 } from '../utils/academicSetup2027';
+import { teachingGroups, teachingOptions, electiveIssues, phaseTeachingSubjectCodes, phaseIncludesProgramme, phaseHeadTeachers, splitValues, isTeacherAvailable, normalizeAcademicSetup, initialSetup2027, type SetupData, type Setup2027 } from '../utils/academicSetup2027';
 import { planningLoad, academicAllocationModel, academicAllocationSave, allocationKey, applyAcademicAllocations } from '../utils/allocation2027';
 import { allocationLearnerCounts } from '../utils/learnerProjections';
 import { catalogueStorageKey, initialCatalogue, setupStorageKey, sharedActiveSetup, type SetupCatalogue, type SetupMetadata } from '../utils/setupCatalogue';
@@ -26,6 +26,8 @@ export function phaseData(metadata: SetupMetadata, record: Setup2027, codes: str
     const programmeIds = new Set(programmes.map(row => row.Code));
     const groups = data.groups.filter(row => programmeIds.has(row.Programme));
     const classes = new Set(groups.map(row => row.Code));
+    const groupMerges=data.groupMerges?.filter(m=>m.members.every(c=>classes.has(c)));
+    for(const merge of groupMerges??[]) classes.add(merge.code);
     const teachers: SetupData['teachers'] = data.teachers.filter(t => splitValues(t.Phases).some(code => codes.includes(code)) ||
         phases.some(p => p.Lead === t.Code)).map(t => ({
             ...t, Phases: splitValues(t.Phases).filter(code => codes.includes(code)).join(';'),
@@ -36,7 +38,7 @@ export function phaseData(metadata: SetupMetadata, record: Setup2027, codes: str
     const scoped: SetupData = {
         academicYear: data.academicYear, years: data.years, curricula: data.curricula, modes: data.modes, grades: data.grades,
         positions: data.positions, departments: data.departments, subjects: data.subjects.map(s => ({...s, TeamLeader: ''})),
-        phases, programmes, groups, teachers, allocations, electiveGroups:data.electiveGroups,
+        phases, programmes, groups, groupMerges, teachers, allocations, electiveGroups:data.electiveGroups,
     };
     return { ...active, data: scoped, phaseHead: phases.length > 0 };
 }
@@ -63,6 +65,7 @@ export interface MailConfig { RESEND_API_KEY?: string; ALLOCATION_FROM?: string 
 const escapeHtml = (s: string) => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 
 function distribution(data: SetupData, scoped: SetupData, stage: Stage, from: string, lessons:Lesson[], times:number[], draft?:Draft, differences:ReturnType<typeof impact>=[]) {
+    const names=new Map(teachingGroups(scoped).map(g=>[g.Code,g]));
     const phase = scoped.phases[0];
     const members = new Set(scoped.teachers.map(t => t.Code));
     const team = data.teachers.filter(t => members.has(t.Code) && isTeacherAvailable(t));
@@ -85,13 +88,13 @@ function distribution(data: SetupData, scoped: SetupData, stage: Stage, from: st
             const heads = team.filter(t => department && splitValues(t.HeadDepartments).includes(department.Code));
             if (!heads.length || heads.some(t => !valid(emailOf(t)))) throw Error('Check subject department heads and their email addresses for this phase.');
             heads.forEach(t => copies.add(emailOf(t)));
-            const group = scoped.groups.find(g => g.Code === a.Class)!;
+            const group = names.get(a.Class)!;
             const subject = scoped.subjects.find(s => s.CourseCode === a.Subject)!;
             return '<tr><td style="padding:10px">' + escapeHtml(group.Name) + '</td><td>' + escapeHtml(subject.CourseSubjectName) + '</td><td>' + escapeHtml(group.Mode) + '</td></tr>';
         });
         const weekly = lessons.map((lesson,i)=>({...lesson,time:times[i]})).filter(l=>l.teachers.includes(code))
             .sort((a,b)=>order(a.time,b.time)).map(l=>'<tr><td style="padding:8px">'+slotLabel(l.time)+'</td><td>'+
-                escapeHtml(scoped.groups.find(g=>g.Code===l.group)!.Name)+'</td><td>'+
+                escapeHtml(names.get(l.group)!.Name)+'</td><td>'+
                 escapeHtml(scoped.subjects.find(s=>s.CourseCode===teacherSubject(l,code))!.CourseSubjectName)+'</td></tr>');
         for(const a of draft?.before.allocations??[]) if(a.Teacher===code) {
             const department=scoped.departments.find(d=>splitValues(d.Subjects).includes(a.Subject));
@@ -151,7 +154,7 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
         const planningData={...data,teachers:data.teachers.map(t=>absent.has(t.Code)?{...t,Status:'On leave'}:t)};
         const setup = phaseData(metadata,{...record,data:planningData},[phase.Code]);
         const scoped = setup.data;
-        const classes = new Set(scoped.groups.map(g => g.Code));
+        const classes = new Set(teachingGroups(scoped).map(g => g.Code));
         const counts = [...allocationLearnerCounts(data)].filter(([code]) => classes.has(code));
         const staff = new Set(scoped.teachers.map(t => t.Code));
         const subjectCodes=phaseTeachingSubjectCodes(phase.Code,data);
@@ -425,7 +428,7 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
                     if (current?.batch !== next.batch || current.status !== 'sending') return;
                     const snapshot={sent,receipt,
                         identities,
-                        groups:scoped.groups.map(g=>[g.Code,g.Name]),
+                        groups:teachingGroups(scoped).map(g=>[g.Code,g.Name]),
                         subjects:scoped.subjects.map(s=>[s.CourseCode,s.CourseSubjectName]),
                         allocations:scoped.allocations,counts,times,rules,busy:reservations(lessons,times),
                         lessons:lessons.map(({group,subject,teachers,parts})=>({group,subject,teachers,parts}))};

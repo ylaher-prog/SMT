@@ -48,6 +48,8 @@ function groupSlots(slots: Slot[]) {
     const groups = new Map<string, { group: Slot['group']; programme: Slot['programme']; learnerCount?: number; cells: Map<string, Slot>; periods: number }>();
     const departments = new Map<string, { name: string; teachers: Map<string, TeacherRow> }>();
     const counted=new Set<string>();
+    const mergedCells=new Map<string,Slot>();
+    const sharedPeriods=new Map<string,number>();
     const teacherCodes = new Set<string>();
     const listed = new Set<Slot['eligible']>();
     const columns = new Map<string, { name: string; department: string }>();
@@ -61,7 +63,11 @@ function groupSlots(slots: Slot[]) {
         columns.set(column, { name: key === column ? name : `${name} · ${subject.CourseCode}`, department: department?.Name || 'No department' });
         row.cells.set(column, slot);
         const shared=slot.elective && JSON.stringify([group.Code,slot.elective.name]);
-        if(!shared || !counted.has(shared)) row.periods += slot.periods;
+        for(const member of slot.members??[]) mergedCells.set(allocationKey(member,column),slot);
+        if(!shared || !counted.has(shared)) {
+            row.periods += slot.periods;
+            for(const member of slot.members??[]) sharedPeriods.set(member,(sharedPeriods.get(member)??0)+slot.periods);
+        }
         if(shared) counted.add(shared);
         groups.set(group.Code, row);
         // The model reuses a subject's eligible list across matching groups.
@@ -82,7 +88,7 @@ function groupSlots(slots: Slot[]) {
         }
     }
     return {
-        modes,
+        modes, mergedCells, sharedPeriods,
         columns: [...columns].sort(([, a], [, b]) => collator.compare(a.department, b.department) || collator.compare(a.name, b.name)),
         groups: [...groups.values()].sort((a, b) => collator.compare(a.programme.Grade, b.programme.Grade) ||
             collator.compare(a.programme.Curriculum, b.programme.Curriculum) || collator.compare(a.group.Name, b.group.Name)),
@@ -95,7 +101,8 @@ function workloadDetail(teacher: Staff, slot: Slot, current: boolean) {
     const { group, scheduled, periods } = slot;
     const used = teacher.byMode.get(group.Mode) ?? 0;
     const limit = teacher.limits.get(group.Mode) ?? 0;
-    const learners = teacher.learners + (Math.max(0,(slot.learnerCount??0)-(teacher.groupLoads.get(group.Code)??0)));
+    const sizes=slot.parts??new Map([[group.Code,slot.learnerCount??0]]);
+    const learners=[...sizes].reduce((n,[code,value])=>n+Math.max(0,value-(teacher.groupLoads.get(code)??0)),teacher.learners);
     const exceeds = (scheduled && used + periods > limit) || learners > teacher.maxLearners;
     const capacity = Number.isFinite(teacher.maxLearners) ? `/${teacher.maxLearners}` : '';
     return [
@@ -332,7 +339,7 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
     curriculumKeys: Map<string, string>;
     editTeacher?: (code:string)=>void;
 }) {
-    const { columns, groups, departments, teacherCount, modes } = useMemo(() => groupSlots(slots), [slots]);
+    const { columns, groups, departments, teacherCount, modes, mergedCells, sharedPeriods } = useMemo(() => groupSlots(slots), [slots]);
     const [expanded, setExpanded] = useState(false);
     const colours = useMemo(()=>rosterColours(props.model),[props.model]);
     const gradeStyles = useMemo(()=>{
@@ -386,10 +393,19 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
                                 <span aria-hidden="true">·</span>
                                 <span className="min-w-0 max-w-full"><AcademicColourLabel kind="mode" value={group.Mode}>{group.Mode}</AcademicColourLabel></span>
                             </div>
-                            <p className={`mt-1 text-xs tabular-nums ${muted}`}>{learnerCount === undefined ? 'Learner count pending' : `${learnerCount} projected`} · {group.Learners} max · {periods} periods</p>
+                            <p className={`mt-1 text-xs tabular-nums ${muted}`}>{learnerCount === undefined ? 'Learner count pending' : `${learnerCount} projected`} · {group.Learners} max · {periods+(sharedPeriods.get(group.Code)??0)} periods{sharedPeriods.has(group.Code) && ` (${sharedPeriods.get(group.Code)} merged)`}</p>
                         </th>
                         {columns.map(([key]) => {
                             const slot = cells.get(key);
+                            const merged=mergedCells.get(allocationKey(group.Code,key));
+                            if(!slot && merged) return <td key={key} className={`${divider} border-r text-center`}>
+                                <button type="button" title={merged.group.Name} className="rounded-md bg-teal-50 px-2 py-1 text-xs font-semibold text-teal-800 hover:underline dark:bg-teal-950 dark:text-teal-200"
+                                    onClick={()=>{
+                                        const target=document.getElementById(merged.key);
+                                        target?.scrollIntoView({block:'center',inline:'center'});
+                                        (target?.querySelector('button')??target)?.focus({preventScroll:true});
+                                    }}>Merged ↗</button>
+                            </td>;
                             return slot ? <td id={slot.key} style={{scrollMarginInlineStart:groupWidth}} tabIndex={-1} key={key} className={`${divider} border-r px-1.5 py-2 align-top focus-within:ring-2 focus-within:ring-inset focus-within:ring-teal-500`}>
                                 <AssignmentContent colours={colours} slot={slot} {...props} />
                             </td> :

@@ -160,6 +160,7 @@ export interface Program {
 }
 
 export interface ClassGroup {
+    mergedLoads?: Record<string,[string,number][]>;
     subjectLearners?: Record<string,number>;
     id: string;
     name: string;

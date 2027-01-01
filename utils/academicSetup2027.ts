@@ -49,7 +49,13 @@ const electiveSchema = z.object({
     options: z.array(z.object({code:z.string().min(1), percent:z.number().positive().max(100).refine(p=>Number(p.toFixed(2))===p).optional(), count:z.number().int().positive().max(1000000).optional()})).min(2).max(1000),
 });
 export type ElectiveGroup = z.infer<typeof electiveSchema>;
-export type SetupData = Record<CollectionName, SetupRow[]> & { electiveGroups?: ElectiveGroup[]; programmeRules?: ProgrammeRule[]; academicYear?: string; projection?: LearnerProjection; allocationProjection?: LearnerProjection };
+const mergeSchema = z.object({
+    code:z.string().trim().min(1).max(100), name:z.string().trim().min(1).max(100),
+    members:z.array(z.string().min(1)).min(2).max(1000),
+    subjects:z.array(z.string().min(1)).min(1).max(1000),
+});
+export type GroupMerge = z.infer<typeof mergeSchema>;
+export type SetupData = Record<CollectionName, SetupRow[]> & { groupMerges?:GroupMerge[]; electiveGroups?: ElectiveGroup[]; programmeRules?: ProgrammeRule[]; academicYear?: string; projection?: LearnerProjection; allocationProjection?: LearnerProjection };
 export const collectionNames = Object.keys(setupCollections) as CollectionName[];
 export const emptySetup = Object.fromEntries(collectionNames.map(name => [name, []])) as unknown as SetupData;
 
@@ -67,6 +73,7 @@ export const setup2027Save = z.object({
         projection: projectionSchema.optional(),
         allocationProjection: projectionSchema.optional(),
         academicYear: z.string().trim().min(1).max(120).optional(),
+        groupMerges: z.array(mergeSchema).max(1000).optional(),
         electiveGroups: z.array(electiveSchema).max(500).optional(),
         programmeRules: z.array(z.object({
             curriculumId: z.string().min(1).max(160),
@@ -216,7 +223,7 @@ export function removeCurriculum(data: SetupData, id: string): SetupData {
 export function clearSubjectsAndLinks(data: SetupData): SetupData {
     return {
         ...data,
-        subjects: [], electiveGroups: [],
+        subjects: [], electiveGroups: [], groupMerges: [],
         programmes: data.programmes.map(row => ({ ...row, SubjectCodes: '', SubjectNames: '' })),
         groups: data.groups.map(row => ({ ...row, Subjects: '' })),
         teachers: data.teachers.map(row => ({ ...row, TeachingSubjects: '', LeadSubjects: '' })),
@@ -502,6 +509,88 @@ export function classElectives(data:SetupData, codes:string[]) {
     return links;
 }
 
+// Merged classes exist only in teaching views. Projections and enrolment still use the original classes.
+export function teachingGroups(data:SetupData):SetupRow[] {
+    if (!data.groupMerges?.length) return data.groups;
+    const originals=new Map(data.groups.map(g=>[g.Code,g]));
+    const merged=data.groupMerges.flatMap(m=>{
+        const first=originals.get(m.members[0]);
+        if(!first) return [];
+        const capacity=m.members.reduce((sum,c)=>sum+Number(originals.get(c)?.Learners||0),0);
+        return [{Code:m.code,Name:'Merged · '+m.name+' ('+m.members.join(' + ')+')',
+            Programme:first.Programme,Mode:first.Mode,Learners:String(capacity),Subjects:m.subjects.join(';')}];
+    });
+    return [...data.groups,...merged];
+}
+
+export function mergeCounts(data:SetupData,counts:Map<string,number>) {
+    if(!data.groupMerges?.length) return counts;
+    const result=new Map(counts);
+    for(const m of data.groupMerges) if(m.members.every(c=>counts.has(c)))
+        result.set(m.code,m.members.reduce((sum,c)=>sum+counts.get(c)!,0));
+    return result;
+}
+
+// Split each original class before adding learners so rounding and per-class manual counts stay intact.
+export function mergeBreakdown(data:SetupData,counts:ReadonlyMap<string,number>) {
+    const result=new Map<string,Map<string,Map<string,number>>>();
+    for(const m of data.groupMerges??[]) {
+        const options=classElectives(data,m.subjects);
+        const subjects=new Map<string,Map<string,number>>();
+        for(const code of m.subjects) {
+            const elective=options.get(code);
+            const loads=new Map<string,number>();
+            for(const member of m.members) {
+                const count=counts.get(member);
+                if(count===undefined && !(elective && manualSplit(elective))) continue;
+                loads.set(member,elective ? electiveCounts(elective,count??0).get(code)! : count!);
+            }
+            if(loads.size===m.members.length) subjects.set(code,loads);
+        }
+        result.set(m.code,subjects);
+    }
+    return result;
+}
+
+export function mergeIssues(data:SetupData) {
+    const issues:string[]=[];
+    const groups=new Map(data.groups.map(g=>[g.Code,g]));
+    const programmes=new Map(data.programmes.map(p=>[p.Code,p]));
+    const used=new Set<string>();
+    const ids=new Set(groups.keys());
+    const names=new Set<string>();
+    const assigned=new Set(data.allocations.map(a=>JSON.stringify([a.Class,a.Subject])));
+    for(const m of data.groupMerges??[]) {
+        if(!mergeSchema.safeParse(m).success || new Set(m.members).size!==m.members.length ||
+            new Set(m.subjects).size!==m.subjects.length || ids.has(m.code) || names.has(m.name.trim().toLowerCase())) {
+            issues.push('Choose a unique merge name, at least two different groups and a shared subject.');
+            continue;
+        }
+        ids.add(m.code);
+        names.add(m.name.trim().toLowerCase());
+        const first=groups.get(m.members[0]);
+        for(const member of m.members) {
+            const g=groups.get(member);
+            if(!first || !g || !g.Programme || g.Programme!==first.Programme || g.Mode!==first.Mode) {
+                issues.push(m.name+' needs groups from the same programme and delivery mode.');
+                break;
+            }
+            const offered=classSubjects(g,programmes.get(g.Programme));
+            const electives=classElectives(data,offered);
+            for(const subject of m.subjects) {
+                const key=JSON.stringify([member,subject]);
+                if(!offered.includes(subject)) issues.push(g.Name+' does not offer '+subject+'.');
+                if(used.has(key)) issues.push(g.Name+' already has a merge for '+subject+'.');
+                if(assigned.has(key)) issues.push('Unassign '+subject+' from '+g.Name+' before merging.');
+                if(electives.get(subject)?.options.some(o=>!m.subjects.includes(o.code)))
+                    issues.push('Include every option from '+electives.get(subject)!.name+' to keep paired lessons together.');
+                used.add(key);
+            }
+        }
+    }
+    return issues;
+}
+
 export function electiveIssues(data:SetupData, counts?:ReadonlyMap<string,number>) {
     const errors:string[]=[];
     const subjects=new Map(data.subjects.map(s=>[s.CourseCode,periodLimits(s.Periods)]));
@@ -530,7 +619,7 @@ export function electiveIssues(data:SetupData, counts?:ReadonlyMap<string,number
         if(!assigned.has(key)) assigned.set(key,new Set());
         assigned.get(key)!.add(a.Teacher);
     }
-    for(const row of data.groups) {
+    for(const row of teachingGroups(data)) {
         const codes=classSubjects(row,programmes.get(row.Programme));
         for(const group of new Set(classElectives(data,codes).values())) {
             const limit=counts?.get(row.Code) ?? Number(row.Learners || Infinity);
@@ -765,8 +854,10 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
             if (programme && !data.phases.some(phase => phaseIncludesProgramme(phase, programme))) issues.phases.push(`Assign programme ${code} to a phase.`);
         }
     }
+    issues.groups.push(...mergeIssues(data));
+    const teaching=new Map(teachingGroups(data).map(g=>[g.Code,g]));
     for (const row of data.allocations) {
-        const group = groups.get(row.Class);
+        const group = teaching.get(row.Class);
         const teacher = teachers.get(row.Teacher);
         const invalidFields = [];
         if (!teacher) invalidFields.push('Teacher');

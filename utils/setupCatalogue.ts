@@ -136,6 +136,7 @@ export function createSetupRecord(name: string, source?: Setup2027, sections?: C
             electiveGroups: copySubjects ? data.electiveGroups : undefined,
             subjects: copySubjects ? data.subjects : [],
             departments: copy('departments') ? data.departments.map(row => copySubjects ? row : { ...row, Subjects: '' }) : [],
+            groupMerges: copy('groups') && copySubjects ? data.groupMerges : undefined,
             groups: copy('groups') ? data.groups.map(row => copySubjects ? row : { ...row, Subjects: '' }) : [],
             positions: copy('positions') ? data.positions : [],
             phases: copy('phases') ? data.phases.map(row => ({

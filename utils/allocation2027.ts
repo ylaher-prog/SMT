@@ -1,6 +1,6 @@
 import { allocationLearnerCounts } from './learnerProjections';
 import { z } from 'zod';
-import { classElectives, manualSplit, electiveCounts, electiveIssues, classSubjects, isTeacherAvailable, periodLimits, phaseIncludesProgramme, programmeAllowsMode, programmeModes, configuredSetupYear, splitValues, teacherLearnerLimit, teacherProgrammeCodes, usesScheduledPeriods, type SetupData, type SetupRow } from './academicSetup2027';
+import { mergeBreakdown, teachingGroups, mergeCounts, classElectives, manualSplit, electiveCounts, electiveIssues, classSubjects, isTeacherAvailable, periodLimits, phaseIncludesProgramme, programmeAllowsMode, programmeModes, configuredSetupYear, splitValues, teacherLearnerLimit, teacherProgrammeCodes, usesScheduledPeriods, type SetupData, type SetupRow } from './academicSetup2027';
 
 export const normalized = (text = '') => text.trim().toLowerCase();
 
@@ -47,7 +47,11 @@ export type AcademicAllocationChange = z.infer<typeof academicAllocationChange>;
 export function academicAllocationModel(data: SetupData, learnerCounts = allocationLearnerCounts(data)) {
     const year = configuredSetupYear(data);
     const programmes = new Map(data.programmes.filter(row => row.AcademicYear === year).map(row => [row.Code, row]));
-    const groups = new Map(data.groups.map(row => [row.Code, row]));
+    const rows=teachingGroups(data);
+    learnerCounts=mergeCounts(data,learnerCounts);
+    const memberships=new Map(data.groupMerges?.map(m=>[m.code,m.members]));
+    const moved=new Set(data.groupMerges?.flatMap(m=>m.members.flatMap(c=>m.subjects.map(s=>allocationKey(c,s)))));
+    const groups = new Map(rows.map(row => [row.Code, row]));
     const subjects = new Map(data.subjects.map(row => [row.CourseCode, { row, periods: periodLimits(row.Periods) }]));
     const departmentBySubject = new Map(data.departments.flatMap(row =>
         splitValues(row.Subjects).map(code => [code, row] as const)));
@@ -61,13 +65,18 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
     }]));
     // Reserve the configured maximum only for planning. The matrix keeps showing pending counts.
     const planningCounts = new Map(learnerCounts);
-    for (const group of data.groups) {
+    for (const group of rows) {
         const max = Number(group.Learners);
         if (!planningCounts.has(group.Code) && Number.isSafeInteger(max) && max > 0)
             planningCounts.set(group.Code,max);
     }
+    const actualParts=mergeBreakdown(data,learnerCounts);
+    const plannedParts=mergeBreakdown(data,planningCounts);
+    function size(parts:Map<string,number>|undefined, fallback:number|undefined) {
+        return parts ? [...parts.values()].reduce((a,b)=>a+b,0) : fallback;
+    }
     const splits=new Map<string,{name:string; percent?:number; count?:number; planned?:number; parallel:string[]}>();
-    if(data.electiveGroups?.length) for(const group of data.groups) {
+    if(data.electiveGroups?.length) for(const group of rows) {
         const total=learnerCounts.get(group.Code);
         const courses=classSubjects(group,programmes.get(group.Programme));
         for(const elective of new Set(classElectives(data,courses).values())) {
@@ -92,13 +101,16 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
         teacher.byMode.set(group.Mode, (teacher.byMode.get(group.Mode) ?? 0) + periods);
         const count = splits.get(key)?.count ?? learnerCounts.get(group.Code);
         const planned = splits.get(key)?.planned ?? planningCounts.get(group.Code);
-        if (planned === undefined) teacher.missingSize = true;
-        else teacher.plannedLoads.set(group.Code,Math.max(planned,teacher.plannedLoads.get(group.Code)??0));
-        if (count === undefined) teacher.unknownLearners = true;
-        else {
-            const prior=teacher.groupLoads.get(group.Code)??0;
-            teacher.learners+=Math.max(0,count-prior);
-            teacher.groupLoads.set(group.Code,Math.max(prior,count));
+        const actual=actualParts.get(group.Code)?.get(row.Subject);
+        const estimate=plannedParts.get(group.Code)?.get(row.Subject);
+        if (planned === undefined || (plannedParts.has(group.Code) && !estimate)) teacher.missingSize = true;
+        else for(const [code,n] of estimate??[[group.Code,planned] as const])
+            teacher.plannedLoads.set(code,Math.max(n,teacher.plannedLoads.get(code)??0));
+        if (count === undefined || (actualParts.has(group.Code) && !actual)) teacher.unknownLearners = true;
+        else for(const [code,n] of actual??[[group.Code,count] as const]) {
+            const prior=teacher.groupLoads.get(code)??0;
+            teacher.learners+=Math.max(0,n-prior);
+            teacher.groupLoads.set(code,Math.max(prior,n));
         }
         teacher.groupCodes.add(group.Code);
     }
@@ -106,12 +118,13 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
     // Groups on the same programme, subject and mode share the eligibility rules.
     const available = [...teachers.values()].filter(t => isTeacherAvailable(t.row));
     const eligibility = new Map<string, typeof available>();
-    const slots = data.groups.flatMap(group => {
+    const slots = rows.flatMap(group => {
         const programme = programmes.get(group.Programme);
         if (!programme) return [];
         const modeAllowed = programmeAllowsMode(data, programme, group.Mode);
         const phases = data.phases.filter(phase => phaseIncludesProgramme(phase, programme));
         return classSubjects(group, programme).flatMap(code => {
+            if(moved.has(allocationKey(group.Code,code))) return [];
             const linked = subjects.get(code);
             if (!linked) return [];
             const scheduled = usesScheduledPeriods(group.Mode);
@@ -132,7 +145,11 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
             }
             const elective=splits.get(key);
             const groupCount=learnerCounts.get(group.Code);
-            return [{ key, group, groupCount, elective, plannedCount:elective?.planned ?? planningCounts.get(group.Code), learnerCount: elective?.count ?? groupCount, programme, phases, subject: linked.row, department, periods, scheduled,
+            const parts=actualParts.get(group.Code)?.get(code);
+            const estimates=plannedParts.get(group.Code)?.get(code);
+            const plannedCount=size(estimates, plannedParts.has(group.Code)?undefined:elective?.planned ?? planningCounts.get(group.Code));
+            const learnerCount=size(parts, actualParts.has(group.Code)?undefined:elective?.count ?? groupCount);
+            return [{ key, group, members:memberships.get(group.Code), groupCount, elective, parts, estimates, plannedCount, learnerCount, programme, phases, subject: linked.row, department, periods, scheduled,
                 eligible,
             }];
         });
@@ -147,7 +164,7 @@ export function planningLoad(teacher:ReturnType<typeof academicAllocationModel>[
 }
 
 export function allocateProgrammes(data: SetupData, model: ReturnType<typeof academicAllocationModel>, visible: ReadonlySet<string>, schoolLoads?:[string,PlanningLoad][]) {
-    const programmes = new Map(data.groups.map(group => [group.Code, group.Programme]));
+    const programmes = new Map(teachingGroups(data).map(group => [group.Code, group.Programme]));
     const current = new Map([...model.assignments.values()].map(([row]) =>
         [allocationKey(programmes.get(row.Class) ?? '', row.Subject), row.Teacher]));
     const totals=new Map(schoolLoads);
@@ -189,11 +206,13 @@ export function allocateProgrammes(data: SetupData, model: ReturnType<typeof aca
             ] });
             missingCounts++; continue;
         }
+        const sizes=slot.estimates??new Map([[group.Code,count]]);
+        const extra=(prior:Map<string,number>)=>[...sizes].reduce((n,[code,value])=>n+Math.max(0,value-(prior.get(code)??0)),0);
         const programmeSubject = allocationKey(programme.Code, subject.CourseCode);
         const choices = eligible.flatMap(teacher => {
             if (workloads.get(teacher.row.Code)!.missing) return [];
             const load = workloads.get(teacher.row.Code)!;
-            const learners = load.learners + (Math.max(0,count-(load.groups.get(group.Code)??0)));
+            const learners = load.learners + (extra(load.groups));
             const modePeriods = (load.byMode.get(group.Mode) ?? 0) + periods;
             const limit = teacher.limits.get(group.Mode) ?? 0;
             if ((scheduled && modePeriods > limit) || learners > teacher.maxLearners) return [];
@@ -207,7 +226,7 @@ export function allocateProgrammes(data: SetupData, model: ReturnType<typeof aca
             blockers.push({ key: slot.key, reason: 'Capacity blocked', evidence: eligible.map(teacher => {
                 const load = workloads.get(teacher.row.Code)!;
                 if (load.missing) return teacher.row.Name + ' · unknown learner total';
-                const added = Math.max(0,count-(load.groups.get(group.Code)??0));
+                const added = extra(load.groups);
                 const limit = teacher.limits.get(group.Mode) ?? 0;
                 return teacher.row.Name + ' · learners ' + load.learners + ' + ' + added + ' / ' + teacher.maxLearners +
                     (scheduled ? ' · ' + group.Mode + ' periods ' + (load.byMode.get(group.Mode) ?? 0) + ' + ' + periods + ' / ' + limit : '');
@@ -222,7 +241,7 @@ export function allocateProgrammes(data: SetupData, model: ReturnType<typeof aca
             ' · '+best.learners+(Number.isFinite(best.teacher.maxLearners)?'/'+best.teacher.maxLearners:'')+' learners' +
             (slot.learnerCount===undefined ? ' · based on class maximum' : ''));
         best.load.learners = best.learners;
-        best.load.groups.set(group.Code,Math.max(count,best.load.groups.get(group.Code)??0));
+        for(const [code,n] of sizes) best.load.groups.set(code,Math.max(n,best.load.groups.get(code)??0));
         busy?.add(teacher);
         best.load.byMode.set(group.Mode, best.modePeriods);
         current.set(programmeSubject, teacher);

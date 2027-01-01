@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import type {DurableObjectStorage} from '@cloudflare/workers-types';
-import {phaseIncludesProgramme, type Setup2027, type SetupData} from '../utils/academicSetup2027';
+import {teachingGroups, phaseIncludesProgramme, type Setup2027, type SetupData} from '../utils/academicSetup2027';
 import {teacherSubject, slotLabel, type Bookings, type Lesson} from '../utils/phaseTimetable';
 import type {PhaseRules} from '../utils/phaseRules';
 
@@ -27,7 +27,7 @@ export const effective=(history:Entry[],day:string)=>[...history].reverse().find
 export function replacePhase(data:SetupData,phase:string,rows:SetupData['allocations']) {
     const p=data.phases.find(r=>r.Code===phase)!;
     const programmes=new Set(data.programmes.filter(g=>phaseIncludesProgramme(p,g)).map(g=>g.Code));
-    const groups=new Set(data.groups.filter(g=>programmes.has(g.Programme)).map(g=>g.Code));
+    const groups=new Set(teachingGroups(data).filter(g=>programmes.has(g.Programme)).map(g=>g.Code));
     return {...data,allocations:[...data.allocations.filter(a=>!groups.has(a.Class)),...rows.filter(a=>groups.has(a.Class))]};
 }
 
@@ -45,7 +45,7 @@ export async function publishedSetup(storage:DurableObjectStorage,id:string,reco
 
 export function impact(before:Snapshot,after:Snapshot,scope:SetupData) {
     const people=new Set(scope.teachers.map(t=>t.Code));
-    const names=new Map(scope.groups.map(g=>[g.Code,g.Name]));
+    const names=new Map(teachingGroups(scope).map(g=>[g.Code,g.Name]));
     const subjects=new Map(scope.subjects.map(s=>[s.CourseCode,s.CourseSubjectName]));
     function roster(plan:Snapshot) {
         const map=new Map<string,{teacher:string;label:string}>();

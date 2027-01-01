@@ -2,7 +2,7 @@ import OutstandingItems from './OutstandingItems';
 import {encode,startOf,endOf,overlaps,unavailableAt} from '../utils/phaseRules';
 import {useRef,useState} from 'react';
 import {suggestAllFixes, suggestFix, type LessonMove, days, lessonsFor, timeLabel, slotLabel, type PhaseSchedule} from '../utils/phaseTimetable';
-import type {SetupData} from '../utils/academicSetup2027';
+import {teachingGroups,type SetupData} from '../utils/academicSetup2027';
 
 const button = 'rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-600';
 export default function PhaseTimetable({data,schedule,editable,busy,ready,change,revision}:{
@@ -16,7 +16,7 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
     const weekdays=[...rules.days].sort();
     const names=weekdays.map(d=>days[d]);
     const lessons=lessonsFor(data,rules);
-    const groups=new Map(data.groups.map(g=>[g.Code,g.Name]));
+    const groups=new Map(teachingGroups(data).map(g=>[g.Code,g.Name]));
     const staff=new Map(data.teachers.map(t=>[t.Code,t.Name]));
     const subjects=new Map(data.subjects.map(s=>[s.CourseCode,s.CourseSubjectName]));
     const missing=lessons.flatMap((_,i)=>times[i]===-1?[i]:[]);
@@ -26,7 +26,9 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
     const stale=preview && (!editable || !ready || preview.version!==previewVersion());
     const resolved=new Set(preview?.moves.filter(([,from])=>from<0).map(([i])=>i));
     const manual=missing.filter(i=>!resolved.has(i));
-    const visible=(i:number)=>!filter || filter==='g'+lessons[i].group || lessons[i].teachers.some(t=>'t'+t===filter);
+    const members=(i:number)=>lessons[i].members??[lessons[i].group];
+    const sharedClass=(i:number,j:number)=>members(i).some(code=>members(j).includes(code));
+    const visible=(i:number)=>!filter || filter==='g'+lessons[i].group || members(i).some(c=>'g'+c===filter) || lessons[i].teachers.some(t=>'t'+t===filter);
     const cells=new Map<number,number[]>();
     times.forEach((t,i)=>{
         if(t<0 || !visible(i)) return;
@@ -66,14 +68,14 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
     }
     function collision(t:number,target:number) {
         return times.findIndex((slot,i)=>i!==target && slot>=0 && overlaps(slot,t) &&
-            (lessons[i].group===lessons[target].group || lessons[i].teachers.some(code=>lessons[target].teachers.includes(code))));
+            (sharedClass(i,target) || lessons[i].teachers.some(code=>lessons[target].teachers.includes(code))));
     }
     function conflict(t:number,target=index): {reason:string; other?:number} | undefined {
         const unavailable=unavailableAt(rules,lessons[target].teachers,t);
         if(unavailable) return {reason:staff.get(unavailable)+' unavailable'};
         if(blocked.some(([code,used])=>lessons[target].teachers.includes(code) && used.includes(t))) return {reason:'Teacher busy in another phase'};
         const other=collision(t,target);
-        return other<0 ? undefined : {other,reason:(lessons[other].group===lessons[target].group?'Group':'Teacher')+' busy · '+label(other)};
+        return other<0 ? undefined : {other,reason:(sharedClass(other,target)?'Group':'Teacher')+' busy · '+label(other)};
     }
     const source = origin ? missing.find(i=>lessonKey(i)===origin.key) : undefined;
     const canReturn = origin && source!==undefined && source!==index && lessons[source].choices.includes(origin.time);

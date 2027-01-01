@@ -1,3 +1,4 @@
+import GroupMerges from './GroupMerges';
 import { ElectiveGroups } from './ElectiveGroups';
 import { WorkspaceFilters } from './WorkspaceFocus';
 import { curriculumColourKey, updateCurriculum } from '../utils/curriculumCodes';
@@ -775,7 +776,7 @@ export default function AcademicSetup2027({ popup, teacherRequest, metadata, onP
     const [refreshVersion, setRefreshVersion] = useState(0);
     const [data, setData] = useState(initialSetup2027.data);
     const [requestedStep, setRequestedStep] = useState(0);
-    const [showElectives,setShowElectives] = useState(false);
+    const [subtab,setSubtab] = useState('');
     const [baseTable, setBaseTable] = useState<CollectionName | 'programmeRules'>('years');
     const [busy, setBusy] = useState(hosted);
     const [saveError, setSaveError] = useState('');
@@ -1021,7 +1022,7 @@ export default function AcademicSetup2027({ popup, teacherRequest, metadata, onP
             return { ok: false, message };
         }
         const next = collection === 'subjects' ? clearSubjectsAndLinks(data)
-            : collection === 'groups' ? { ...data, groups: [], allocations: [] }
+            : collection === 'groups' ? { ...data, groups: [], groupMerges: [], allocations: [] }
             : collection === 'teachers' ? {
                 ...data, teachers: [], allocations: [],
                 phases: data.phases.map(phase => phase.Lead ? { ...phase, Lead: '' } : phase),
@@ -1224,15 +1225,17 @@ export default function AcademicSetup2027({ popup, teacherRequest, metadata, onP
                         {stepIndex === 0 && baseTable === 'programmeRules' && <ProgrammeRules2027 data={data}
                             onApply={(next, message) => { setSaveError(''); setData(next); setStepNotice(message); setError(''); setNotice(''); }} />}
                         {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">
-                                {name === 'subjects' && <nav aria-label="Subject setup" className="mb-4 flex gap-2 border-b dark:border-slate-700">
-                                    {['Subjects','Elective Groups'].map((label,i)=><button type="button" key={label}
-                                        aria-pressed={showElectives===Boolean(i)} onClick={()=>setShowElectives(Boolean(i))}
-                                        className={'border-b-2 px-3 py-2 text-sm font-semibold '+(showElectives===Boolean(i)
+                                {(name === 'subjects' || name === 'groups') && <nav aria-label={name+' setup'} className="mb-4 flex gap-2 border-b dark:border-slate-700">
+                                    {(name==='groups'?['Groups','Merged Groups']:['Subjects','Elective Groups']).map((label,i)=><button type="button" key={label}
+                                        aria-pressed={(subtab===name)===Boolean(i)} onClick={()=>setSubtab(i?name:'')}
+                                        className={'border-b-2 px-3 py-2 text-sm font-semibold '+((subtab===name)===Boolean(i)
                                             ? 'border-brand-primary text-brand-primary dark:text-rose-300' : 'border-transparent')}>
                                         {label}
                                     </button>)}
                                 </nav>}
-                                {name === 'subjects' && showElectives ?
+                                {name==='groups' && subtab===name ?
+                                    <GroupMerges data={data} busy={busy} save={groupMerges=>save(completed,{...data,groupMerges},data)} /> :
+                                name === 'subjects' && subtab===name ?
                                     <ElectiveGroups data={data} busy={busy} download={downloadCsv}
                                         save={electiveGroups=>save(completed,{...data,electiveGroups},data)} /> :
                                 <SetupTable teacherRequest={saved ? teacherRequest : undefined} name={name} data={data} busy={busy} onSavePosition={savePosition} onSaveProgramme={saveProgramme} onSaveCurriculum={saveCurriculum} onRemoveEntry={removeEntry} onRemoveAll={removeAllRows} onImport={csv => importStep(name, csv)} validateImport={rows => validateImport(name, rows)} downloadCsv={downloadCsv}

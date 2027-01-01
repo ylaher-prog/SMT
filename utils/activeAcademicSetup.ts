@@ -4,7 +4,7 @@ import { applyAcademicAllocations, type AcademicAllocationChange } from './alloc
 import { useEffect, useState } from 'react';
 import { AllocationRole, EmploymentStatus, SubjectCategory, type AcademicStructure, type ClassGroup, type PhaseStructure,
     type Program, type Teacher, type TeacherAllocation } from '../types';
-import { classElectives, manualSplit, electiveCounts, classSubjects, configuredSetupYear, periodLimits, phaseIncludesProgramme, setup2027Path, splitValues, teacherLearnerLimit } from './academicSetup2027';
+import { mergeBreakdown, teachingGroups, mergeCounts, classElectives, manualSplit, electiveCounts, classSubjects, configuredSetupYear, periodLimits, phaseIncludesProgramme, setup2027Path, splitValues, teacherLearnerLimit } from './academicSetup2027';
 import { academicAllocationsChanged, academicSetupChanged, localSetupKey, readLocalCatalogue, readLocalSetup, sharedActiveSetup, type ActiveSetup } from './setupCatalogue';
 
 export function useActiveAcademicSetup(enabled: boolean) {
@@ -166,17 +166,24 @@ export function academicPortalData(active: ActiveSetup, tenantId: string, existi
         };
     });
     const preferences = new Map(workspaceGroups.map(group => [group.id, group]));
-    const learnerCounts = allocationLearnerCounts(data);
-    const classGroups: ClassGroup[] = data.groups.flatMap(row => {
+    const learnerCounts = mergeCounts(data,allocationLearnerCounts(data));
+    const breakdown=mergeBreakdown(data,learnerCounts);
+    const classGroups: ClassGroup[] = teachingGroups(data).flatMap(row => {
         const programme = programmesByCode.get(row.Programme);
         if (!programme) return [];
-        const subjects=classSubjects(row,programme);
+        const subjects=classSubjects(row,programme).filter(code=>!data.groupMerges?.some(m=>m.members.includes(row.Code) && m.subjects.includes(code)));
         const subjectLearners:Record<string,number>={};
         for(const elective of new Set(classElectives(data,subjects).values())) {
             if(!learnerCounts.has(row.Code) && !manualSplit(elective)) continue;
             for(const [code,count] of electiveCounts(elective,learnerCounts.get(row.Code)??0)) subjectLearners[subjectId(code)]=count;
         }
-        return [{ subjectLearners, id: groupId(row.Code), name: row.Name, grade: programme.Grade, mode: row.Mode,
+        const parts=breakdown.get(row.Code);
+        const mergedLoads:ClassGroup['mergedLoads']=parts?{}:undefined;
+        if(parts && mergedLoads) for(const [code,loads] of parts) {
+            mergedLoads[subjectId(code)]=[...loads].map(([c,n])=>[groupId(c),n]);
+            subjectLearners[subjectId(code)]=[...loads.values()].reduce((a,b)=>a+b,0);
+        }
+        return [{ mergedLoads, subjectLearners, id: groupId(row.Code), name: row.Name, grade: programme.Grade, mode: row.Mode,
             curriculumId: curriculumIds.get(programme.Curriculum) ?? '', learnerCount: learnerCounts.get(row.Code) ?? 0, learnerCapacity: Number(row.Learners),
             learnerCountPending: !learnerCounts.has(row.Code),
             subjectIds: subjects.map(subjectId), academicYear: year, addToTimetable: preferences.get(groupId(row.Code))?.addToTimetable ?? true,

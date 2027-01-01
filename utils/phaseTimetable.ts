@@ -1,18 +1,19 @@
 import { choicesFor, dayOf, defaults, overlaps, startOf, unavailableAt, type PhaseRules } from './phaseRules';
 export { days, slotLabel, timeLabel } from './phaseRules';
-import { classElectives, classSubjects, periodLimits, usesScheduledPeriods, type SetupData } from './academicSetup2027';
+import { teachingGroups, classElectives, classSubjects, periodLimits, usesScheduledPeriods, type SetupData } from './academicSetup2027';
 
-export type Lesson = { parts?:{subject:string; teachers:string[]}[]; group:string; subject:string; teachers:string[]; choices:number[]; occurrence:number };
+export type Lesson = { members?:string[]; parts?:{subject:string; teachers:string[]}[]; group:string; subject:string; teachers:string[]; choices:number[]; occurrence:number };
 export function teacherSubject(lesson:Pick<Lesson,'subject'|'parts'>,teacher:string) {
     return lesson.parts?.find(p=>p.teachers.includes(teacher))?.subject ?? lesson.subject;
 }
 export function lessonSignature(lessons:Lesson[]) {
-    return lessons.map(l=>[l.group,l.subject,l.teachers,l.occurrence,...(l.parts?[l.parts]:[])]);
+    return lessons.map(l=>[l.group,l.subject,l.teachers,l.occurrence,...(l.parts?[l.parts]:[]),...(l.members?[l.members]:[])]);
 }
 export type Bookings = [string,number[]][];
 export type PhaseSchedule = { times:number[]; blocked:Bookings; generated:boolean; rules:PhaseRules; pinned:number[] };
 export function lessonsFor(data:SetupData,rules:PhaseRules=defaults) {
-    const groups = new Map(data.groups.map(g=>[g.Code,g]));
+    const members=new Map(data.groupMerges?.map(m=>[m.code,m.members]));
+    const groups = new Map(teachingGroups(data).map(g=>[g.Code,g]));
     const subjects = new Map(data.subjects.map(s=>[s.CourseCode,periodLimits(s.Periods)]));
     const programmes=new Map((data.programmes??[]).map(p=>[p.Code,p]));
     const paired=new Set<string>();
@@ -45,7 +46,7 @@ export function lessonsFor(data:SetupData,rules:PhaseRules=defaults) {
             });
         }
         const teachers = parts ? [...new Set(parts.flatMap(p=>p.teachers))].sort() : [...set].sort();
-        for (let occurrence=1;occurrence<=count;occurrence++) lessons.push({group,subject,teachers,choices,occurrence,...(parts?{parts}:{})});
+        for (let occurrence=1;occurrence<=count;occurrence++) lessons.push({group,subject,teachers,choices,occurrence,members:members.get(group),...(parts?{parts}:{})});
     }
     return lessons;
 }
@@ -100,7 +101,7 @@ function plan(lessons:Lesson[], existing:number[], blocked:Bookings, fill:boolea
     const unavailable=new Map(blocked.map(([code,times])=>[code,new Set(times)]));
     const locked=new Set(pinned);
     const choices=lessons.map(l=>l.choices.filter(t=>!l.teachers.some(code=>unavailable.get(code)?.has(t))));
-    const resources=lessons.map(l=>['g'+l.group,...l.teachers.map(t=>'t'+t)]);
+    const resources=lessons.map(l=>[...(l.members??[l.group]).map(c=>'g'+c),...l.teachers.map(t=>'t'+t)]);
     const demand=new Map<string,number>();
     for(const list of resources) for(const key of list) demand.set(key,(demand.get(key)??0)+1);
     const loads=resources.map(list=>Math.max(...list.map(key=>demand.get(key)!)));
