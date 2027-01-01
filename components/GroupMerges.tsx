@@ -2,7 +2,7 @@ import SettingsDeleteDialog from './SettingsDeleteDialog';
 import SettingsActions from './SettingsActions';
 import {groupMergeCsv,previewGroupMerges} from '../utils/groupMergeCsv';
 import {useRef,useState} from 'react';
-import {classSubjects,mergeIssues,periodLimits,usesScheduledPeriods,type GroupMerge,type SetupData} from '../utils/academicSetup2027';
+import {classSubjects,mergeIssues,periodLimits,type GroupMerge,type SetupData} from '../utils/academicSetup2027';
 import MultiSelectFilter from './MultiSelectFilter';
 import SettingsDialog from './SettingsDialog';
 
@@ -27,7 +27,7 @@ export default function GroupMerges({data,busy,save,download}:Props) {
     const scopeOf=(code:string)=>JSON.stringify([groups.get(code)?.Programme,groups.get(code)?.Mode]);
     const scopes=new Map<string,string[]>();
     for(const g of data.groups) {
-        if(!g.Programme || !usesScheduledPeriods(g.Mode)) continue;
+        if(!g.Programme) continue;
         const key=scopeOf(g.Code);
         if(!scopes.has(key)) scopes.set(key,[]);
         scopes.get(key)!.push(g.Code);

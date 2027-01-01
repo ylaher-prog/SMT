@@ -1,6 +1,6 @@
 import { choicesFor, dayOf, defaults, overlaps, startOf, unavailableAt, type PhaseRules } from './phaseRules';
 export { days, slotLabel, timeLabel } from './phaseRules';
-import { teachingGroups, classElectives, classSubjects, periodLimits, usesScheduledPeriods, type SetupData } from './academicSetup2027';
+import { teachingGroups, classElectives, classSubjects, periodLimits, isSelfPaced, type SetupData } from './academicSetup2027';
 
 export type Lesson = { members?:string[]; parts?:{subject:string; teachers:string[]}[]; group:string; subject:string; teachers:string[]; choices:number[]; occurrence:number };
 export function teacherSubject(lesson:Pick<Lesson,'subject'|'parts'>,teacher:string) {
@@ -31,7 +31,7 @@ export function lessonsFor(data:SetupData,rules:PhaseRules=defaults) {
         if(paired.has(key)) continue;
         const row=groups.get(group);
         const mode = row?.Mode;
-        if (!mode || !usesScheduledPeriods(mode)) continue;
+        if (!mode || (isSelfPaced(mode) && !subjects.get(subject)?.get(mode))) continue;
         const choices = byMode.get(mode) ?? choicesFor(mode,rules);
         byMode.set(mode,choices);
         const count = subjects.get(subject)?.get(mode) ?? 0;

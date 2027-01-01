@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { days, defaults, rulesProblem, type PhaseRules, type WindowRule } from '../utils/phaseRules';
-import { usesScheduledPeriods, type SetupData } from '../utils/academicSetup2027';
+import { type SetupData } from '../utils/academicSetup2027';
 
 const field='rounded-lg border border-slate-300 px-2 py-2 text-sm dark:border-slate-600 dark:bg-slate-900';
 const button=field+' font-semibold disabled:opacity-50';
@@ -24,7 +24,7 @@ export default function PhaseRulesEditor({rules,data,editable,busy,save,cancel,g
     const [teacher,setTeacher]=useState(data.teachers[0]?.Code ?? '');
     const [all,setAll]=useState(true);
     const staff=new Map(data.teachers.map(t=>[t.Code,t.Name]));
-    const modes=[...new Set([...data.groups.map(g=>g.Mode).filter(usesScheduledPeriods),...draft.periods.map(p=>p.mode),...defaults.periods.map(p=>p.mode)])].filter(Boolean);
+    const modes=[...new Set([...data.groups.map(g=>g.Mode),...draft.periods.map(p=>p.mode),...defaults.periods.map(p=>p.mode)])].filter(Boolean);
     const error=rulesProblem(draft,new Set(staff.keys()));
     const changed=JSON.stringify(draft)!==JSON.stringify(rules);
     const rows=draft[section];

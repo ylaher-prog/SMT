@@ -509,11 +509,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await subjectEditor.getByRole('button', { name: 'Grades', exact: true }).click();
   await subjectEditor.getByRole('checkbox', { name: '5', exact: true }).check();
   await subjectEditor.getByRole('spinbutton', { name: 'Weekly periods for Live', exact: true }).fill('4');
-  await expect(subjectEditor.getByText('No scheduled periods', { exact: true })).toBeVisible();
-  const selfPaced=subjectEditor.getByRole('checkbox',{name:'Include Self-Paced in allocations'});
-  await expect(selfPaced).not.toBeChecked();
-  await selfPaced.check();
-  await expect(selfPaced).toBeChecked();
+  await subjectEditor.getByRole('spinbutton',{name:'Weekly periods for Self-Paced'}).fill('2');
   await subjectEditor.getByRole('spinbutton', { name: 'Weekly periods for Flipped Morning', exact: true }).fill('2');
   await expect(subjectEditor.getByRole('region', { name: 'Programme links' })).toContainText('CAPS · 5');
   await button('Save subject').click();
@@ -1709,6 +1705,17 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await editTeacher.getByRole('textbox',{name:'Teacher name',exact:true}).fill('Devon Updated');
   await editTeacher.getByRole('button',{name:'Save teacher',exact:true}).click();
   await expect(editTeacher).toBeHidden();
+  await expect(science).toHaveText('Devon Updated');
+  await button('Unassign all').click();
+  await expect(button('Yes, unassign')).toBeDisabled();
+  await page.getByLabel('Type RESET to confirm').fill('RESET');
+  await expect(button('Yes, unassign')).toBeEnabled();
+  await button('Cancel').click();
+  await pick('Modes','Flipped');
+  await button('Unassign filtered').click();
+  await button('Yes, unassign').click();
+  await expect(button('Unassign filtered')).toBeDisabled();
+  await button('Reset filters').click();
   await expect(science).toHaveText('Devon Updated');
 });
 

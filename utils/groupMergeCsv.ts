@@ -1,4 +1,4 @@
-import {mergeIssues,periodLimits,splitValues,usesScheduledPeriods,type GroupMerge,type SetupData} from './academicSetup2027';
+import {mergeIssues,periodLimits,splitValues,type GroupMerge,type SetupData} from './academicSetup2027';
 import {readUploadCsv} from './readCsv';
 import {writeCsvRows} from './subjectPeriods2027';
 
@@ -31,7 +31,7 @@ export function previewGroupMerges(text:string,data:SetupData) {
             existing.subjects.join(';')!==subjects.join(';')))
             throw Error('Unassign the merged lessons for '+name+' before changing its groups or subjects.');
         const mode=groups.get(members[0])?.Mode;
-        if(!mode || !usesScheduledPeriods(mode) || subjects.some(c=>!periods.get(c)?.get(mode)))
+        if(!mode || subjects.some(c=>!periods.get(c)?.get(mode)))
             throw Error('Check the group codes and scheduled subjects for '+name+'.');
         if(existing) updated++;
         incoming.set(key,{name,members,subjects,code:existing?.code??'merge-'+crypto.randomUUID()});

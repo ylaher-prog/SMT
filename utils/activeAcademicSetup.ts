@@ -4,7 +4,7 @@ import { applyAcademicAllocations, type AcademicAllocationChange } from './alloc
 import { useEffect, useState } from 'react';
 import { AllocationRole, EmploymentStatus, SubjectCategory, type AcademicStructure, type ClassGroup, type PhaseStructure,
     type Program, type Teacher, type TeacherAllocation } from '../types';
-import { mergeBreakdown, teachingGroups, mergeCounts, classElectives, manualSplit, electiveCounts, allocationSubjects, usesScheduledPeriods, configuredSetupYear, periodLimits, phaseIncludesProgramme, setup2027Path, splitValues, teacherLearnerLimit } from './academicSetup2027';
+import { mergeBreakdown, teachingGroups, mergeCounts, classElectives, manualSplit, electiveCounts, allocationSubjects, configuredSetupYear, periodLimits, phaseIncludesProgramme, setup2027Path, splitValues, teacherLearnerLimit } from './academicSetup2027';
 import { academicAllocationsChanged, academicSetupChanged, localSetupKey, readLocalCatalogue, readLocalSetup, sharedActiveSetup, type ActiveSetup } from './setupCatalogue';
 
 export function useActiveAcademicSetup(enabled: boolean) {
@@ -140,7 +140,7 @@ export function academicPortalData(active: ActiveSetup, tenantId: string, existi
     const teacherIds = new Map<string, string>();
     const modePeriods=new Map(data.subjects.map(s=>[s.CourseCode,periodLimits(s.Periods)]));
     const subjects = data.subjects.map(row => {
-        const periodsByMode = [...periodLimits(row.Periods)].map(([mode, periods]) => ({ mode, periods:usesScheduledPeriods(mode)?periods:0 }));
+        const periodsByMode = [...periodLimits(row.Periods)].map(([mode, periods]) => ({ mode, periods }));
         return { id: subjectId(row.CourseCode), name: row.CourseSubjectName, grades: splitValues(row.Grades),
             modes: periodsByMode.map(entry => entry.mode), curriculumIds: curriculumCodes(splitValues(row.Curricula)),
             periodsByMode, category: row.Type === 'Elective' ? SubjectCategory.Elective : SubjectCategory.Core, tenantId };

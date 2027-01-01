@@ -1,5 +1,4 @@
 import { AcademicColourLabel } from './AcademicColours';
-import { usesScheduledPeriods } from '../utils/academicSetup2027';
 
 export interface SubjectPeriodInput {
     mode: string;
@@ -29,19 +28,10 @@ export default function SubjectPeriodsFields({ modes, entries, onChange, teacher
                 {availableModes.map(mode => (
                     <label key={mode} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm dark:border-slate-700">
                         <AcademicColourLabel kind="mode" value={mode}>{mode}</AcademicColourLabel>
-                        {usesScheduledPeriods(mode) ? <input type="number" min="0" max="10000" step="1" value={periods.get(mode) ?? ''}
+                        <input type="number" min="0" max="10000" step="1" value={periods.get(mode) ?? ''}
                             aria-label={`Weekly ${teacherLimits ? 'period limit' : 'periods'} for ${mode}`}
                             className="w-20 rounded-md border border-slate-300 bg-white px-2 py-1.5 dark:border-slate-600 dark:bg-slate-800"
-                            onChange={event=>update(mode,event.currentTarget.value)} /> :
-                            <span className="grid gap-1 text-xs text-slate-600 dark:text-slate-300">
-                                {!teacherLimits && <span className="flex items-center gap-2 font-medium">
-                                    <input type="checkbox" aria-label={`Include ${mode} in allocations`}
-                                        className="h-4 w-4 accent-teal-600" checked={periods.has(mode)}
-                                        onChange={event=>update(mode,event.currentTarget.checked?'0':'')} />
-                                    Include in allocations
-                                </span>}
-                                <span>No scheduled periods</span>
-                            </span>}
+                            onChange={event=>update(mode,event.currentTarget.value)} />
                     </label>
                 ))}
             </div>

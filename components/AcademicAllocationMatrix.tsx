@@ -84,7 +84,8 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
     const awaitingRollover = projection?.unresolved.reduce((sum, row) => sum + row.learners, 0) ?? 0;
     const saving = useRef(false);
     const [error, setError] = useState('');
-    const [preview, setPreview] = useState<(ReturnType<typeof allocateProgrammes> & { version: number; all?:boolean })>();
+    const [removal,setRemoval]=useState<{version:number; id:string; changes:AcademicAllocationChange[]; full:boolean; typed:string}>();
+    const [preview, setPreview] = useState<(ReturnType<typeof allocateProgrammes> & { version: number; all?:boolean; estimates?:boolean })>();
     const model: ReturnType<typeof academicAllocationModel> = useMemo(() => academicAllocationModel(data, phaseView ? new Map(phaseView.counts) : undefined), [data, phaseView]);
     const curriculumKeys = new Map(data.curricula.map(row => [row.CurriculumName, curriculumColourKey(row)]));
     const { slots, choices } = useMemo(() => filterMatrix(model.slots, scope), [model, scope]);
@@ -92,13 +93,18 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
     const analysis = useMemo(() => allocateProgrammes(data, model, new Set(slotsByKey.keys()),phaseView?.schoolLoads), [data, model, slotsByKey,phaseView?.schoolLoads]);
     const allSlots=useMemo(()=>new Map(model.slots.map(slot=>[slot.key,slot])),[model]);
     const hasOpen=model.slots.some(slot=>!model.assignments.has(slot.key));
-    function reviewAll(all:boolean) {
+    function reviewAll(all:boolean,estimates=false) {
         setError('');
         if(version===undefined) return;
-        const plan=all ? allocateProgrammes(data,model,new Set(allSlots.keys()),phaseView?.schoolLoads) : analysis;
-        setPreview({...plan,version,all});
+        const plan=all || estimates ? allocateProgrammes(data,model,new Set((all?allSlots:slotsByKey).keys()),phaseView?.schoolLoads,estimates) : analysis;
+        setPreview({...plan,version,all,estimates});
     }
-    const assigned = slots.filter(slot => model.assignments.has(slot.key)).length;
+    const filled = slots.filter(slot => model.assignments.has(slot.key));
+    const assigned = filled.length;
+    const filterLabels=filters.flatMap(key=>(scope[key]??[]).map(id=>choices.get(key)?.find(c=>c.id===id)?.name??id));
+    const fullReset=!filterLabels.length || !model.slots.some(s=>!slotsByKey.has(s.key) && model.assignments.has(s.key));
+    const staleRemoval=removal && (removal.id!==metadata.id || removal.version!==version || removal.full!==fullReset ||
+        removal.changes.length!==assigned || removal.changes.some(c=>!slotsByKey.has(allocationKey(c.Class,c.Subject)) || !model.assignments.has(allocationKey(c.Class,c.Subject))));
     const readOnly = !canEdit || version === undefined;
 
     const [target, setTarget] = useState<{key:string}>();
@@ -134,6 +140,7 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
         try {
             await onSave(metadata.id, version, changes);
             setPreview(undefined);
+            setRemoval(undefined);
             notify('Allocations', 'saved', changes.length === 1 ? 'Allocation saved.' : `${changes.length} allocations saved.`);
         } catch (cause) {
             const message = cause instanceof Error ? cause.message : 'Could not save the allocation plan.';
@@ -174,6 +181,13 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
             <div className="flex flex-wrap gap-2">
             {!import.meta.env.PROD && !phaseView && tab === 'matrix' && !readOnly && plan?.stage === 'tentative' && <button type="button" className={secondary} disabled={busy}
                 onClick={() => { setError(''); setConfirm(true); }}>Confirm allocations</button>}
+            {tab === 'matrix' && !readOnly && <button type="button" className={secondary} disabled={busy || !assigned}
+                onClick={()=>{
+                    setError('');
+                    setRemoval({version:version!,id:metadata.id,full:fullReset,typed:'',changes:filled.map(s=>({
+                        Class:s.group.Code,Subject:s.subject.CourseCode,Teacher:'',clear:'all'
+                    }))});
+                }}>{filterLabels.length?'Unassign filtered':'Unassign all'}</button>}
             {tab === 'matrix' && !readOnly && canAutoAllocate && <button type="button" className={`${primary} inline-flex items-center gap-2`} disabled={busy || !hasOpen}
                 onClick={() => reviewAll(assigned===slots.length)}><SparklesIcon aria-hidden="true" className="h-4 w-4" />Smart auto-allocate</button>}
             </div>
@@ -232,7 +246,7 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
                     </div>)}
                 </div>
                 </WorkspaceFilters>
-                {error && !preview && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{error}</p>}
+                {error && !preview && !removal && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{error}</p>}
             </section>
             {slots.length ? <AllocationGrid editTeacher={onOpenTeachers} slots={slots} curriculumKeys={curriculumKeys} model={model} readOnly={readOnly} busy={busy} save={save} /> :
                 <p className={`${surface} p-6 text-center text-sm`}>
@@ -247,20 +261,47 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
                 <button type="button" className={primary} disabled={busy || plan?.stage !== 'tentative'} onClick={() => void confirmAllocations()}>Confirm</button>
             </div>
         </SettingsDialog>}
+        {removal && <SettingsDialog title={removal.full?'Warning — Unassign all':'Unassign filtered allocations'} busy={busy} onClose={()=>setRemoval(undefined)}>
+            {removal.full && <div role="alert" className="mb-4 rounded-lg border-2 border-red-600 bg-red-50 p-4 text-lg font-bold text-red-900">
+                {filterLabels.length?'These filters cover every assignment.':'No matrix filters applied.'} This clears every filled cell {phaseView?'in this phase':'across all phases in this setup'}.
+            </div>}
+            <p>Are you sure you want to remove all teachers, including co-teachers, from {removal.changes.length} filled {removal.changes.length===1?'cell':'cells'}?</p>
+            {!!filterLabels.length && <p className="mt-2 text-sm font-medium">{filterLabels.join(' · ')}</p>}
+            <p className="my-2 text-sm">Teacher search does not limit this action. {phaseView && 'The phase timetable will need to be regenerated.'}</p>
+            {removal.full && <label className="block font-semibold">Type RESET to confirm
+                <input className="ml-2 w-32 rounded border bg-transparent p-2" value={removal.typed} disabled={busy}
+                    onChange={e=>setRemoval({...removal,typed:e.target.value})}/>
+            </label>}
+            {(error || staleRemoval) && <p role="alert">{error || 'Allocations changed. Close and review again.'}</p>}
+            <div className="mt-4 flex justify-end gap-2">
+                <button className={secondary} disabled={busy} onClick={()=>setRemoval(undefined)}>Cancel</button>
+                <button className="rounded-md bg-red-700 px-4 py-2 font-semibold text-white disabled:opacity-40"
+                    disabled={busy || readOnly || staleRemoval || (removal.full && removal.typed!=='RESET')}
+                    onClick={()=>void save(removal.changes)}>Yes, unassign</button>
+            </div>
+        </SettingsDialog>}
         {preview && <SettingsDialog title="Review auto-allocations" busy={busy} onClose={() => setPreview(undefined)}>
             <p className="text-sm">{preview.additions.length} suggested · {preview.unlinked} without eligible teachers · {preview.overCapacity} without spare capacity{preview.missingCounts > 0 && ` · ${preview.missingCounts} missing learner counts`}</p>
             {slots.length<model.slots.length && <label className="my-3 flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={!!preview.all} disabled={busy} onChange={e=>reviewAll(e.target.checked)}/>
+                <input type="checkbox" checked={!!preview.all} disabled={busy} onChange={e=>reviewAll(e.target.checked,preview.estimates)}/>
                 Include openings outside these filters {phaseView?'in this phase':'across all phases'}
             </label>}
             <p className="mt-2 text-sm">{preview.coveredPeriods} teaching periods added · Existing assignments stay in place.</p>
             {!!preview.capacity.length && <details className="mt-3 text-sm">
                 <summary className="cursor-pointer font-semibold">{preview.full} of {preview.capacity.length} eligible teachers at their period limit</summary>
                 <div className="max-h-40 overflow-auto">{preview.capacity.map(t=><div className="flex justify-between gap-3 py-1" key={t.code}>
-                    <span>{t.name}</span><span>{t.used}/{t.limit} periods · {t.left} left</span>
+                    <span>{t.name}<small className="block opacity-80">{t.detail}</small></span>
+                    <span>{t.used}/{t.limit} periods · {t.left} left</span>
                 </div>)}</div>
             </details>}
             {preview.usesMaxima && <p className="mt-2 text-sm font-medium">Pending learner counts use class maximums for capacity checks.</p>}
+            {preview.usesMaxima && (preview.overCapacity>0 || preview.estimates) && <label className="mt-2 flex items-center gap-2 text-sm">
+                <input type="checkbox" disabled={busy} checked={!!preview.estimates} onChange={e=>reviewAll(!!preview.all,e.target.checked)}/>
+                Use spare periods when estimated learner totals exceed limits
+            </label>}
+            {preview.provisional>0 && <p role="alert" className="mt-2 text-sm font-semibold text-amber-800 dark:text-amber-300">
+                {preview.provisional} suggestions exceed estimated learner limits. Verify counts before approval. Known learner and mode period limits still apply.
+            </p>}
             {preview.blockers.length>0 && <details className="mt-3 text-sm" open={!preview.additions.length}>
                 <summary className="cursor-pointer font-semibold">{preview.blockers.length} need attention</summary>
                 <div className="max-h-40 overflow-auto">{preview.blockers.map(b=>{

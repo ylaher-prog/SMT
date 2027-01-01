@@ -39,7 +39,7 @@ const AllocationTeacherDashboard: React.FC<AllocationTeacherDashboardProps> = (p
     const [teacherForReport, setTeacherForReport] = useState<Teacher | null>(null);
     const [sortConfig, setSortConfig] = useState<{ key: SortableKey, direction: 'ascending' | 'descending' } | null>(null);
     
-    const displayModes = useMemo(() => academicStructure.modes.filter(m => m !== 'Self-Paced'), [academicStructure.modes]);
+    const displayModes = useMemo(() => academicStructure.modes, [academicStructure.modes]);
 
 
     const sortedAndFilteredTeachers = useMemo(() => {
