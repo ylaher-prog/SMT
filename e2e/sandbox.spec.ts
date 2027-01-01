@@ -1619,6 +1619,9 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await science.press('Enter');
   await expect(science).toHaveText('Devon');
   const devon = side.getByRole('row', { name: /Devon/ });
+  await expect(devon.getByRole('progressbar', {name:'Flipped periods'})).toHaveAttribute('aria-valuenow','33');
+  await expect(devon.getByRole('progressbar', {name:'Live periods'})).toHaveAttribute('aria-valuenow','75');
+  await expect(devon.getByRole('progressbar', {name:'Total periods'})).toHaveAttribute('aria-valuenow','50');
   await expect(devon.getByRole('cell')).toHaveText(['2/6', '1', '3/4', '1.5', /5\/10.*5 left/, '2.5', '75/250']);
   await side.getByRole('button', { name: 'Flipped periods' }).click();
   await expect(side.getByRole('columnheader', { name: 'Flipped periods' })).toHaveAttribute('aria-sort', 'descending');

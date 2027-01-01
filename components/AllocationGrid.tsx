@@ -189,6 +189,19 @@ type Sort = { label: string; mode?: string; ascending: boolean };
 const metric = `${divider} whitespace-nowrap px-2 py-2 text-center`;
 const overLimit = 'font-semibold text-red-700 dark:text-red-300';
 
+function PeriodBar({ label, used, limit, overloaded = used > limit }: {
+    label:string; used:number; limit:number; overloaded?:boolean;
+}) {
+    const percent = limit > 0 ? Math.min(100, 100 * used / limit) : used > 0 ? 100 : 0;
+    const colour = overloaded ? 'bg-red-500' : percent === 100 ? 'bg-amber-500' : 'bg-teal-500';
+    const detail = overloaded ? 'Over limit' : limit ? `${limit - used} left` : 'Unscheduled';
+    return <div className="my-1 h-1 w-full overflow-hidden rounded bg-slate-200 dark:bg-slate-700"
+        role="progressbar" aria-label={label} aria-valuenow={Math.round(percent)}
+        aria-valuetext={`${used} of ${limit} periods · ${detail}`} title={detail}>
+        <div className={`h-full rounded ${colour}`} style={{width:`${percent}%`}} />
+    </div>;
+}
+
 function TeacherTable({ departments, count, modes, editTeacher, colours }: {
     colours: Map<string,string>;
     editTeacher?: (code:string)=>void;
@@ -286,6 +299,7 @@ function TeacherTable({ departments, count, modes, editTeacher, colours }: {
                                 return <Fragment key={mode}>
                                     <td className={`${metric} border-l ${(used ?? 0) > (cap ?? 0) ? overLimit : ''}`}>
                                         {applies ? used ?? 0 : '—'}{cap !== undefined && <span className={`text-xs ${muted}`}>/{cap}</span>}
+                                        {applies && <PeriodBar label={mode+' periods'} used={used ?? 0} limit={cap ?? 0} />}
                                     </td>
                                     <td className={`${metric} ${muted}`}>{applies ? (used ?? 0) / 2 : '—'}</td>
                                 </Fragment>;
@@ -293,10 +307,7 @@ function TeacherTable({ departments, count, modes, editTeacher, colours }: {
                             {!!modes.length && <>
                             <td className={`${metric} border-l`}>
                                 <span className="font-semibold">{periods}</span>{limit > 0 && <span className={muted}>/{limit}</span>}
-                                <div className="my-1 h-1 w-full overflow-hidden rounded bg-slate-200 dark:bg-slate-700">
-                                    <div className={`h-full rounded ${overloaded ? 'bg-red-500' : periods === limit ? 'bg-amber-500' : 'bg-teal-500'}`}
-                                        style={{ width: `${limit ? Math.min(100, 100 * periods / limit) : 0}%` }} />
-                                </div>
+                                <PeriodBar label="Total periods" used={periods} limit={limit} overloaded={overloaded} />
                                 <span className={`block text-xs ${overloaded ? overLimit : muted}`}>
                                     {overloaded ? 'Over limit' : limit > 0 ? `${limit - periods} left` : 'Unscheduled'}
                                 </span>
