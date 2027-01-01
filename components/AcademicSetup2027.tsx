@@ -1234,7 +1234,7 @@ export default function AcademicSetup2027({ popup, teacherRequest, metadata, onP
                                     </button>)}
                                 </nav>}
                                 {name==='groups' && subtab===name ?
-                                    <GroupMerges data={data} busy={busy} save={groupMerges=>save(completed,{...data,groupMerges},data)} /> :
+                                    <GroupMerges data={data} busy={busy} download={downloadCsv} save={groupMerges=>save(completed,{...data,groupMerges},data)} /> :
                                 name === 'subjects' && subtab===name ?
                                     <ElectiveGroups data={data} busy={busy} download={downloadCsv}
                                         save={electiveGroups=>save(completed,{...data,electiveGroups},data)} /> :

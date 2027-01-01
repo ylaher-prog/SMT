@@ -65,6 +65,9 @@ test('edit a two-way learner split and save',async({page})=>{
     await expect(page.getByText('0 new · 1 replaced by name')).toBeVisible();
     await page.getByText('Confirm import').click();
     await expect(page.getByText('AF · 60%')).toBeVisible();
+    await page.getByRole('button',{name:'Remove all'}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'Remove all'}).click();
+    await expect(page.getByText('0 elective groups')).toBeVisible();
 });
 
 test('partial splits leave learners unassigned, count splits survive CSV and pending projections',()=>{

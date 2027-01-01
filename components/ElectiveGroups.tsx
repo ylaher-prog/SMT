@@ -1,3 +1,4 @@
+import SettingsDeleteDialog from './SettingsDeleteDialog';
 import React, {useMemo, useRef, useState} from 'react';
 import {electiveIssues, manualSplit, splitTotal, type ElectiveGroup, type SetupData, type SetupRow} from '../utils/academicSetup2027';
 import {allocationLearnerCounts} from '../utils/learnerProjections';
@@ -18,6 +19,7 @@ const summary=(g:ElectiveGroup)=>manualSplit(g) ? splitTotal(g)+' learners' :
 export function ElectiveGroups({data,busy,save,download}:Props) {
     const groups=data.electiveGroups??[];
     const upload=useRef<HTMLInputElement>(null);
+    const [removing,setRemoving]=useState(false);
     const [preview,setPreview]=useState<ReturnType<typeof previewElectives>>();
     const [draft,setDraft]=useState<ElectiveGroup>();
     const [index,setIndex]=useState(-1);
@@ -40,7 +42,7 @@ export function ElectiveGroups({data,busy,save,download}:Props) {
         const options=rows.map(s=>({code:s.CourseCode}));
         setDraft({...draft,options:[...draft.options,...options]});
     }
-    function close(){setDraft(undefined);setPreview(undefined);setError('');}
+    function close(){setRemoving(false);setDraft(undefined);setPreview(undefined);setError('');}
     function edit(i:number){
         close();
         const group=groups[i]??{name:'',options:[]};
@@ -85,6 +87,8 @@ export function ElectiveGroups({data,busy,save,download}:Props) {
             <strong className="mr-auto">{groups.length} elective {groups.length===1?'group':'groups'}</strong>
             <input ref={upload} type="file" hidden accept=".csv" aria-label="Import elective groups CSV"
                 onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file) void read(file);}}/>
+            <button className="text-red-600 disabled:opacity-50 dark:text-red-300" disabled={!groups.length}
+                onClick={()=>{close();setRemoving(true);}}>Remove all</button>
             <SettingsActions label="CSV">
                 <button className={menu} onClick={()=>upload.current?.click()}>Import CSV</button>
                 <button className={menu} disabled={!groups.length} onClick={()=>download('elective-groups.csv',electiveCsv(groups))}>Export CSV</button>
@@ -92,7 +96,11 @@ export function ElectiveGroups({data,busy,save,download}:Props) {
             </SettingsActions>
             <button className={primary} onClick={()=>edit(-1)}>+ Add elective group</button>
         </div>
-        {!draft && !preview && alert}
+        {!draft && !preview && !removing && alert}
+        {removing && <SettingsDeleteDialog title="Remove all elective groups?" busy={busy} onClose={close}
+            removed={[`${groups.length} elective groups and their learner splits`]}
+            linked={['Subjects, class merges and teacher assignments are kept.','Paired subjects will need separate timetable periods.']}
+            error={error} confirmLabel="Remove all" onConfirm={()=>commit([])}/>}
         {groups.length?rows(groups,true):<p className="border-t px-4 py-8 text-center dark:border-slate-700">Group subjects that run at the same time.</p>}
         {preview && <SettingsDialog title="Review elective groups" busy={busy} onClose={close}>
             <p className="mb-3">{preview.preview.length-preview.updated} new · {preview.updated} replaced by name</p>

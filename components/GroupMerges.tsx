@@ -1,14 +1,23 @@
-import {useState} from 'react';
+import SettingsDeleteDialog from './SettingsDeleteDialog';
+import SettingsActions from './SettingsActions';
+import {groupMergeCsv,previewGroupMerges} from '../utils/groupMergeCsv';
+import {useRef,useState} from 'react';
 import {classSubjects,mergeIssues,periodLimits,usesScheduledPeriods,type GroupMerge,type SetupData} from '../utils/academicSetup2027';
 import MultiSelectFilter from './MultiSelectFilter';
 import SettingsDialog from './SettingsDialog';
 
 const field='mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-600 dark:bg-slate-900';
 const primary='rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white disabled:opacity-50';
-type Props={data:SetupData;busy:boolean;save:(merges:GroupMerge[])=>Promise<{ok:boolean;message?:string}>};
+const menu='rounded-md px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800';
+type Props={data:SetupData;download:(file:string,content:string)=>void;busy:boolean;save:(merges:GroupMerge[])=>Promise<{ok:boolean;message?:string}>};
 
-export default function GroupMerges({data,busy,save}:Props) {
+export default function GroupMerges({data,busy,save,download}:Props) {
     const merges=data.groupMerges??[];
+    const upload=useRef<HTMLInputElement>(null);
+    const [preview,setPreview]=useState<ReturnType<typeof previewGroupMerges>>();
+    const [removing,setRemoving]=useState(false);
+    const linked=new Set(data.allocations.map(a=>a.Class));
+    const protectedMerges=merges.filter(m=>linked.has(m.code));
     const [draft,setDraft]=useState<GroupMerge>();
     const [scope,setScope]=useState('');
     const [error,setError]=useState('');
@@ -50,6 +59,23 @@ export default function GroupMerges({data,busy,save}:Props) {
         setScope(m?scopeOf(m.members[0]):'');
         setDraft(m??{code:'merge-'+crypto.randomUUID(),name:'',members:[],subjects:[]});
     }
+    function closeBulk(){
+        setPreview(undefined);
+        setRemoving(false);
+        setError('');
+    }
+    async function read(file:File){
+        closeBulk();
+        try {
+            if(file.size>1024*1024) throw Error('Choose a CSV up to 1 MB.');
+            setPreview(previewGroupMerges(await file.text(),data));
+        } catch(e){ setError(e instanceof Error?e.message:'Check the CSV.'); }
+    }
+    async function applyBulk(next:GroupMerge[]){
+        const result=await save(next);
+        if(result.ok) closeBulk();
+        else setError(result.message??'Could not save merged groups.');
+    }
     async function commit(remove=false){
         if(!draft)return;
         const next=merges.filter(m=>m.code!==draft.code);
@@ -57,14 +83,39 @@ export default function GroupMerges({data,busy,save}:Props) {
         const issue=mergeIssues({...data,groupMerges:next})[0];
         if(issue)return setError(issue);
         const result=await save(next);
-        if(result.ok)setDraft(undefined);
+        if(result.ok){setDraft(undefined);setError('');}
         else setError(result.message??'Could not save merge.');
     }
-    return <section className="rounded-xl border text-sm dark:border-slate-700">
-        <div className="flex items-center justify-between gap-3 p-4">
-            <strong>{merges.length} merged {merges.length===1?'group':'groups'}</strong>
+    return <fieldset disabled={busy} className="min-w-0 rounded-xl border text-sm dark:border-slate-700">
+        <div className="flex flex-wrap items-center gap-3 p-4">
+            <strong className="mr-auto">{merges.length} merged {merges.length===1?'group':'groups'}</strong>
+            <button className="text-red-600 disabled:opacity-50 dark:text-red-300" disabled={!merges.length}
+                onClick={()=>{closeBulk();setRemoving(true);}}>Remove all</button>
+            <input ref={upload} type="file" hidden accept=".csv" aria-label="Import merged groups CSV"
+                onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void read(file);}}/>
+            <SettingsActions label="CSV">
+                <button className={menu} onClick={()=>upload.current?.click()}>Import CSV</button>
+                <button className={menu} disabled={!merges.length} onClick={()=>download('merged-groups.csv',groupMergeCsv(merges))}>Export CSV</button>
+                <button className={menu} onClick={()=>download('merged-groups-template.csv',groupMergeCsv([]))}>Template</button>
+            </SettingsActions>
             <button className={primary} disabled={busy} onClick={()=>open()}>+ Merge groups</button>
         </div>
+        {error && !draft && !preview && !removing && <p role="alert" className="p-3 text-red-600 dark:text-red-300">{error}</p>}
+        {removing && <SettingsDeleteDialog title="Remove all merged groups?" busy={busy} onClose={closeBulk}
+            removed={[`${merges.length} class merges`]}
+            linked={['Original classes, elective groups and subjects are kept. Shared lessons return to the original classes.']}
+            blocked={protectedMerges.length?'Unassign the merged lessons in Allocations first. '+protectedMerges.map(m=>m.name).join(', '):undefined}
+            error={error} confirmLabel="Remove all" onConfirm={()=>applyBulk([])}/>}
+        {preview && <SettingsDialog title="Review merged groups" busy={busy} onClose={closeBulk}>
+            <p>{preview.preview.length-preview.updated} new · {preview.updated} replaced by name</p>
+            <ul className="my-3 max-h-72 divide-y overflow-auto dark:divide-slate-700">{preview.preview.map(m=>
+                <li key={m.code} className="py-2"><strong>{m.name}</strong>
+                    <p>{m.members.join(' + ')} · {m.subjects.join(', ')}</p>
+                </li>)}</ul>
+            {error && <p role="alert" className="text-red-600 dark:text-red-300">{error}</p>}
+            <div className="flex justify-end gap-4"><button onClick={closeBulk}>Cancel</button>
+                <button className={primary} onClick={()=>applyBulk(preview.merges)}>Confirm import</button></div>
+        </SettingsDialog>}
         {!merges.length && <p className="border-t px-4 py-6 text-center dark:border-slate-700">Teach selected electives together. Other subjects stay with each class.</p>}
         {merges.map(m=><div key={m.code} className="flex items-center gap-4 border-t p-4 dark:border-slate-700">
             <div className="min-w-0 flex-1"><strong>{m.name}</strong>
@@ -72,7 +123,7 @@ export default function GroupMerges({data,busy,save}:Props) {
                 <p className="text-xs">{m.subjects.map(c=>subjects.get(c)?.CourseSubjectName??c).join(' · ')}</p>
             </div><button className="font-semibold underline" disabled={busy} onClick={()=>open(m)}>Edit</button>
         </div>)}
-        {draft && <SettingsDialog title={existing?'Edit merged group':'Merge groups'} busy={busy} onClose={()=>setDraft(undefined)}>
+        {draft && <SettingsDialog title={existing?'Edit merged group':'Merge groups'} busy={busy} onClose={()=>{setDraft(undefined);setError('');}}>
             <fieldset disabled={busy} className="space-y-4 text-sm">
                 <label className="block">Merge name<input className={field} placeholder="Grade 10 languages" maxLength={100} value={draft.name}
                     onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
@@ -99,10 +150,10 @@ export default function GroupMerges({data,busy,save}:Props) {
                 {error && <p role="alert" className="text-red-600 dark:text-red-300">{error}</p>}
                 <div className="flex items-center gap-4">
                     {existing && !assigned && <button className="text-red-500" onClick={()=>{if(window.confirm('Return these subjects to their original classes?'))void commit(true);}}>Unmerge</button>}
-                    <button className="ml-auto" onClick={()=>setDraft(undefined)}>Cancel</button>
+                    <button className="ml-auto" onClick={()=>{setDraft(undefined);setError('');}}>Cancel</button>
                     <button disabled={!draft.name.trim()||members.length<2||!selected.length} className={primary} onClick={()=>commit()}>Save merge</button>
                 </div>
             </fieldset>
         </SettingsDialog>}
-    </section>;
+    </fieldset>;
 }

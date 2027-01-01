@@ -1,3 +1,4 @@
+import {groupMergeCsv,previewGroupMerges} from '../utils/groupMergeCsv';
 import {test,expect} from '@playwright/test';
 import {buildSync} from 'esbuild';
 import {configuredSetupYear,initialSetup2027,mergeIssues,setup2027Save,checkSetup,type SetupData} from '../utils/academicSetup2027';
@@ -79,4 +80,25 @@ test('select two groups and a shared elective block',async({page})=>{
     await expect(page.getByText('2 classes · 70 max · 2 periods')).toBeVisible();
     await page.getByText('Save merge').click();
     await expect(page.getByText('Grade 10 F1 + Grade 10 F2')).toBeVisible();
+    await page.getByText('Remove all',{exact:true}).click();
+    const dialog=page.getByRole('dialog');
+    await dialog.getByText('Cancel').click();
+    await expect(page.getByText('Languages 10')).toBeVisible();
+    await page.getByText('Remove all',{exact:true}).click();
+    await dialog.getByRole('button',{name:'Remove all'}).click();
+    await expect(page.getByText('0 merged groups')).toBeVisible();
+    await page.getByLabel('Import merged groups CSV').setInputFiles({
+        name:'merges.csv',mimeType:'text/csv',buffer:Buffer.from(groupMergeCsv(fixture().groupMerges!))});
+    await expect(dialog).toContainText('1 new');
+    await dialog.getByText('Confirm import').click();
+    await expect(page.getByText('Grade 10 F1 + Grade 10 F2')).toBeVisible();
+});
+
+test('merge CSV updates by name and protects allocated merges',()=>{
+    const data=fixture();
+    const csv=groupMergeCsv(data.groupMerges!);
+    expect(previewGroupMerges(csv,data).merges).toEqual(data.groupMerges);
+    expect(()=>previewGroupMerges(csv.replace('F1;F2','F1;UNKNOWN'),data)).toThrow();
+    data.allocations=[{Class:'M',Subject:'AF',Teacher:'A'}];
+    expect(()=>previewGroupMerges(csv.replace('F1;F2','F1;F3'),data)).toThrow(/Unassign/);
 });
