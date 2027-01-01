@@ -1,9 +1,9 @@
 import { changeKey, changeSchema, effective, impact, replacePhase, today, type Draft, type Entry, type Snapshot } from './phaseChanges';
 import { defaults, order, rulesProblem, rulesSchema, type PhaseRules } from '../utils/phaseRules';
-import { suggestAllFixes, suggestFix, blockedSlots, lessonsFor, reservations, slotLabel, timetable, type Bookings, type Lesson } from '../utils/phaseTimetable';
+import { teacherSubject, lessonSignature, suggestAllFixes, suggestFix, blockedSlots, lessonsFor, reservations, slotLabel, timetable, type Bookings, type Lesson } from '../utils/phaseTimetable';
 import type { DurableObjectStorage, Request as WorkerRequest } from '@cloudflare/workers-types';
 import { z } from 'zod';
-import { phaseTeachingSubjectCodes, phaseIncludesProgramme, phaseHeadTeachers, splitValues, isTeacherAvailable, normalizeAcademicSetup, initialSetup2027, type SetupData, type Setup2027 } from '../utils/academicSetup2027';
+import { electiveIssues, phaseTeachingSubjectCodes, phaseIncludesProgramme, phaseHeadTeachers, splitValues, isTeacherAvailable, normalizeAcademicSetup, initialSetup2027, type SetupData, type Setup2027 } from '../utils/academicSetup2027';
 import { academicAllocationModel, academicAllocationSave, allocationKey, applyAcademicAllocations } from '../utils/allocation2027';
 import { allocationLearnerCounts } from '../utils/learnerProjections';
 import { catalogueStorageKey, initialCatalogue, setupStorageKey, sharedActiveSetup, type SetupCatalogue, type SetupMetadata } from '../utils/setupCatalogue';
@@ -36,7 +36,7 @@ export function phaseData(metadata: SetupMetadata, record: Setup2027, codes: str
     const scoped: SetupData = {
         academicYear: data.academicYear, years: data.years, curricula: data.curricula, modes: data.modes, grades: data.grades,
         positions: data.positions, departments: data.departments, subjects: data.subjects.map(s => ({...s, TeamLeader: ''})),
-        phases, programmes, groups, teachers, allocations,
+        phases, programmes, groups, teachers, allocations, electiveGroups:data.electiveGroups,
     };
     return { ...active, data: scoped, phaseHead: phases.length > 0 };
 }
@@ -92,7 +92,7 @@ function distribution(data: SetupData, scoped: SetupData, stage: Stage, from: st
         const weekly = lessons.map((lesson,i)=>({...lesson,time:times[i]})).filter(l=>l.teachers.includes(code))
             .sort((a,b)=>order(a.time,b.time)).map(l=>'<tr><td style="padding:8px">'+slotLabel(l.time)+'</td><td>'+
                 escapeHtml(scoped.groups.find(g=>g.Code===l.group)!.Name)+'</td><td>'+
-                escapeHtml(scoped.subjects.find(s=>s.CourseCode===l.subject)!.CourseSubjectName)+'</td></tr>');
+                escapeHtml(scoped.subjects.find(s=>s.CourseCode===teacherSubject(l,code))!.CourseSubjectName)+'</td></tr>');
         for(const a of draft?.before.allocations??[]) if(a.Teacher===code) {
             const department=scoped.departments.find(d=>splitValues(d.Subjects).includes(a.Subject));
             if(department) for(const head of team.filter(t=>splitValues(t.HeadDepartments).includes(department.Code))) {
@@ -177,6 +177,7 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
             if(scoped.allocations.some(a=>a.Teacher===draft.change.original)) issues.push('Reassign the outgoing teacher’s remaining lessons.');
             if(!scoped.allocations.some(a=>a.Teacher===draft.change.replacement)) issues.push('Assign the nominated replacement or restart the change.');
         }
+        issues.push(...electiveIssues(scoped));
         const matrixIssues = [...issues];
         const ready = !issues.length;
         const rulesKey = draft?draftKey+':rules':baseRulesKey;
@@ -185,10 +186,10 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
         let lessons:Lesson[];
         try { lessons = lessonsFor(scoped,rules); }
         catch { return deny('Check weekly periods in Academic Setup before timetabling.',400); }
-        const signature = await digest(lessons.map(l=>[l.group,l.subject,l.teachers,l.occurrence]));
+        const signature = await digest(lessonSignature(lessons));
         const scheduleKey = draft?draftKey+':week':baseScheduleKey;
         const releasedMatches=release && release.lessons.length===lessons.length && release.lessons.every((l,i)=>
-            l.group===lessons[i].group && l.subject===lessons[i].subject && JSON.stringify(l.teachers)===JSON.stringify(lessons[i].teachers));
+            l.group===lessons[i].group && l.subject===lessons[i].subject && JSON.stringify(l.parts)===JSON.stringify(lessons[i].parts) && JSON.stringify(l.teachers)===JSON.stringify(lessons[i].teachers));
         const week:StoredWeek|undefined = !draft && release ?
             {signature:releasedMatches?signature:'',times:release.times,busy:release.busy} : await tx.get<StoredWeek>(scheduleKey);
         const generated = week?.signature === signature;
@@ -294,6 +295,8 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
                 return [{...a,Teacher:c.replacement}];
             });
             if(!transferred) return deny('Choose a replacement eligible for at least one assignment.',400);
+            const problem=electiveIssues({...scoped,allocations})[0];
+            if(problem) return deny(problem,400);
             const revised=lessonsFor({...scoped,allocations},before.rules);
             const baseline=new Map<string,number[]>();
             before.lessons.forEach((l,i)=>{
@@ -302,7 +305,7 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
             });
             const originalTimes=revised.map(l=>baseline.get(allocationKey(l.group,l.subject))?.[l.occurrence-1]??-1);
             const adjusted=timetable(revised,originalTimes,blockedSlots(revised,outside,before.rules),true);
-            const sig=await digest(revised.map(l=>[l.group,l.subject,l.teachers,l.occurrence]));
+            const sig=await digest(lessonSignature(revised));
             await tx.put(draftKey,{id:crypto.randomUUID(),change:c,before,allocations});
             await tx.put(draftKey+':week',{signature:sig,times:adjusted.times,busy:reservations(revised,adjusted.times)});
             await tx.put(draftKey+':rules',before.rules);
@@ -414,7 +417,7 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
                         groups:scoped.groups.map(g=>[g.Code,g.Name]),
                         subjects:scoped.subjects.map(s=>[s.CourseCode,s.CourseSubjectName]),
                         allocations:scoped.allocations,counts,times,rules,busy:reservations(lessons,times),
-                        lessons:lessons.map(({group,subject,teachers})=>({group,subject,teachers}))};
+                        lessons:lessons.map(({group,subject,teachers,parts})=>({group,subject,teachers,parts}))};
                     if(draft && baseReview) {
                         const history=await tx.get<Entry[]>(logKey)??[];
                         await tx.put(logKey+':'+draft.id,snapshot);

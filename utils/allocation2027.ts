@@ -1,6 +1,6 @@
 import { allocationLearnerCounts } from './learnerProjections';
 import { z } from 'zod';
-import { classSubjects, isTeacherAvailable, periodLimits, phaseIncludesProgramme, programmeAllowsMode, programmeModes, configuredSetupYear, splitValues, teacherLearnerLimit, teacherProgrammeCodes, usesScheduledPeriods, type SetupData, type SetupRow } from './academicSetup2027';
+import { classElectives, electiveCounts, electiveIssues, classSubjects, isTeacherAvailable, periodLimits, phaseIncludesProgramme, programmeAllowsMode, programmeModes, configuredSetupYear, splitValues, teacherLearnerLimit, teacherProgrammeCodes, usesScheduledPeriods, type SetupData, type SetupRow } from './academicSetup2027';
 
 export const normalized = (text = '') => text.trim().toLowerCase();
 
@@ -56,8 +56,18 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
         departments: new Set([...splitValues(row.Departments), ...splitValues(row.HeadDepartments)]),
         subjects: new Set(splitValues(row.TeachingSubjects)), limits: periodLimits(row.MaxPeriods),
         maxLearners: teacherLearnerLimit(row.MaxLearners) ?? 0, byMode: new Map<string, number>(),
-        groupCodes: new Set<string>(), learners: 0, unknownLearners: false,
+        groupLoads: new Map<string,number>(), groupCodes: new Set<string>(), learners: 0, unknownLearners: false,
     }]));
+    const splits=new Map<string,{name:string; percent:number; count?:number; parallel:string[]}>();
+    if(data.electiveGroups?.length) for(const group of data.groups) {
+        const total=learnerCounts.get(group.Code);
+        const courses=classSubjects(group,programmes.get(group.Programme));
+        for(const elective of new Set(classElectives(data,courses).values())) {
+            const counts=total===undefined ? undefined : electiveCounts(elective,total);
+            for(const {code,percent} of elective.options) splits.set(allocationKey(group.Code,code),
+                {name:elective.name,percent,count:counts?.get(code),parallel:elective.options.filter(o=>o.code!==code).map(o=>o.code)});
+        }
+    }
     const assignments = new Map<string, SetupRow[]>();
 
     for (const row of data.allocations) {
@@ -70,10 +80,12 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
         if (!teacher || !group) continue;
         const periods = usesScheduledPeriods(group.Mode) ? subjects.get(row.Subject)?.periods.get(group.Mode) ?? 0 : 0;
         teacher.byMode.set(group.Mode, (teacher.byMode.get(group.Mode) ?? 0) + periods);
-        if (!teacher.groupCodes.has(group.Code)) {
-            const count = learnerCounts.get(group.Code);
-            if (count === undefined) teacher.unknownLearners = true;
-            else teacher.learners += count;
+        const count = splits.get(key)?.count ?? learnerCounts.get(group.Code);
+        if (count === undefined) teacher.unknownLearners = true;
+        else {
+            const prior=teacher.groupLoads.get(group.Code)??0;
+            teacher.learners+=Math.max(0,count-prior);
+            teacher.groupLoads.set(group.Code,Math.max(prior,count));
         }
         teacher.groupCodes.add(group.Code);
     }
@@ -105,7 +117,9 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
                         : teacher.subjects.has(code)));
                 eligibility.set(eligibilityKey,eligible);
             }
-            return [{ key, group, learnerCount: learnerCounts.get(group.Code), programme, phases, subject: linked.row, department, periods, scheduled,
+            const elective=splits.get(key);
+            const groupCount=learnerCounts.get(group.Code);
+            return [{ key, group, groupCount, elective, learnerCount: elective?.count ?? groupCount, programme, phases, subject: linked.row, department, periods, scheduled,
                 eligible,
             }];
         });
@@ -118,8 +132,14 @@ export function allocateProgrammes(data: SetupData, model: ReturnType<typeof aca
     const current = new Map([...model.assignments.values()].map(([row]) =>
         [allocationKey(programmes.get(row.Class) ?? '', row.Subject), row.Teacher]));
     const workloads = new Map([...model.teachers].map(([code, teacher]) => [code, {
-        learners: teacher.learners, groups: new Set(teacher.groupCodes), byMode: new Map(teacher.byMode),
+        learners: teacher.learners, groups: new Map(teacher.groupLoads), byMode: new Map(teacher.byMode),
     }]));
+    const occupied=new Map<string,Set<string>>();
+    for(const slot of model.slots) if(slot.elective && slot.scheduled) {
+        const key=allocationKey(slot.group.Code,slot.elective.name);
+        if(!occupied.has(key)) occupied.set(key,new Set());
+        for(const a of model.assignments.get(slot.key)??[]) occupied.get(key)!.add(a.Teacher);
+    }
     const open = model.slots.filter(slot => visible.has(slot.key) && !model.assignments.has(slot.key))
         .sort((a, b) => a.eligible.length - b.eligible.length || b.periods - a.periods || a.key.localeCompare(b.key));
     const additions: AcademicAllocationChange[] = [];
@@ -128,7 +148,9 @@ export function allocateProgrammes(data: SetupData, model: ReturnType<typeof aca
     let overCapacity = 0;
     let missingCounts = 0;
     for (const slot of open) {
-        const { group, programme, subject, eligible, periods, scheduled } = slot;
+        const { group, programme, subject, periods, scheduled } = slot;
+        const busy=slot.elective && scheduled ? occupied.get(allocationKey(group.Code,slot.elective.name)) : undefined;
+        const eligible=busy ? slot.eligible.filter(t=>!busy.has(t.row.Code)) : slot.eligible;
         if (!eligible.length) {
             blockers.push({ key: slot.key, reason: 'No eligible teacher', evidence: [
                 '0 eligible · Check availability, phase, department, subject and mode limits for ' + group.Mode,
@@ -146,7 +168,7 @@ export function allocateProgrammes(data: SetupData, model: ReturnType<typeof aca
         const choices = eligible.flatMap(teacher => {
             if (teacher.unknownLearners) return [];
             const load = workloads.get(teacher.row.Code)!;
-            const learners = load.learners + (load.groups.has(group.Code) ? 0 : count);
+            const learners = load.learners + (Math.max(0,count-(load.groups.get(group.Code)??0)));
             const modePeriods = (load.byMode.get(group.Mode) ?? 0) + periods;
             const limit = teacher.limits.get(group.Mode) ?? 0;
             if ((scheduled && modePeriods > limit) || learners > teacher.maxLearners) return [];
@@ -160,7 +182,7 @@ export function allocateProgrammes(data: SetupData, model: ReturnType<typeof aca
             blockers.push({ key: slot.key, reason: 'Capacity blocked', evidence: eligible.map(teacher => {
                 const load = workloads.get(teacher.row.Code)!;
                 if (teacher.unknownLearners) return teacher.row.Name + ' · unknown learner total';
-                const added = load.groups.has(group.Code) ? 0 : count;
+                const added = Math.max(0,count-(load.groups.get(group.Code)??0));
                 const limit = teacher.limits.get(group.Mode) ?? 0;
                 return teacher.row.Name + ' · learners ' + load.learners + ' + ' + added + ' / ' + teacher.maxLearners +
                     (scheduled ? ' · ' + group.Mode + ' periods ' + (load.byMode.get(group.Mode) ?? 0) + ' + ' + periods + ' / ' + limit : '');
@@ -170,7 +192,8 @@ export function allocateProgrammes(data: SetupData, model: ReturnType<typeof aca
         const teacher = best.teacher.row.Code;
         additions.push({ Class: group.Code, Subject: subject.CourseCode, Teacher: teacher });
         best.load.learners = best.learners;
-        best.load.groups.add(group.Code);
+        best.load.groups.set(group.Code,Math.max(count,best.load.groups.get(group.Code)??0));
+        busy?.add(teacher);
         best.load.byMode.set(group.Mode, best.modePeriods);
         current.set(programmeSubject, teacher);
     }
@@ -195,7 +218,10 @@ export function applyAcademicAllocations(data: SetupData, changes: AcademicAlloc
     }
     const allocations = [...model.assignments.values()].flat();
     if (allocations.length > 1000) throw new Error('Keep this academic setup to 1,000 allocations or fewer.');
-    return { ...data, allocations };
+    const updated={...data,allocations};
+    const issue=electiveIssues(updated)[0];
+    if(issue) throw Error(issue);
+    return updated;
 }
 
 function canLinkSubjects(data: SetupData, programme: SetupRow) {

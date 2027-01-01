@@ -1,3 +1,4 @@
+import { ElectiveGroups } from './ElectiveGroups';
 import { WorkspaceFilters } from './WorkspaceFocus';
 import { curriculumColourKey, updateCurriculum } from '../utils/curriculumCodes';
 import DepartmentSubjectPicker from './DepartmentSubjectPicker';
@@ -1182,6 +1183,7 @@ export default function AcademicSetup2027({ teacherRequest, metadata, onPendingC
                         {stepIndex === 0 && baseTable === 'programmeRules' && <ProgrammeRules2027 data={data}
                             onApply={(next, message) => { setSaveError(''); setData(next); setStepNotice(message); setError(''); setNotice(''); }} />}
                         {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">
+                                {name === "subjects" && <ElectiveGroups data={data} busy={busy} save={electiveGroups=>save(completed,{...data,electiveGroups},data)} />}
                                 <SetupTable teacherRequest={saved ? teacherRequest : undefined} name={name} data={data} busy={busy} onSavePosition={savePosition} onSaveProgramme={saveProgramme} onSaveCurriculum={saveCurriculum} onRemoveEntry={removeEntry} onRemoveAll={removeAllRows} onImport={csv => importStep(name, csv)} validateImport={rows => validateImport(name, rows)} downloadCsv={downloadCsv}
                                     actions={name === 'programmes' || name === 'phases' || name === 'teachers' ? (
                                         <div className="space-y-3">

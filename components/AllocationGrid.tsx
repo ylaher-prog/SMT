@@ -1,3 +1,4 @@
+import { allocationKey } from '../utils/allocation2027';
 import { type CSSProperties, Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { academicAllocationModel, AcademicAllocationChange } from '../utils/allocation2027';
 import { AcademicColourLabel } from './AcademicColours';
@@ -46,19 +47,22 @@ function groupSlots(slots: Slot[]) {
     const modeTotal = (values: Map<string, number>) => modes.reduce((sum, mode) => sum + (values.get(mode) ?? 0), 0);
     const groups = new Map<string, { group: Slot['group']; programme: Slot['programme']; learnerCount?: number; cells: Map<string, Slot>; periods: number }>();
     const departments = new Map<string, { name: string; teachers: Map<string, TeacherRow> }>();
+    const counted=new Set<string>();
     const teacherCodes = new Set<string>();
     const listed = new Set<Slot['eligible']>();
     const columns = new Map<string, { name: string; department: string }>();
     for (const slot of slots) {
         const { group, programme, subject, department } = slot;
-        const row = groups.get(group.Code) ?? { group, programme, learnerCount: slot.learnerCount, cells: new Map<string, Slot>(), periods: 0 };
+        const row = groups.get(group.Code) ?? { group, programme, learnerCount: slot.groupCount, cells: new Map<string, Slot>(), periods: 0 };
         // Grade-specific course codes with the same name can share a column across groups.
         const name = subject.CourseSubjectName;
         const key = JSON.stringify([department?.Code, name]);
         const column = row.cells.has(key) ? JSON.stringify([department?.Code, name, subject.CourseCode]) : key;
         columns.set(column, { name: key === column ? name : `${name} · ${subject.CourseCode}`, department: department?.Name || 'No department' });
         row.cells.set(column, slot);
-        row.periods += slot.periods;
+        const shared=slot.elective && JSON.stringify([group.Code,slot.elective.name]);
+        if(!shared || !counted.has(shared)) row.periods += slot.periods;
+        if(shared) counted.add(shared);
         groups.set(group.Code, row);
         // The model reuses a subject's eligible list across matching groups.
         if (listed.has(slot.eligible)) continue;
@@ -91,7 +95,7 @@ function workloadDetail(teacher: Staff, slot: Slot, current: boolean) {
     const { group, scheduled, periods } = slot;
     const used = teacher.byMode.get(group.Mode) ?? 0;
     const limit = teacher.limits.get(group.Mode) ?? 0;
-    const learners = teacher.learners + (teacher.groupCodes.has(group.Code) ? 0 : slot.learnerCount ?? 0);
+    const learners = teacher.learners + (Math.max(0,(slot.learnerCount??0)-(teacher.groupLoads.get(group.Code)??0)));
     const exceeds = (scheduled && used + periods > limit) || learners > teacher.maxLearners;
     const capacity = Number.isFinite(teacher.maxLearners) ? `/${teacher.maxLearners}` : '';
     return [
@@ -114,7 +118,10 @@ function AssignmentContent({ slot, model, readOnly, busy, save, colours }: CellP
     const { group, subject } = slot;
     const [assignment, ...others] = model.assignments.get(slot.key) ?? [];
     const staff = assignment && model.teachers.get(assignment.Teacher);
-    const eligible = slot.eligible;
+    const parallel = slot.scheduled && slot.elective?.parallel;
+    const occupied = parallel && new Set(parallel.flatMap(code =>
+        (model.assignments.get(allocationKey(slot.group.Code,code)) ?? []).map(row=>row.Teacher)));
+    const eligible = occupied ? slot.eligible.filter(t=>!occupied.has(t.row.Code)) : slot.eligible;
     const valid = eligible.some(teacher => teacher.row.Code === assignment?.Teacher);
     const overloaded = staff && (staff.learners > staff.maxLearners ||
         (slot.scheduled && (staff.byMode.get(group.Mode) ?? 0) > (staff.limits.get(group.Mode) ?? 0)));
@@ -140,6 +147,9 @@ function AssignmentContent({ slot, model, readOnly, busy, save, colours }: CellP
         </div>
         <p className={`mt-1 text-center text-xs tabular-nums ${muted}`}>{slot.scheduled ?
             `${slot.periods} ${slot.periods === 1 ? 'period' : 'periods'} · ${slot.periods / 2} h` : 'No scheduled periods'}</p>
+        {slot.elective && <p className="mt-1 text-center text-xs font-medium text-indigo-800 dark:text-indigo-200">
+            {slot.elective.name} · {slot.elective.percent}%{slot.learnerCount!==undefined && ` · ${slot.learnerCount} learners`}
+        </p>}
         {others.length > 0 && <p className="text-xs">Also assigned to {others.map(row => <span className="block" key={row.Teacher}>{swatch(colours.get(row.Teacher))}{model.teachers.get(row.Teacher)?.row.Name ?? row.Teacher}</span>)}</p>}
         {warning && <p className="mt-1 text-center text-xs font-medium text-amber-800 dark:text-amber-300"
             title="Check the phase, department, teaching subjects and mode in Settings.">{warning}</p>}

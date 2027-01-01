@@ -133,6 +133,7 @@ export function createSetupRecord(name: string, source?: Setup2027, sections?: C
                 ...programme, AcademicYear: programme.AcademicYear === year ? name : programme.AcademicYear,
                 ...(copySubjects ? {} : { SubjectCodes: '', SubjectNames: '' }),
             })) : [],
+            electiveGroups: copySubjects ? data.electiveGroups : undefined,
             subjects: copySubjects ? data.subjects : [],
             departments: copy('departments') ? data.departments.map(row => copySubjects ? row : { ...row, Subjects: '' }) : [],
             groups: copy('groups') ? data.groups.map(row => copySubjects ? row : { ...row, Subjects: '' }) : [],

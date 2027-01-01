@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import type {DurableObjectStorage} from '@cloudflare/workers-types';
 import {phaseIncludesProgramme, type Setup2027, type SetupData} from '../utils/academicSetup2027';
-import {slotLabel, type Bookings, type Lesson} from '../utils/phaseTimetable';
+import {teacherSubject, slotLabel, type Bookings, type Lesson} from '../utils/phaseTimetable';
 import type {PhaseRules} from '../utils/phaseRules';
 
 const date=z.string().regex(/^\d{4}-\d\d-\d\d$/).refine(s=>{
@@ -16,7 +16,7 @@ export type Change=z.infer<typeof changeSchema>;
 export type Entry=Change & {id:string; sentAt:string; affected:string[]};
 export type Snapshot={
     allocations:SetupData['allocations']; times:number[];
-    lessons:Pick<Lesson,'teachers'|'group'|'subject'>[];
+    lessons:Pick<Lesson,'parts'|'teachers'|'group'|'subject'>[];
     rules:PhaseRules; busy:Bookings;
 };
 export type Draft={id:string; change:Change; before:Snapshot; allocations:SetupData['allocations']};
@@ -55,7 +55,7 @@ export function impact(before:Snapshot,after:Snapshot,scope:SetupData) {
             map.set(JSON.stringify([code,group,subject,time]),{teacher:code,label});
         }
         plan.allocations.forEach(a=>add(a.Teacher,a.Class,a.Subject));
-        plan.lessons.forEach((l,i)=>l.teachers.forEach(t=>add(t,l.group,l.subject,plan.times[i])));
+        plan.lessons.forEach((l,i)=>l.teachers.forEach(t=>add(t,l.group,teacherSubject(l,t),plan.times[i])));
         return map;
     }
     const old=roster(before),current=roster(after);

@@ -44,7 +44,12 @@ export interface ProgrammeRule {
     grades: { grade: string; modes: string[] }[];
 }
 
-export type SetupData = Record<CollectionName, SetupRow[]> & { programmeRules?: ProgrammeRule[]; academicYear?: string; projection?: LearnerProjection; allocationProjection?: LearnerProjection };
+const electiveSchema = z.object({
+    name: z.string().trim().min(1).max(100),
+    options: z.array(z.object({code:z.string().min(1), percent:z.number().int().positive().max(99)})).min(2).max(100),
+});
+export type ElectiveGroup = z.infer<typeof electiveSchema>;
+export type SetupData = Record<CollectionName, SetupRow[]> & { electiveGroups?: ElectiveGroup[]; programmeRules?: ProgrammeRule[]; academicYear?: string; projection?: LearnerProjection; allocationProjection?: LearnerProjection };
 export const collectionNames = Object.keys(setupCollections) as CollectionName[];
 export const emptySetup = Object.fromEntries(collectionNames.map(name => [name, []])) as unknown as SetupData;
 
@@ -62,6 +67,7 @@ export const setup2027Save = z.object({
         projection: projectionSchema.optional(),
         allocationProjection: projectionSchema.optional(),
         academicYear: z.string().trim().min(1).max(120).optional(),
+        electiveGroups: z.array(electiveSchema).max(500).optional(),
         programmeRules: z.array(z.object({
             curriculumId: z.string().min(1).max(160),
             grades: z.array(z.object({
@@ -210,7 +216,7 @@ export function removeCurriculum(data: SetupData, id: string): SetupData {
 export function clearSubjectsAndLinks(data: SetupData): SetupData {
     return {
         ...data,
-        subjects: [],
+        subjects: [], electiveGroups: [],
         programmes: data.programmes.map(row => ({ ...row, SubjectCodes: '', SubjectNames: '' })),
         groups: data.groups.map(row => ({ ...row, Subjects: '' })),
         teachers: data.teachers.map(row => ({ ...row, TeachingSubjects: '', LeadSubjects: '' })),
@@ -439,6 +445,62 @@ export function invalidPeriodEntries(value: string | undefined, modes?: Readonly
 }
 
 export type SetupIssueReporter = (collection: CollectionName, row: SetupRow, fields: string[], message: string, values?: Record<string, string[]>) => void;
+
+// Largest remainders keep the rounded class total exact. Ties follow the configured order.
+export function electiveCounts(group:ElectiveGroup,total:number) {
+    const rows=group.options.map(({code,percent})=>({code,count:Math.floor(total*percent/100),rest:total*percent%100}));
+    const extra=total-rows.reduce((sum,r)=>sum+r.count,0);
+    rows.sort((a,b)=>b.rest-a.rest);
+    return new Map(rows.map((r,i)=>[r.code,r.count+Number(i<extra)]));
+}
+
+export function classElectives(data:SetupData, codes:string[]) {
+    const links=new Map<string,ElectiveGroup>();
+    for (const group of data.electiveGroups??[]) {
+        if(group.options.every(o=>codes.includes(o.code))) {
+            for(const {code} of group.options) links.set(code,group);
+        }
+    }
+    return links;
+}
+
+export function electiveIssues(data:SetupData) {
+    const errors:string[]=[];
+    const subjects=new Map(data.subjects.map(s=>[s.CourseCode,periodLimits(s.Periods)]));
+    const used=new Set<string>();
+    const names=new Set<string>();
+    for(const group of data.electiveGroups??[]) {
+        const name=group.name.trim().toLowerCase();
+        if(!electiveSchema.safeParse(group).success || group.options.reduce((sum,o)=>sum+o.percent,0)!==100)
+            errors.push('Choose a name and at least two subjects with whole percentages totalling 100%.');
+        if(names.has(name)) errors.push('Choose a unique elective group name.');
+        names.add(name);
+        for(const {code} of group.options) {
+            if(!subjects.has(code)) errors.push('Remove the missing subject from '+group.name+' or restore '+code+'.');
+            if(used.has(code)) errors.push(code+' can only belong to one elective group.');
+            used.add(code);
+        }
+    }
+    if(errors.length || !used.size) return errors;
+    const programmes=new Map(data.programmes.map(p=>[p.Code,p]));
+    const assigned=new Map<string,Set<string>>();
+    for(const a of data.allocations) {
+        const key=JSON.stringify([a.Class,a.Subject]);
+        if(!assigned.has(key)) assigned.set(key,new Set());
+        assigned.get(key)!.add(a.Teacher);
+    }
+    for(const row of data.groups) {
+        if(!usesScheduledPeriods(row.Mode)) continue;
+        const codes=classSubjects(row,programmes.get(row.Programme));
+        for(const group of new Set(classElectives(data,codes).values())) {
+            const periods=group.options.map(o=>subjects.get(o.code)?.get(row.Mode)??0);
+            if(new Set(periods).size>1) errors.push(group.name+' · '+row.Name+' needs matching '+row.Mode+' periods ('+periods.join(' / ')+').');
+            const teachers=group.options.flatMap(o=>[...(assigned.get(JSON.stringify([row.Code,o.code]))??[])]);
+            if(new Set(teachers).size!==teachers.length) errors.push(group.name+' · '+row.Name+' needs different teachers for simultaneous subjects.');
+        }
+    }
+    return errors;
+}
 
 export function checkSetup(data: SetupData, requireRecords: boolean, report?: SetupIssueReporter) {
     const year = configuredSetupYear(data);
@@ -669,5 +731,6 @@ export function checkSetup(data: SetupData, requireRecords: boolean, report?: Se
             addIssue('allocations', row, invalidFields, `Check the class, subject, and teacher for ${row.Class} / ${row.Subject}.`);
         }
     }
+    issues.subjects.push(...electiveIssues(data));
     return issues;
 }

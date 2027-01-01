@@ -13,6 +13,7 @@ export const getSubjectPeriods = (subject: Subject, curriculumId: string, grade:
 };
 
 export const getEffectiveLearnerCount = (subject: Subject, group: ClassGroup, subjectMap: Map<string, Subject>): number => {
+    if (group.subjectLearners?.[subject.id] !== undefined) return group.subjectLearners[subject.id];
     if (subject.category === SubjectCategory.Elective && subject.electiveGroup) {
         const competingSubjects = group.subjectIds
             .map(id => subjectMap.get(id))

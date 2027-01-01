@@ -1,13 +1,21 @@
 import { choicesFor, dayOf, defaults, overlaps, startOf, unavailableAt, type PhaseRules } from './phaseRules';
 export { days, slotLabel, timeLabel } from './phaseRules';
-import { periodLimits, usesScheduledPeriods, type SetupData } from './academicSetup2027';
+import { classElectives, classSubjects, periodLimits, usesScheduledPeriods, type SetupData } from './academicSetup2027';
 
-export type Lesson = { group:string; subject:string; teachers:string[]; choices:number[]; occurrence:number };
+export type Lesson = { parts?:{subject:string; teachers:string[]}[]; group:string; subject:string; teachers:string[]; choices:number[]; occurrence:number };
+export function teacherSubject(lesson:Pick<Lesson,'subject'|'parts'>,teacher:string) {
+    return lesson.parts?.find(p=>p.teachers.includes(teacher))?.subject ?? lesson.subject;
+}
+export function lessonSignature(lessons:Lesson[]) {
+    return lessons.map(l=>[l.group,l.subject,l.teachers,l.occurrence,...(l.parts?[l.parts]:[])]);
+}
 export type Bookings = [string,number[]][];
 export type PhaseSchedule = { times:number[]; blocked:Bookings; generated:boolean; rules:PhaseRules; pinned:number[] };
 export function lessonsFor(data:SetupData,rules:PhaseRules=defaults) {
     const groups = new Map(data.groups.map(g=>[g.Code,g]));
     const subjects = new Map(data.subjects.map(s=>[s.CourseCode,periodLimits(s.Periods)]));
+    const programmes=new Map((data.programmes??[]).map(p=>[p.Code,p]));
+    const paired=new Set<string>();
     const byMode = new Map<string,number[]>();
     const rows = new Map<string,Set<string>>();
     const lessons:Lesson[] = [];
@@ -19,14 +27,25 @@ export function lessonsFor(data:SetupData,rules:PhaseRules=defaults) {
     }
     for (const [key,set] of [...rows].sort(([a],[b])=>a<b?-1:a>b?1:0)) {
         const [group,subject] = JSON.parse(key) as [string,string];
-        const mode = groups.get(group)?.Mode;
+        if(paired.has(key)) continue;
+        const row=groups.get(group);
+        const mode = row?.Mode;
         if (!mode || !usesScheduledPeriods(mode)) continue;
         const choices = byMode.get(mode) ?? choicesFor(mode,rules);
         byMode.set(mode,choices);
         const count = subjects.get(subject)?.get(mode) ?? 0;
         if (!count || count>250 || lessons.length+count>20000) throw Error('Check weekly subject periods in Academic Setup.');
-        const teachers = [...set].sort();
-        for (let occurrence=1;occurrence<=count;occurrence++) lessons.push({group,subject,teachers,choices,occurrence});
+        const elective=data.electiveGroups?.length && row ? classElectives(data,classSubjects(row,programmes.get(row.Programme))).get(subject) : undefined;
+        let parts:Lesson['parts'];
+        if(elective && elective.options.every(o=>rows.has(JSON.stringify([group,o.code])))) {
+            parts=elective.options.map(({code})=>{
+                const partKey=JSON.stringify([group,code]);
+                paired.add(partKey);
+                return {subject:code,teachers:[...rows.get(partKey)!].sort()};
+            });
+        }
+        const teachers = parts ? [...new Set(parts.flatMap(p=>p.teachers))].sort() : [...set].sort();
+        for (let occurrence=1;occurrence<=count;occurrence++) lessons.push({group,subject,teachers,choices,occurrence,...(parts?{parts}:{})});
     }
     return lessons;
 }

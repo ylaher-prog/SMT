@@ -160,6 +160,7 @@ export interface Program {
 }
 
 export interface ClassGroup {
+    subjectLearners?: Record<string,number>;
     id: string;
     name: string;
     curriculumId: string;

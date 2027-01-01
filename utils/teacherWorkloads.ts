@@ -9,7 +9,7 @@ export function calculateTeacherWorkloads(
 ): Map<string, TeacherWorkload> {
     const groupsById = new Map(classGroups.map(group => [group.id, group]));
     const subjectsById = new Map(subjects.map(subject => [subject.id, subject]));
-    const assignedGroups = new Map(teachers.map(teacher => [teacher.id, new Set<string>()]));
+    const assignedGroups = new Map(teachers.map(teacher => [teacher.id, new Map<string,number>()]));
     const workloads = new Map<string, TeacherWorkload>(teachers.map(teacher => [
         teacher.id, { totalPeriods: 0, totalLearners: 0, totalClasses: 0, periodsByMode: {} },
     ]));
@@ -24,12 +24,12 @@ export function calculateTeacherWorkloads(
         const periods = getSubjectPeriods(subject, group.curriculumId, group.grade, group.mode);
         workload.totalPeriods += periods;
         workload.periodsByMode[group.mode] = (workload.periodsByMode[group.mode] ?? 0) + periods;
-        if (!groups.has(group.id)) {
-            groups.add(group.id);
-            workload.totalClasses++;
-            if (group.learnerCountPending) workload.learnerCountPending = true;
-            else workload.totalLearners += getEffectiveLearnerCount(subject, group, subjectsById);
-        }
+        if (!groups.has(group.id)) workload.totalClasses++;
+        const prior=groups.get(group.id)??0;
+        const count=group.learnerCountPending ? 0 : getEffectiveLearnerCount(subject,group,subjectsById);
+        if(group.learnerCountPending) workload.learnerCountPending=true;
+        workload.totalLearners+=Math.max(0,count-prior);
+        groups.set(group.id,Math.max(prior,count));
     }
     return workloads;
 }

@@ -4,7 +4,7 @@ import { applyAcademicAllocations, type AcademicAllocationChange } from './alloc
 import { useEffect, useState } from 'react';
 import { AllocationRole, EmploymentStatus, SubjectCategory, type AcademicStructure, type ClassGroup, type PhaseStructure,
     type Program, type Teacher, type TeacherAllocation } from '../types';
-import { classSubjects, configuredSetupYear, periodLimits, phaseIncludesProgramme, setup2027Path, splitValues, teacherLearnerLimit } from './academicSetup2027';
+import { classElectives, electiveCounts, classSubjects, configuredSetupYear, periodLimits, phaseIncludesProgramme, setup2027Path, splitValues, teacherLearnerLimit } from './academicSetup2027';
 import { academicAllocationsChanged, academicSetupChanged, localSetupKey, readLocalCatalogue, readLocalSetup, sharedActiveSetup, type ActiveSetup } from './setupCatalogue';
 
 export function useActiveAcademicSetup(enabled: boolean) {
@@ -170,10 +170,15 @@ export function academicPortalData(active: ActiveSetup, tenantId: string, existi
     const classGroups: ClassGroup[] = data.groups.flatMap(row => {
         const programme = programmesByCode.get(row.Programme);
         if (!programme) return [];
-        return [{ id: groupId(row.Code), name: row.Name, grade: programme.Grade, mode: row.Mode,
+        const subjects=classSubjects(row,programme);
+        const subjectLearners:Record<string,number>={};
+        for(const elective of new Set(classElectives(data,subjects).values())) {
+            for(const [code,count] of electiveCounts(elective,learnerCounts.get(row.Code)??0)) subjectLearners[subjectId(code)]=count;
+        }
+        return [{ subjectLearners, id: groupId(row.Code), name: row.Name, grade: programme.Grade, mode: row.Mode,
             curriculumId: curriculumIds.get(programme.Curriculum) ?? '', learnerCount: learnerCounts.get(row.Code) ?? 0, learnerCapacity: Number(row.Learners),
             learnerCountPending: !learnerCounts.has(row.Code),
-            subjectIds: classSubjects(row, programme).map(subjectId), academicYear: year, addToTimetable: preferences.get(groupId(row.Code))?.addToTimetable ?? true,
+            subjectIds: subjects.map(subjectId), academicYear: year, addToTimetable: preferences.get(groupId(row.Code))?.addToTimetable ?? true,
             timeGridId: preferences.get(groupId(row.Code))?.timeGridId, tenantId }];
     });
     const groupIds = new Set(classGroups.map(group => group.id));

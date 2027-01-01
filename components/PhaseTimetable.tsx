@@ -42,9 +42,12 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
     const nextGap=remaining.find(i=>i>index && visible(i)) ?? remaining.find(visible)
         ?? remaining.find(i=>i>index) ?? remaining[0];
     const fix=editable && ready && current && times[index]<0 ? suggestFix(lessons,schedule,index) : [];
+    function subjectLabel(l:typeof lessons[number]) {
+        return l.parts?.map(p=>subjects.get(p.subject)).join(' / ') ?? subjects.get(l.subject);
+    }
     function label(i:number) {
         const l=lessons[i];
-        return [groups.get(l.group),subjects.get(l.subject),l.teachers.map(t=>staff.get(t)).join(', ')].join(' · ');
+        return [groups.get(l.group),subjectLabel(l),l.teachers.map(t=>staff.get(t)).join(', ')].join(' · ');
     }
     const editor = useRef<HTMLDivElement>(null);
     const [origin,setOrigin] = useState<{key:string; time:number} | null>(null);
@@ -79,8 +82,8 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
         return <button key={i} type="button" aria-pressed={i===index} disabled={busy}
             className={'mb-1 block w-full rounded-lg border-l-4 p-2 text-left text-xs '+(i===index?'border-teal-300 bg-teal-800 text-white':'border-teal-500 bg-teal-50 text-teal-950 dark:bg-teal-950 dark:text-teal-100')}
             onClick={()=>locate(i)}>
-            <strong className="block">{subjects.get(l.subject)} · {groups.get(l.group)}</strong>
-            {l.teachers.map(t=>staff.get(t)).join(', ')} · #{l.occurrence}{pinned.includes(i) && ' · Fixed'}
+            <strong className="block">{subjectLabel(l)} · {groups.get(l.group)}</strong>
+            {l.parts ? l.parts.map(p=>p.teachers.map(t=>staff.get(t)).join(', ')).join(' / ') : l.teachers.map(t=>staff.get(t)).join(', ')} · #{l.occurrence}{pinned.includes(i) && ' · Fixed'}
         </button>;
     }
     return <section className="space-y-3 rounded-xl border bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
