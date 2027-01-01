@@ -19,7 +19,10 @@ export function useDesk(account:string,setup?:string){
       if(!response.ok) throw new Error(next.error || 'Could not load records. Refresh and try again.')
       if(next.account!==account || (setup && next.setup!==setup)) throw new Error('Session changed. Refresh to continue.')
       setData(next)
-      setMessage(action?'Saved.':'')
+      const pending=next.items.find((item:DeskItem)=>item.sandboxTest && item.status==='Pending')
+      setMessage(action && 'kind' in action && action.kind==='test-aisha' && pending?.start
+        ? 'Task assigned and notification posted. Review Aisha’s request for '+pretty(pending.start)+' under Operations → Leave.'
+        : action?'Saved.':'')
       return true
     }catch(e){
       if(!action) setData(undefined)
@@ -72,7 +75,7 @@ export function Inbox({store,leave=false,admin=false}:{store:Store,leave?:boolea
     <div role="status">{message || (!data && busy?'Loading…':'')}</div>
     {data && !items.length && <p className="desk-empty">{leave?'No leave applications yet.':'No tasks or notifications yet.'}</p>}
     {items.map(item=><div className="desk-line" key={item.id}>
-      <div className="mr-auto"><small>{admin?item.name+' · '+item.code+' · ':''}{item.kind==='notice'?'Notification':item.kind==='leave'?'Leave':'Task'} · {pretty(item.created)}</small>
+      <div className="mr-auto"><small>{item.sandboxTest && <b className="text-rose-700">Sandbox test · </b>}{admin?item.name+' · '+item.code+' · ':''}{item.kind==='notice'?'Notification':item.kind==='leave'?'Leave':'Task'} · {pretty(item.created)}</small>
         <strong className="block">{item.title}</strong>
         {item.start && pretty(item.start)+' – '}{item.end && (item.start?'':'Due ')+pretty(item.end)}</div>
       <span className="desk-tag">{item.status}</span>
@@ -88,6 +91,15 @@ export function AdminDesk({account,leave}:{account:string,leave:boolean}){
   return <section className="desk-panel mb-5">
     <h2>{leave?'Teacher leave applications':'Teacher tasks and notifications'}</h2>
     <p className="mb-3 text-sm">Active academic setup · {leave?'Decisions appear in the teacher’s portal.':'Assignments and messages appear in the teacher’s portal.'}</p>
+    {!leave && store.data?.canTestAisha && store.data.account===account &&
+      <div className="desk-line flex-wrap">
+        <div className="mr-auto flex-1">
+          <strong>Sandbox testing</strong>
+          <p className="text-sm">Assign Aisha Ahmed (AA) a timetable review, send an in-app notification and create one day of pending annual leave.</p>
+        </div>
+        <button type="button" className="desk-action" disabled={store.busy}
+          onClick={()=>void store.load({kind:'test-aisha'})}>Run Aisha Test</button>
+      </div>}
     <Inbox admin leave={leave} store={store}/>
   </section>
 }
