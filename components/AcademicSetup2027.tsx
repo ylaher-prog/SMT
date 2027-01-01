@@ -86,7 +86,8 @@ async function readSavedSetup(response: Response): Promise<Setup2027> {
     return normalizeAcademicSetup(result);
 }
 
-function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramme, onSaveCurriculum, onImport, validateImport, onRemoveEntry, onRemoveAll, downloadCsv, actions }: {
+function SetupTable({ teacherRequest, name, data, busy, onChange, onSavePosition, onSaveProgramme, onSaveCurriculum, onImport, validateImport, onRemoveEntry, onRemoveAll, downloadCsv, actions }: {
+    teacherRequest?: {code?:string; consumed:()=>void};
     name: CollectionName;
     data: SetupData;
     busy: boolean;
@@ -267,6 +268,13 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramm
         setEditor({ index, row: fields,
             departmentHead: eligibleDepartmentHeads.find(teacher => splitValues(teacher.HeadDepartments).includes(row.Code))?.Code });
     }
+
+    useEffect(()=>{
+        if (name!=='teachers' || !teacherRequest || busy) return;
+        const index = data.teachers.findIndex(row=>row.Code===teacherRequest.code);
+        if (index>=0) openEditor(index,data.teachers[index]);
+        teacherRequest.consumed();
+    },[teacherRequest,name,busy]);
 
     async function openImportPreview(upload: File) {
         const request = ++importRequest.current;
@@ -724,7 +732,7 @@ function SetupTable({ name, data, busy, onChange, onSavePosition, onSaveProgramm
     );
 }
 
-export default function AcademicSetup2027({ teacherRequest, metadata, onPendingChange }: { teacherRequest?: number; metadata: SetupMetadata; onPendingChange: (pending: boolean) => void }) {
+export default function AcademicSetup2027({ teacherRequest, metadata, onPendingChange }: { teacherRequest?: {code?:string; setupId:string; consumed:()=>void}; metadata: SetupMetadata; onPendingChange: (pending: boolean) => void }) {
     const announceSave = useSaveFeedback();
     const hosted = import.meta.env.PROD;
     const storageKey = localSetupKey(metadata.id);
@@ -806,7 +814,7 @@ export default function AcademicSetup2027({ teacherRequest, metadata, onPendingC
         if (requestedStep > lastUnlocked) setRequestedStep(lastUnlocked);
     }, [requestedStep, lastUnlocked]);
 
-    const handledRequest = useRef(0);
+    const handledRequest = useRef<typeof teacherRequest>(undefined);
     useEffect(() => {
         if (saved && teacherRequest && teacherRequest !== handledRequest.current) {
             handledRequest.current = teacherRequest;
@@ -1174,7 +1182,7 @@ export default function AcademicSetup2027({ teacherRequest, metadata, onPendingC
                         {stepIndex === 0 && baseTable === 'programmeRules' && <ProgrammeRules2027 data={data}
                             onApply={(next, message) => { setSaveError(''); setData(next); setStepNotice(message); setError(''); setNotice(''); }} />}
                         {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">
-                                <SetupTable name={name} data={data} busy={busy} onSavePosition={savePosition} onSaveProgramme={saveProgramme} onSaveCurriculum={saveCurriculum} onRemoveEntry={removeEntry} onRemoveAll={removeAllRows} onImport={csv => importStep(name, csv)} validateImport={rows => validateImport(name, rows)} downloadCsv={downloadCsv}
+                                <SetupTable teacherRequest={saved ? teacherRequest : undefined} name={name} data={data} busy={busy} onSavePosition={savePosition} onSaveProgramme={saveProgramme} onSaveCurriculum={saveCurriculum} onRemoveEntry={removeEntry} onRemoveAll={removeAllRows} onImport={csv => importStep(name, csv)} validateImport={rows => validateImport(name, rows)} downloadCsv={downloadCsv}
                                     actions={name === 'programmes' || name === 'phases' || name === 'teachers' ? (
                                         <div className="space-y-3">
                                             <div className="flex flex-wrap items-center gap-2">

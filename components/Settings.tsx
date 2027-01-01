@@ -40,7 +40,7 @@ import type { useAcademicSetup } from '../utils/useAcademicSetup';
 interface SettingsProps {
   workspaceSetupId?: string;
   learnerProjections?: React.ReactNode;
-  teacherRequest?: number;
+  teacherRequest?: {code?:string; setupId:string; consumed:()=>void};
   openGrowthRequest?: number;
   onOpenPlanningAllocations?: () => void;
   teachers: Teacher[];

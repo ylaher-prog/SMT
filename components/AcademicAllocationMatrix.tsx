@@ -65,7 +65,7 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
     setup: SavedSet;
     canEdit: boolean;
     canAutoAllocate: boolean;
-    onOpenTeachers?: () => void;
+    onOpenTeachers?: (code?:string) => void;
     onOpenProjections?: () => void;
     workloadReport: ReactNode;
     onSaveProjection: (id: string, version: number, plan: LearnerProjection, confirmAllocation?: boolean) => Promise<void>;
@@ -214,7 +214,7 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
                             <div className="flex gap-4 text-xs font-semibold underline underline-offset-4">
                                 <button onClick={() => locate(key)}>Locate assignment</button>
                                 {missing ? !confirmed && onOpenProjections && <button onClick={onOpenProjections}>Review projections</button> :
-                                    onOpenTeachers && <button onClick={onOpenTeachers}>Review teacher settings</button>}
+                                    !phaseView && onOpenTeachers && <button onClick={()=>onOpenTeachers()}>Review teacher settings</button>}
                             </div>
                         </div>;
                     })}
@@ -229,7 +229,7 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
                 </WorkspaceFilters>
                 {error && !preview && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">{error}</p>}
             </section>
-            {slots.length ? <AllocationGrid slots={slots} curriculumKeys={curriculumKeys} model={model} readOnly={readOnly} busy={busy} save={save} /> :
+            {slots.length ? <AllocationGrid editTeacher={onOpenTeachers} slots={slots} curriculumKeys={curriculumKeys} model={model} readOnly={readOnly} busy={busy} save={save} /> :
                 <p className={`${surface} p-6 text-center text-sm`}>
                     {data.groups.length ? 'No group subjects match these filters.' : 'Add groups with linked subjects in Academic Setup to start allocating.'}
                 </p>}

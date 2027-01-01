@@ -1489,7 +1489,9 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await expect(matrix.getByRole('columnheader')).toHaveText(['Group', /Mathematics/, /Science/]);
   const [groupWidth, ...subjectWidths] = await matrix.getByRole("columnheader").evaluateAll(headers => headers.map(h => h.getBoundingClientRect().width));
   expect(groupWidth).toBeGreaterThan(Math.max(...subjectWidths));
-  expect(Math.max(...subjectWidths)).toBeLessThanOrEqual(151);
+  expect(Math.max(...subjectWidths)).toBeLessThanOrEqual(123);
+  await expect(matrix.getByText('Grade 5', { exact: true })).toBeVisible();
+  await expect(matrix.getByText('Grade 6', { exact: true })).toBeVisible();
   await expect(matrix.getByRole('rowheader')).toHaveCount(6);
   const side = page.getByRole('table', { name: 'Eligible teachers' });
   const filter = (name: string) => page.getByRole('combobox', { name, exact: true });
@@ -1679,6 +1681,10 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await page.keyboard.press('Escape');
   await button('Allocations').click();
   await expect(science).toHaveText('Devon');
+  await side.getByRole('button', { name: 'Devon', exact: true }).click();
+  const editTeacher = page.getByRole('dialog', { name: /Edit teacher/i });
+  await expect(editTeacher).toBeVisible();
+  await expect.poll(() => editTeacher.locator('input').evaluateAll(inputs=>inputs.map(input=>(input as HTMLInputElement).value))).toContain('Devon');
 });
 
 test('selects the next academic setup after importing new historic learner counts', async ({ page }) => {

@@ -5,7 +5,7 @@ import type {PhaseRules} from '../utils/phaseRules';
 import PhaseTimetable from './PhaseTimetable';
 import type {LessonMove,PhaseSchedule} from '../utils/phaseTimetable';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { setup2027Path, splitValues, type SetupData } from '../utils/academicSetup2027';
+import { phaseTeachingSubjectCodes, setup2027Path, splitValues, type SetupData } from '../utils/academicSetup2027';
 import { academicSetupChanged, type ActiveSetup } from '../utils/setupCatalogue';
 import { academicAllocationModel, type AcademicAllocationChange } from '../utils/allocation2027';
 import AcademicAllocationMatrix from './AcademicAllocationMatrix';
@@ -15,7 +15,7 @@ type Workspace = ChangesView & {
     phases: {code:string; name:string; pending:boolean}[];
     counts: [string,number][]; schedule: PhaseSchedule; ready:boolean;
     admin:boolean; editable:boolean; changed:boolean; mailReady:boolean;
-    outstanding:{open:string[]; invalid:string[]}; matrixIssues:string[]; open:number; issues:string[]; stage:'tentative'|'final'|'change';
+    editableTeachers:string[]; outstanding:{open:string[]; invalid:string[]}; matrixIssues:string[]; open:number; issues:string[]; stage:'tentative'|'final'|'change';
     review: {revision:number;status:'draft'|'pending'|'approved'|'returned'|'sending'|'sent';
         note?:string; requestedAt?:string; reviewedAt?:string; sentAt?:string};
 };
@@ -37,7 +37,41 @@ function Workloads({view}:{view:Workspace}) {
     </div>;
 }
 
-export default function PhaseWorkspace({id}:{id:string}) {
+type TeacherEdit = {code:string; subjects:string[]};
+function PhaseSubjects({view,code,busy,error,close,save}:{
+    view:Workspace; code:string; busy:boolean; error:string; close:()=>void; save:(edit:TeacherEdit)=>void;
+}) {
+    const ref=useRef<HTMLDialogElement>(null);
+    const data=view.setup.data;
+    const teacher=data.teachers.find(t=>t.Code===code);
+    const [version]=useState(view.setup.version);
+    const [subjects,setSubjects]=useState(()=>splitValues(teacher?.TeachingSubjects));
+    const allowed=phaseTeachingSubjectCodes(data.phases[0].Code,data);
+    const editable=view.editable && view.stage!=='change' && view.editableTeachers.includes(code);
+    useEffect(()=>{ref.current?.showModal();},[]);
+    if (!teacher) return null;
+    return <dialog ref={ref} aria-label="Teacher subjects" onCancel={e=>{e.preventDefault();if(!busy)close();}}
+        className="m-auto w-[min(94vw,30rem)] space-y-3 rounded-xl p-5 text-sm shadow-xl backdrop:bg-slate-950/50 dark:bg-slate-900 dark:text-white">
+        <h2 className="text-lg font-semibold">{teacher.Name} · Teaching subjects</h2>
+        <p>{editable?'Leave empty to use department eligibility.':'Subject changes require SMT or an editable phase plan.'}</p>
+        <fieldset disabled={!editable || busy} className="max-h-[45vh] overflow-auto">
+            {data.subjects.filter(s=>allowed.has(s.CourseCode)).map(s=><label key={s.CourseCode} className="flex items-center gap-2 py-2">
+                <input type="checkbox" checked={subjects.includes(s.CourseCode)}
+                    onChange={e=>setSubjects(e.target.checked?[...subjects,s.CourseCode]:subjects.filter(c=>c!==s.CourseCode))}/>
+                {s.CourseSubjectName} · {s.CourseCode}
+            </label>)}
+        </fieldset>
+        {version!==view.setup.version && <p role="alert">Setup changed. Reopen this teacher.</p>}
+        {error && <p role="alert">{error}</p>}
+        <div className="flex justify-end gap-2">
+            <button className={button} disabled={busy} onClick={close}>Close</button>
+            {editable && <button className={primary} disabled={busy || version!==view.setup.version} onClick={()=>save({code,subjects})}>Save subjects</button>}
+        </div>
+    </dialog>;
+}
+
+export default function PhaseWorkspace({id,openTeacher}:{id:string; openTeacher?:(code?:string)=>void}) {
+    const [teacherCode,setTeacherCode]=useState<string>();
     const [view,setView] = useState<Workspace>();
     const [busy,setBusy] = useState(false);
     const [error,setError] = useState('');
@@ -77,7 +111,7 @@ export default function PhaseWorkspace({id}:{id:string}) {
         selectStep(previous => Math.min(previous, unlocked));
         if (!unlocked) setEditing(false);
     }, [unlocked]);
-    async function act(action:string,changes?:AcademicAllocationChange[],lesson?:number,slot?:number,rules?:PhaseRules,change?:Change,fix?:LessonMove[]) {
+    async function act(action:string,changes?:AcademicAllocationChange[],lesson?:number,slot?:number,rules?:PhaseRules,change?:Change,fix?:LessonMove[],teacherEdit?:TeacherEdit) {
         if (!view || saving.current) throw Error('Wait for the current save.');
         saving.current=true;
         setOutcome('');
@@ -86,10 +120,11 @@ export default function PhaseWorkspace({id}:{id:string}) {
         setError('');
         try {
             const res = await fetch(endpoint(id,phase),{method:'PUT',headers:{'Content-Type':'application/json'},
-                body:JSON.stringify({action,fix,change,changes,lesson,slot,rules,stage:view.stage,revision:view.review.revision,version:view.setup.version,
+                body:JSON.stringify({action,teacherEdit,fix,change,changes,lesson,slot,rules,stage:view.stage,revision:view.review.revision,version:view.setup.version,
                     note:view.admin ? note : undefined})});
             const result = await res.json();
             if (!res.ok) throw Error(result.error || 'Unable to complete this action.');
+            if(action==='teacherSubjects') setTeacherCode(undefined);
             if(action==='startFinal' || action==='startChange' || action==='cancelChange' || (action==='send' && view.stage!=='tentative')) selectStep(0);
             if(action==='configure') {
                 setEditing(false);
@@ -133,6 +168,9 @@ export default function PhaseWorkspace({id}:{id:string}) {
     const blockers = current === 0 ? view.matrixIssues : showWeek ? issues.slice(view.matrixIssues.length) : [];
     const stamp = (isFinal && status==='sent' && [...view.history].reverse().find(h=>h.start<=view.asOf&&h.end>=view.asOf)?.sentAt) || review.sentAt || review.reviewedAt || review.requestedAt;
     return <div className="space-y-4">
+        {teacherCode && <PhaseSubjects view={view} code={teacherCode} busy={busy} error={error}
+            close={()=>{setTeacherCode(undefined);setError('');}}
+            save={edit=>void act('teacherSubjects',undefined,undefined,undefined,undefined,undefined,undefined,edit)}/>}
         <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900">
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -204,7 +242,7 @@ export default function PhaseWorkspace({id}:{id:string}) {
             editable={view.editable} generated={view.schedule.generated} busy={busy} cancel={()=>setEditing(false)}
             save={rules=>void act('configure',undefined,undefined,undefined,rules)}/></div> : showWeek ? <div key={phase+stage}><PhaseTimetable revision={review.revision} data={setup.data} schedule={view.schedule} editable={view.editable} busy={busy}
             ready={view.ready} change={(action,lesson,slot,fix)=>void act(action,undefined,lesson,slot,undefined,undefined,fix)} /></div> :
-        current===0 && <div key={phase + stage}><AcademicAllocationMatrix setup={setup} phaseView={view} canEdit={view.editable && !busy} canAutoAllocate={view.editable}
+        current===0 && <div key={phase + stage}><AcademicAllocationMatrix onOpenTeachers={openTeacher ?? (code=>{setError('');setTeacherCode(code);})} setup={setup} phaseView={view} canEdit={view.editable && !busy} canAutoAllocate={view.editable}
             workloadReport={<Workloads view={view}/>} onSave={(_,__,changes) => act('save',changes)}
             onSaveProjection={async () => { throw Error('Use the phase approval workflow.'); }} /></div>}
     </div>;

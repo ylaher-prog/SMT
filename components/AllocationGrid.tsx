@@ -45,6 +45,7 @@ function groupSlots(slots: Slot[]) {
     const groups = new Map<string, { group: Slot['group']; programme: Slot['programme']; learnerCount?: number; cells: Map<string, Slot>; periods: number }>();
     const departments = new Map<string, { name: string; teachers: Map<string, TeacherRow> }>();
     const teacherCodes = new Set<string>();
+    const listed = new Set<Slot['eligible']>();
     const columns = new Map<string, { name: string; department: string }>();
     for (const slot of slots) {
         const { group, programme, subject, department } = slot;
@@ -57,6 +58,9 @@ function groupSlots(slots: Slot[]) {
         row.cells.set(column, slot);
         row.periods += slot.periods;
         groups.set(group.Code, row);
+        // The model reuses a subject's eligible list across matching groups.
+        if (listed.has(slot.eligible)) continue;
+        listed.add(slot.eligible);
         const code = department?.Code ?? '__unassigned__';
         const section = departments.get(code) ?? { name: department?.Name || 'No department', teachers: new Map<string, TeacherRow>() };
         departments.set(code, section);
@@ -171,7 +175,8 @@ type Sort = { label: string; mode?: string; ascending: boolean };
 const metric = `${divider} whitespace-nowrap px-2 py-2 text-center`;
 const overLimit = 'font-semibold text-red-700 dark:text-red-300';
 
-function TeacherTable({ departments, count, modes }: {
+function TeacherTable({ departments, count, modes, editTeacher }: {
+    editTeacher?: (code:string)=>void;
     departments: ReturnType<typeof groupSlots>['departments'];
     count: number;
     modes: string[];
@@ -253,7 +258,9 @@ function TeacherTable({ departments, count, modes }: {
                         const overloaded = modes.some(mode => (staff.byMode.get(mode) ?? 0) > (staff.limits.get(mode) ?? 0));
                         return <tr key={Code} className="group hover:bg-slate-50 dark:hover:bg-slate-800">
                             <th scope="row" title={`Eligible for ${[...subjects].sort().join(', ')}`} className={`${divider} sticky left-0 z-[1] bg-white px-3 py-2 text-left font-medium group-hover:bg-slate-50 dark:bg-slate-900 dark:group-hover:bg-slate-800`}>
-                                <span className="block max-w-[12rem] [overflow-wrap:anywhere]">{Name}</span>
+                                {editTeacher ? <button type="button" title="Edit teacher" onClick={()=>editTeacher(Code)}
+                                    className="block max-w-[12rem] text-left text-teal-800 underline decoration-teal-500/50 underline-offset-2 hover:decoration-current dark:text-teal-200 [overflow-wrap:anywhere]">{Name}</button>
+                                    : <span className="block max-w-[12rem] [overflow-wrap:anywhere]">{Name}</span>}
                                 <span className={`block max-w-[9rem] truncate text-xs font-normal ${muted}`}>{Code}</span>
                             </th>
                             {totals && modes.map(mode => {
@@ -293,15 +300,21 @@ function TeacherTable({ departments, count, modes }: {
     </aside>;
 }
 
-export default function AllocationGrid({ slots, curriculumKeys, ...props }: CellProps & {
+export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...props }: CellProps & {
     slots: Slot[];
     curriculumKeys: Map<string, string>;
+    editTeacher?: (code:string)=>void;
 }) {
     const { columns, groups, departments, teacherCount, modes } = useMemo(() => groupSlots(slots), [slots]);
     const [expanded, setExpanded] = useState(false);
-    const subjectWidth = 136;
-    // Give spare width to the group first, then allow up to 14px extra per subject.
-    const groupWidth = `min(45cqw, clamp(21rem, 100cqw - ${columns.length * subjectWidth}px, 26rem))`;
+    const subjectWidth = 122;
+    const subjectsWidth = columns.length * subjectWidth;
+    const groupWidth = `max(min(24rem, 48cqw), 100cqw - ${subjectsWidth}px)`;
+    const gradeCounts = useMemo(() => {
+        const counts = new Map<string,number>();
+        for (const {programme} of groups) counts.set(programme.Grade,(counts.get(programme.Grade) ?? 0)+1);
+        return counts;
+    }, [groups]);
     const { viewport, updateScroll, controls } = useTableScroll('subjects', subjectWidth, columns.length);
     return <div className={`grid min-w-0 items-start gap-4 ${expanded ? '' : 'lg:grid-cols-[minmax(0,1fr)_clamp(26rem,44vw,54rem)]'}`}>
         <section className={panel}>
@@ -315,15 +328,24 @@ export default function AllocationGrid({ slots, curriculumKeys, ...props }: Cell
             </div>
             <div ref={viewport} onScroll={updateScroll} tabIndex={0} className="max-h-[var(--workspace-table-height,max(19rem,calc(100dvh-24rem)))] overflow-auto [container-type:inline-size]">
                 <table aria-label="Group subject assignments" className="table-fixed border-separate border-spacing-0 text-sm"
-                    style={{ width: `clamp(${groupWidth} + ${columns.length * subjectWidth}px, 100%, ${groupWidth} + ${columns.length * (subjectWidth+14)}px)` }}>
+                    style={{ width: `calc(${groupWidth} + ${subjectsWidth}px)` }}>
                     <thead><tr>
                         <th scope="col" style={{width:groupWidth}} className={`${heading} left-0 z-20 border-r border-r-slate-600 pl-3 text-sm`}>Group</th>
-                        {columns.map(([key, column]) => <th key={key} scope="col" className={`${heading} border-r border-r-slate-600 [overflow-wrap:anywhere]`}>
-                            <span className="block text-[13px] leading-4">{column.name}</span>
+                        {columns.map(([key, column]) => <th key={key} scope="col" className={`${heading} border-r border-r-slate-600 !px-1.5 [overflow-wrap:anywhere]`}>
+                            <span className="block text-xs leading-4">{column.name}</span>
                             <span title={column.department} className="mt-0.5 block truncate font-normal text-slate-300">{column.department}</span>
                         </th>)}
                     </tr></thead>
-                    <tbody>{groups.map(({ group, programme, cells, periods, learnerCount }) => <tr className="hover:bg-slate-50 dark:hover:bg-slate-800" key={group.Code}>
+                    <tbody>{groups.map(({ group, programme, cells, periods, learnerCount }, i) => <Fragment key={group.Code}>
+                        {gradeCounts.size>1 && groups[i-1]?.programme.Grade!==programme.Grade && <tr>
+                            <td colSpan={columns.length+1} className="border-y border-teal-200 bg-teal-50 py-1 text-xs text-teal-950 dark:border-teal-800 dark:bg-teal-950 dark:text-teal-100">
+                                <span className="sticky left-3 inline-flex items-center gap-2">
+                                    <strong>Grade {programme.Grade}</strong>
+                                    <span>{gradeCounts.get(programme.Grade)} {gradeCounts.get(programme.Grade)===1?'group':'groups'}</span>
+                                </span>
+                            </td>
+                        </tr>}
+                        <tr className="hover:bg-slate-50 dark:hover:bg-slate-800">
                         <th scope="row" className={`${divider} sticky left-0 z-[1] border-r bg-slate-50 px-3 py-2 shadow-[3px_0_5px_-3px_rgba(0,0,0,0.3)] text-left font-normal dark:bg-slate-800`}>
                             <p className="font-bold leading-tight [overflow-wrap:anywhere]" title={programme.ProgramName}>{group.Name}</p>
                             <div className={`mt-1 flex flex-wrap items-center gap-1 text-xs ${muted}`}>
@@ -342,10 +364,10 @@ export default function AllocationGrid({ slots, curriculumKeys, ...props }: Cell
                                     <span aria-label="Not applicable">—</span>
                                 </td>;
                         })}
-                    </tr>)}</tbody>
+                    </tr></Fragment>)}</tbody>
                 </table>
             </div>
         </section>
-        <TeacherTable departments={departments} count={teacherCount} modes={modes} />
+        <TeacherTable editTeacher={editTeacher} departments={departments} count={teacherCount} modes={modes} />
     </div>;
 }

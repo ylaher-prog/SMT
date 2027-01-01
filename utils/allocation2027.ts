@@ -78,6 +78,9 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
         teacher.groupCodes.add(group.Code);
     }
 
+    // Groups on the same programme, subject and mode share the eligibility rules.
+    const available = [...teachers.values()].filter(t => isTeacherAvailable(t.row));
+    const eligibility = new Map<string, typeof available>();
     const slots = data.groups.flatMap(group => {
         const programme = programmes.get(group.Programme);
         if (!programme) return [];
@@ -92,12 +95,18 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
             // Keep older assignments visible so they can still be reviewed or removed.
             if ((!modeAllowed || (scheduled && !periods)) && !assignments.has(key)) return [];
             const department = departmentBySubject.get(code);
-            return [{ key, group, learnerCount: learnerCounts.get(group.Code), programme, phases, subject: linked.row, department, periods, scheduled,
-                eligible: [...teachers.values()].filter(teacher => modeAllowed && isTeacherAvailable(teacher.row) &&
+            const eligibilityKey = JSON.stringify([programme.Code,code,group.Mode]);
+            let eligible = eligibility.get(eligibilityKey);
+            if (!eligible) {
+                eligible = available.filter(teacher => modeAllowed &&
                     teacher.programmes.has(programme.Code) &&
                     (!scheduled || (periods > 0 && (teacher.limits.get(group.Mode) ?? 0) > 0)) &&
                     (department ? teacher.departments.has(department.Code) && (!teacher.subjects.size || teacher.subjects.has(code))
-                        : teacher.subjects.has(code))),
+                        : teacher.subjects.has(code)));
+                eligibility.set(eligibilityKey,eligible);
+            }
+            return [{ key, group, learnerCount: learnerCounts.get(group.Code), programme, phases, subject: linked.row, department, periods, scheduled,
+                eligible,
             }];
         });
     });

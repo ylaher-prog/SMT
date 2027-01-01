@@ -144,7 +144,7 @@ function Management({ sandboxIdentity }: { sandboxIdentity?: SandboxIdentity }) 
             settingsYearFromUrl() ? 'settings' : 'dashboard');
     const [settingsVisited, setSettingsVisited] = useState(() => Boolean(settingsYearFromUrl()));
     const [showAllPhases, setShowAllPhases] = useState(false);
-    const [teacherRequest, setTeacherRequest] = useState(0);
+    const [teacherRequest, setTeacherRequest] = useState<{code?:string; setupId:string; consumed:()=>void}>();
     const [openGrowthRequest, setOpenGrowthRequest] = useState(0);
     const [settingsEntryYear, setSettingsEntryYear] = useState<'2026' | '2027'>(() => settingsYearFromUrl() ?? '2027');
     useEffect(() => {
@@ -561,6 +561,13 @@ function Management({ sandboxIdentity }: { sandboxIdentity?: SandboxIdentity }) 
         ? [currentUser, ...teachers.filter(teacher => teacher.id !== currentUser.id)]
         : allTeachers;
 
+    const openTeacher = usesAcademicSetup && canManageSandbox && hasPermission(permissions, 'view:settings') && hasPermission(permissions, 'edit:settings-base') && activeSetup ? (code?:string) => {
+        setSettingsEntryYear('2027');
+        setSettingsVisited(true);
+        setOpenGrowthRequest(0);
+        setTeacherRequest({code,setupId:activeSetup.metadata.id,consumed:()=>setTeacherRequest(undefined)});
+        setActivePage('settings');
+    } : undefined;
     const renderPage = () => {
         switch (activePage) {
             case 'dashboard':
@@ -586,21 +593,15 @@ function Management({ sandboxIdentity }: { sandboxIdentity?: SandboxIdentity }) 
                     {isHostedSandbox && canManageSandbox && <button className="mb-3 rounded-lg border px-3 py-2 text-sm font-semibold"
                         onClick={() => setShowAllPhases(value => !value)}>{showAllPhases ? 'Back to SMT reviews' : 'All phases and planning tools'}</button>}
                     {isHostedSandbox && !(canManageSandbox && showAllPhases) ?
-                    <PhaseWorkspace key={activeSetup.metadata.id} id={activeSetup.metadata.id} /> :
+                    <PhaseWorkspace openTeacher={openTeacher} key={activeSetup.metadata.id} id={activeSetup.metadata.id} /> :
                     <AcademicAllocationMatrix key={activeSetup.metadata.id}
                     setup={{ ...activeSetup, data: activeSetup.data }} canEdit={canManageSandbox && hasPermission(permissions, 'edit:allocations')}
                     canAutoAllocate={hasPermission(permissions, 'auto:allocations')}
-                    onOpenTeachers={usesAcademicSetup && canManageSandbox && hasPermission(permissions, 'view:settings') && hasPermission(permissions, 'edit:settings-base') ? () => {
-                        setSettingsEntryYear('2027');
-                        setSettingsVisited(true);
-                        setOpenGrowthRequest(0);
-                        setTeacherRequest(value => value + 1);
-                        setActivePage('settings');
-                    } : undefined}
+                    onOpenTeachers={openTeacher}
                     onOpenProjections={usesAcademicSetup && hasPermission(permissions, 'view:settings') ? () => {
                         setSettingsEntryYear('2027');
                         setSettingsVisited(true);
-                        setTeacherRequest(0);
+                        setTeacherRequest(undefined);
                         setOpenGrowthRequest(value => value + 1);
                         setActivePage('settings');
                     } : undefined}

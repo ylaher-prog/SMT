@@ -45,6 +45,15 @@ test('phase access, independent review and separate distribution gates', async (
     expect((await send('head','',0,'tentative','B')).status).toBe(403);
     expect((await send('teacher')).status).toBe(403);
     expect((await send('head','save',0,'tentative','A',{changes:[{Class:'C',Subject:'M',Teacher:'other'}]})).status).toBe(403);
+    const editSubjects=(code:string,subjects:string[])=>send('head','teacherSubjects',0,'tentative','A',{teacherEdit:{code,subjects}});
+    const initial=new Map(db);
+    expect((await editSubjects('other',['M'])).status).toBe(403);
+    expect((await editSubjects('teacher',['M'])).status).toBe(403);
+    expect((await editSubjects('sh',['outside'])).status).toBe(403);
+    expect((await editSubjects('sh',['M'])).status).toBe(200);
+    expect((await (await send('head')).json()).setup.data.teachers[2].TeachingSubjects).toBe('M');
+    db.clear();
+    initial.forEach((value,key)=>db.set(key,value));
     const original = globalThis.fetch;
     const batches: string[] = [];
     globalThis.fetch = async (_,init) => {
