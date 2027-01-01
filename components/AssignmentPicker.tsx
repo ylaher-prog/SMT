@@ -74,7 +74,7 @@ export default function AssignmentPicker({ value, title, label, colour, disabled
         <button ref={trigger} type="button" role="combobox" aria-label={label} aria-expanded={open}
             aria-controls={open ? id : undefined} aria-activedescendant={open ? `${id}-${active}` : undefined}
             disabled={disabled} onClick={() => open ? setActive(null) : show()} onBlur={() => setActive(null)}
-            className={`flex min-h-9 w-full items-center gap-1 rounded-md border px-2 py-1.5 text-left text-sm font-medium hover:border-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:cursor-wait ${colour}`}
+            className={`flex min-h-8 w-full items-center gap-1 rounded-md border px-1.5 py-1.5 text-left text-[13px] leading-4 font-medium hover:border-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:cursor-wait ${colour}`}
             onKeyDown={event => {
                 if (!open || active === null) {
                     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -102,7 +102,7 @@ export default function AssignmentPicker({ value, title, label, colour, disabled
                 event.preventDefault();
             }}>
             <span className="min-w-0 grow break-words">{title}</span>
-            <ChevronDownIcon aria-hidden="true" className="h-4 w-4 shrink-0" />
+            <ChevronDownIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
         </button>
         {open && createPortal(<div role="listbox" id={id} ref={menu} aria-label={label} onMouseDown={event => event.preventDefault()}
             className="fixed z-[100] overflow-y-auto overscroll-contain rounded-lg border border-slate-300 bg-white p-1 text-sm text-slate-900 shadow-md dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">

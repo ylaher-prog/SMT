@@ -1487,6 +1487,9 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await expect(page.getByRole('rowheader', { name: /Grade 5A/ })).toContainText('50 projected · 50 max');
   const matrix = page.getByRole('table', { name: 'Group subject assignments' });
   await expect(matrix.getByRole('columnheader')).toHaveText(['Group', /Mathematics/, /Science/]);
+  const [groupWidth, ...subjectWidths] = await matrix.getByRole("columnheader").evaluateAll(headers => headers.map(h => h.getBoundingClientRect().width));
+  expect(groupWidth).toBeGreaterThan(Math.max(...subjectWidths));
+  expect(Math.max(...subjectWidths)).toBeLessThanOrEqual(151);
   await expect(matrix.getByRole('rowheader')).toHaveCount(6);
   const side = page.getByRole('table', { name: 'Eligible teachers' });
   const filter = (name: string) => page.getByRole('combobox', { name, exact: true });

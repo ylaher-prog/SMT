@@ -29,7 +29,7 @@ function teacherColour(code: string) {
     return palette[hash % palette.length];
 }
 
-const heading = 'sticky top-0 z-10 border-b border-slate-200 bg-brand-navy px-3 py-3 text-left text-xs font-semibold text-white dark:border-slate-700';
+const heading = 'sticky top-0 z-10 border-b border-slate-200 bg-brand-navy px-2 py-2 text-left text-xs font-semibold text-white dark:border-slate-700';
 const divider = 'border-b border-slate-200 dark:border-slate-700';
 const muted = 'text-slate-600 dark:text-slate-300';
 const panel = 'min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900';
@@ -129,7 +129,7 @@ function AssignmentContent({ slot, model, readOnly, busy, save }: CellProps & { 
                 })),
             ]}
             onChange={Teacher => void save([{ Class: group.Code, Subject: subject.CourseCode, Teacher }])}
-        /> : <div className={`min-h-9 break-words rounded-md border px-2 py-1.5 text-sm font-medium ${colour}`}>{title}</div>}
+        /> : <div className={`min-h-8 break-words rounded-md border px-1.5 py-1.5 text-[13px] leading-4 font-medium ${colour}`}>{title}</div>}
         <p className={`mt-1 text-center text-xs tabular-nums ${muted}`}>{slot.scheduled ?
             `${slot.periods} ${slot.periods === 1 ? 'period' : 'periods'} · ${slot.periods / 2} h` : 'No scheduled periods'}</p>
         {others.length > 0 && <p className="text-xs">Also assigned to {others.map(row => model.teachers.get(row.Teacher)?.row.Name ?? row.Teacher).join(', ')}</p>}
@@ -299,7 +299,10 @@ export default function AllocationGrid({ slots, curriculumKeys, ...props }: Cell
 }) {
     const { columns, groups, departments, teacherCount, modes } = useMemo(() => groupSlots(slots), [slots]);
     const [expanded, setExpanded] = useState(false);
-    const { viewport, updateScroll, controls } = useTableScroll('subjects', 168, columns.length);
+    const subjectWidth = 136;
+    // Give spare width to the group first, then allow up to 14px extra per subject.
+    const groupWidth = `min(45cqw, clamp(21rem, 100cqw - ${columns.length * subjectWidth}px, 26rem))`;
+    const { viewport, updateScroll, controls } = useTableScroll('subjects', subjectWidth, columns.length);
     return <div className={`grid min-w-0 items-start gap-4 ${expanded ? '' : 'lg:grid-cols-[minmax(0,1fr)_clamp(26rem,44vw,54rem)]'}`}>
         <section className={panel}>
             <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-2">
@@ -310,28 +313,29 @@ export default function AllocationGrid({ slots, curriculumKeys, ...props }: Cell
                     {controls}
                 </div>
             </div>
-            <div ref={viewport} onScroll={updateScroll} tabIndex={0} className="max-h-[var(--workspace-table-height,max(19rem,calc(100dvh-24rem)))] overflow-auto [--group-width:8.5rem] sm:[--group-width:11rem]">
-                <table aria-label="Group subject assignments" className="w-full table-fixed border-separate border-spacing-0 text-sm"
-                    style={{ minWidth: `calc(var(--group-width) + ${columns.length * 168}px)` }}>
+            <div ref={viewport} onScroll={updateScroll} tabIndex={0} className="max-h-[var(--workspace-table-height,max(19rem,calc(100dvh-24rem)))] overflow-auto [container-type:inline-size]">
+                <table aria-label="Group subject assignments" className="table-fixed border-separate border-spacing-0 text-sm"
+                    style={{ width: `clamp(${groupWidth} + ${columns.length * subjectWidth}px, 100%, ${groupWidth} + ${columns.length * (subjectWidth+14)}px)` }}>
                     <thead><tr>
-                        <th scope="col" className={`${heading} left-0 z-20 w-[var(--group-width)] border-r border-r-slate-600 text-sm`}>Group</th>
+                        <th scope="col" style={{width:groupWidth}} className={`${heading} left-0 z-20 border-r border-r-slate-600 pl-3 text-sm`}>Group</th>
                         {columns.map(([key, column]) => <th key={key} scope="col" className={`${heading} border-r border-r-slate-600 [overflow-wrap:anywhere]`}>
-                            <span className="block text-sm">{column.name}</span>
-                            <span className="mt-0.5 block font-normal text-slate-300">{column.department}</span>
+                            <span className="block text-[13px] leading-4">{column.name}</span>
+                            <span title={column.department} className="mt-0.5 block truncate font-normal text-slate-300">{column.department}</span>
                         </th>)}
                     </tr></thead>
                     <tbody>{groups.map(({ group, programme, cells, periods, learnerCount }) => <tr className="hover:bg-slate-50 dark:hover:bg-slate-800" key={group.Code}>
-                        <th scope="row" className={`${divider} sticky left-0 z-[1] border-r bg-slate-50 px-3 py-2 text-left font-normal dark:bg-slate-800`}>
-                            <p className="font-semibold [overflow-wrap:anywhere]" title={programme.ProgramName}>{group.Name}</p>
+                        <th scope="row" className={`${divider} sticky left-0 z-[1] border-r bg-slate-50 px-3 py-2 shadow-[3px_0_5px_-3px_rgba(0,0,0,0.3)] text-left font-normal dark:bg-slate-800`}>
+                            <p className="font-bold leading-tight [overflow-wrap:anywhere]" title={programme.ProgramName}>{group.Name}</p>
                             <div className={`mt-1 flex flex-wrap items-center gap-1 text-xs ${muted}`}>
-                                <span className="after:ml-1 after:content-['·']"><AcademicColourLabel kind="curriculum" value={curriculumKeys.get(programme.Curriculum) ?? programme.Curriculum}>{programme.Curriculum}</AcademicColourLabel></span>
-                                <span><AcademicColourLabel kind="mode" value={group.Mode}>{group.Mode}</AcademicColourLabel></span>
+                                <span className="min-w-0 max-w-full"><AcademicColourLabel kind="curriculum" value={curriculumKeys.get(programme.Curriculum) ?? programme.Curriculum}>{programme.Curriculum}</AcademicColourLabel></span>
+                                <span aria-hidden="true">·</span>
+                                <span className="min-w-0 max-w-full"><AcademicColourLabel kind="mode" value={group.Mode}>{group.Mode}</AcademicColourLabel></span>
                             </div>
                             <p className={`mt-1 text-xs tabular-nums ${muted}`}>{learnerCount === undefined ? 'Learner count pending' : `${learnerCount} projected`} · {group.Learners} max · {periods} periods</p>
                         </th>
                         {columns.map(([key]) => {
                             const slot = cells.get(key);
-                            return slot ? <td id={slot.key} tabIndex={-1} key={key} className={`${divider} border-r p-2 align-top focus-within:ring-2 focus-within:ring-inset focus-within:ring-teal-500`}>
+                            return slot ? <td id={slot.key} style={{scrollMarginInlineStart:groupWidth}} tabIndex={-1} key={key} className={`${divider} border-r px-1.5 py-2 align-top focus-within:ring-2 focus-within:ring-inset focus-within:ring-teal-500`}>
                                 <AssignmentContent slot={slot} {...props} />
                             </td> :
                                 <td key={key} className={`${divider} border-r bg-slate-100/70 text-center text-slate-400 dark:bg-slate-800/60`}>
