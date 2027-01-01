@@ -775,6 +775,7 @@ export default function AcademicSetup2027({ popup, teacherRequest, metadata, onP
     const [refreshVersion, setRefreshVersion] = useState(0);
     const [data, setData] = useState(initialSetup2027.data);
     const [requestedStep, setRequestedStep] = useState(0);
+    const [showElectives,setShowElectives] = useState(false);
     const [baseTable, setBaseTable] = useState<CollectionName | 'programmeRules'>('years');
     const [busy, setBusy] = useState(hosted);
     const [saveError, setSaveError] = useState('');
@@ -1223,7 +1224,17 @@ export default function AcademicSetup2027({ popup, teacherRequest, metadata, onP
                         {stepIndex === 0 && baseTable === 'programmeRules' && <ProgrammeRules2027 data={data}
                             onApply={(next, message) => { setSaveError(''); setData(next); setStepNotice(message); setError(''); setNotice(''); }} />}
                         {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">
-                                {name === "subjects" && <ElectiveGroups data={data} busy={busy} save={electiveGroups=>save(completed,{...data,electiveGroups},data)} />}
+                                {name === 'subjects' && <nav aria-label="Subject setup" className="mb-4 flex gap-2 border-b dark:border-slate-700">
+                                    {['Subjects','Elective Groups'].map((label,i)=><button type="button" key={label}
+                                        aria-pressed={showElectives===Boolean(i)} onClick={()=>setShowElectives(Boolean(i))}
+                                        className={'border-b-2 px-3 py-2 text-sm font-semibold '+(showElectives===Boolean(i)
+                                            ? 'border-brand-primary text-brand-primary dark:text-rose-300' : 'border-transparent')}>
+                                        {label}
+                                    </button>)}
+                                </nav>}
+                                {name === 'subjects' && showElectives ?
+                                    <ElectiveGroups data={data} busy={busy} download={downloadCsv}
+                                        save={electiveGroups=>save(completed,{...data,electiveGroups},data)} /> :
                                 <SetupTable teacherRequest={saved ? teacherRequest : undefined} name={name} data={data} busy={busy} onSavePosition={savePosition} onSaveProgramme={saveProgramme} onSaveCurriculum={saveCurriculum} onRemoveEntry={removeEntry} onRemoveAll={removeAllRows} onImport={csv => importStep(name, csv)} validateImport={rows => validateImport(name, rows)} downloadCsv={downloadCsv}
                                     actions={name === 'programmes' || name === 'phases' || name === 'teachers' ? (
                                         <div className="space-y-3">
@@ -1280,7 +1291,7 @@ export default function AcademicSetup2027({ popup, teacherRequest, metadata, onP
                                         });
                                         setNotice('');
                                         setError('');
-                                    }} />
+                                    }} />}
                             </div>)}
                         {summary && <>
                             <ul className="divide-y divide-slate-200 rounded-md border border-slate-200 dark:divide-slate-700 dark:border-slate-700">

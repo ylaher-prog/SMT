@@ -10,7 +10,7 @@ import type { StaffAccess } from '../utils/sandboxAccess';
 import { publishedSetup } from './phaseChanges';
 import { phaseWorkflow, phaseData, ledPhases, type MailConfig } from './phaseApprovals';
 import { applyGrowthSchema, saveProjectionSchema } from '../utils/learnerProjectionSchema';
-import { applyLearnerGrowth, updateLearnerProjection } from '../utils/learnerProjections';
+import { allocationLearnerCounts, applyLearnerGrowth, updateLearnerProjection } from '../utils/learnerProjections';
 import { academicAllocationSave, applyAcademicAllocations } from '../utils/allocation2027';
 import { academicYearForSetup, catalogueChangeSchema, catalogueStorageKey, changeCatalogue, createSetupRecord, defaultSetupId, initialCatalogue, setupStorageKey as catalogueSetupKey, sharedActiveSetup, setupDeletionImpact, type SetupCatalogue } from '../utils/setupCatalogue';
 import type { DurableObjectNamespace, DurableObjectState, Fetcher, Request as WorkerRequest } from '@cloudflare/workers-types';
@@ -24,7 +24,7 @@ import {
 } from '../utils/academicSetup';
 import { adminAssetsPath, sandboxSessionPath, type SandboxIdentity } from '../utils/sandboxAccess';
 
-import { checkSetup, initialSetup2027, normalizeAcademicSetup, setup2027Path, setup2027Save, synchronizeProgrammes, type Setup2027 } from '../utils/academicSetup2027';
+import { electiveIssues, manualSplit, checkSetup, initialSetup2027, normalizeAcademicSetup, setup2027Path, setup2027Save, synchronizeProgrammes, type Setup2027 } from '../utils/academicSetup2027';
 
 import { academicColourChange, academicColourKey, academicColoursPath, type AcademicPalette } from '../utils/academicColours';
 
@@ -336,7 +336,8 @@ export class SeniorPhasePlan {
         if (!input.success) return respond({ error: 'Check the academic setup fields and file size.' }, 400);
         const { version, complete } = input.data;
         const data = synchronizeProgrammes({ ...input.data.data, academicYear: metadata.id === defaultSetupId ? undefined : academicYearForSetup(metadata) });
-        const firstIssue = Object.values(checkSetup(data, complete)).flat()[0];
+        const firstIssue = Object.values(checkSetup(data, complete)).flat()[0] ??
+            (data.electiveGroups?.some(manualSplit) ? electiveIssues(data,allocationLearnerCounts(data))[0] : undefined);
         if (firstIssue) return respond({ error: firstIssue }, 400);
 
         return this.state.storage.transaction(async transaction => {

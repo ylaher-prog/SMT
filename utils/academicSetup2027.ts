@@ -46,7 +46,7 @@ export interface ProgrammeRule {
 
 const electiveSchema = z.object({
     name: z.string().trim().min(1).max(100),
-    options: z.array(z.object({code:z.string().min(1), percent:z.number().int().positive().max(99)})).min(2).max(100),
+    options: z.array(z.object({code:z.string().min(1), percent:z.number().positive().max(100).refine(p=>Number(p.toFixed(2))===p).optional(), count:z.number().int().positive().max(1000000).optional()})).min(2).max(1000),
 });
 export type ElectiveGroup = z.infer<typeof electiveSchema>;
 export type SetupData = Record<CollectionName, SetupRow[]> & { electiveGroups?: ElectiveGroup[]; programmeRules?: ProgrammeRule[]; academicYear?: string; projection?: LearnerProjection; allocationProjection?: LearnerProjection };
@@ -470,9 +470,24 @@ export function invalidPeriodEntries(value: string | undefined, modes?: Readonly
 export type SetupIssueReporter = (collection: CollectionName, row: SetupRow, fields: string[], message: string, values?: Record<string, string[]>) => void;
 
 // Largest remainders keep the rounded class total exact. Ties follow the configured order.
+export function manualSplit(group:ElectiveGroup) {
+    return group.options.some(o=>o.count!==undefined);
+}
+
+export function splitTotal(group:ElectiveGroup) {
+    if(manualSplit(group)) return group.options.reduce((sum,o)=>sum+(o.count??0),0);
+    return group.options.reduce((sum,o)=>sum+Math.round((o.percent??0)*100),0)/100;
+}
+
 export function electiveCounts(group:ElectiveGroup,total:number) {
-    const rows=group.options.map(({code,percent})=>({code,count:Math.floor(total*percent/100),rest:total*percent%100}));
-    const extra=total-rows.reduce((sum,r)=>sum+r.count,0);
+    if(manualSplit(group)) return new Map(group.options.map(o=>[o.code,o.count??0]));
+    // Round the participating share once, then award remaining seats by largest remainder.
+    const rows=group.options.map(({code,percent})=>{
+        const scaled=total*Math.round((percent??0)*100);
+        return {code,count:Math.floor(scaled/10000),rest:scaled%10000};
+    });
+    const target=Math.round(total*Math.round(splitTotal(group)*100)/10000);
+    const extra=target-rows.reduce((sum,r)=>sum+r.count,0);
     rows.sort((a,b)=>b.rest-a.rest);
     return new Map(rows.map((r,i)=>[r.code,r.count+Number(i<extra)]));
 }
@@ -487,15 +502,18 @@ export function classElectives(data:SetupData, codes:string[]) {
     return links;
 }
 
-export function electiveIssues(data:SetupData) {
+export function electiveIssues(data:SetupData, counts?:ReadonlyMap<string,number>) {
     const errors:string[]=[];
     const subjects=new Map(data.subjects.map(s=>[s.CourseCode,periodLimits(s.Periods)]));
     const used=new Set<string>();
     const names=new Set<string>();
     for(const group of data.electiveGroups??[]) {
         const name=group.name.trim().toLowerCase();
-        if(!electiveSchema.safeParse(group).success || group.options.reduce((sum,o)=>sum+o.percent,0)!==100)
-            errors.push('Choose a name and at least two subjects with whole percentages totalling 100%.');
+        const manual=manualSplit(group);
+        if(!electiveSchema.safeParse(group).success || group.options.some(o=>manual ? !o.count || o.percent!==undefined : !o.percent))
+            errors.push('Enter a group name and at least two positive splits. Use whole learner counts or percentages with up to two decimals.');
+        else if(!manual && splitTotal(group)>100)
+            errors.push('The split for '+group.name+' exceeds 100%.');
         if(names.has(name)) errors.push('Choose a unique elective group name.');
         names.add(name);
         for(const {code} of group.options) {
@@ -513,9 +531,12 @@ export function electiveIssues(data:SetupData) {
         assigned.get(key)!.add(a.Teacher);
     }
     for(const row of data.groups) {
-        if(!usesScheduledPeriods(row.Mode)) continue;
         const codes=classSubjects(row,programmes.get(row.Programme));
         for(const group of new Set(classElectives(data,codes).values())) {
+            const limit=counts?.get(row.Code) ?? Number(row.Learners || Infinity);
+            if(manualSplit(group) && splitTotal(group)>limit)
+                errors.push(group.name+' · '+row.Name+' has room for '+limit+' learners. Reduce the split of '+splitTotal(group)+'.');
+            if(!usesScheduledPeriods(row.Mode)) continue;
             const periods=group.options.map(o=>subjects.get(o.code)?.get(row.Mode)??0);
             if(new Set(periods).size>1) errors.push(group.name+' · '+row.Name+' needs matching '+row.Mode+' periods ('+periods.join(' / ')+').');
             const teachers=group.options.flatMap(o=>[...(assigned.get(JSON.stringify([row.Code,o.code]))??[])]);

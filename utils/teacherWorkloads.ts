@@ -26,8 +26,9 @@ export function calculateTeacherWorkloads(
         workload.periodsByMode[group.mode] = (workload.periodsByMode[group.mode] ?? 0) + periods;
         if (!groups.has(group.id)) workload.totalClasses++;
         const prior=groups.get(group.id)??0;
-        const count=group.learnerCountPending ? 0 : getEffectiveLearnerCount(subject,group,subjectsById);
-        if(group.learnerCountPending) workload.learnerCountPending=true;
+        const pending=group.learnerCountPending && group.subjectLearners?.[subject.id]===undefined;
+        const count=pending ? 0 : getEffectiveLearnerCount(subject,group,subjectsById);
+        if(pending) workload.learnerCountPending=true;
         workload.totalLearners+=Math.max(0,count-prior);
         groups.set(group.id,Math.max(prior,count));
     }

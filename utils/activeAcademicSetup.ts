@@ -4,7 +4,7 @@ import { applyAcademicAllocations, type AcademicAllocationChange } from './alloc
 import { useEffect, useState } from 'react';
 import { AllocationRole, EmploymentStatus, SubjectCategory, type AcademicStructure, type ClassGroup, type PhaseStructure,
     type Program, type Teacher, type TeacherAllocation } from '../types';
-import { classElectives, electiveCounts, classSubjects, configuredSetupYear, periodLimits, phaseIncludesProgramme, setup2027Path, splitValues, teacherLearnerLimit } from './academicSetup2027';
+import { classElectives, manualSplit, electiveCounts, classSubjects, configuredSetupYear, periodLimits, phaseIncludesProgramme, setup2027Path, splitValues, teacherLearnerLimit } from './academicSetup2027';
 import { academicAllocationsChanged, academicSetupChanged, localSetupKey, readLocalCatalogue, readLocalSetup, sharedActiveSetup, type ActiveSetup } from './setupCatalogue';
 
 export function useActiveAcademicSetup(enabled: boolean) {
@@ -173,6 +173,7 @@ export function academicPortalData(active: ActiveSetup, tenantId: string, existi
         const subjects=classSubjects(row,programme);
         const subjectLearners:Record<string,number>={};
         for(const elective of new Set(classElectives(data,subjects).values())) {
+            if(!learnerCounts.has(row.Code) && !manualSplit(elective)) continue;
             for(const [code,count] of electiveCounts(elective,learnerCounts.get(row.Code)??0)) subjectLearners[subjectId(code)]=count;
         }
         return [{ subjectLearners, id: groupId(row.Code), name: row.Name, grade: programme.Grade, mode: row.Mode,

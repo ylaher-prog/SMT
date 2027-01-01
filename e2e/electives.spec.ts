@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {electiveCsv,previewElectives} from '../utils/electiveCsv';
 import {buildSync} from 'esbuild';
 import {initialSetup2027,configuredSetupYear,electiveIssues,electiveCounts,type SetupData} from '../utils/academicSetup2027';
 import {academicAllocationModel} from '../utils/allocation2027';
@@ -36,7 +37,7 @@ test('one slot per parallel lesson, both teachers booked at full load',()=>{
 });
 test('rejects bad splits, incompatible periods and double booking',()=>{
     const data=fixture();
-    expect(electiveIssues({...data,electiveGroups:[{...languages,options:languages.options.map(o=>({...o,percent:30}))}]})).toHaveLength(1);
+    expect(electiveIssues({...data,electiveGroups:[{...languages,options:languages.options.map(o=>({...o,percent:60}))}]})).toHaveLength(1);
     data.allocations[1].Teacher='AF';
     expect(electiveIssues(data)).toHaveLength(1);
     data.subjects[0].Periods='Live:3';
@@ -52,11 +53,58 @@ test('edit a two-way learner split and save',async({page})=>{
             return <ElectiveGroups data={data} busy={false} save={async electiveGroups=>{set({...data,electiveGroups});return {ok:true}}}/>;
         }
         createRoot(document.body).render(<App/>);
-    `},bundle:true,write:false,platform:'browser'});
+    `},jsx:'automatic',bundle:true,write:false,platform:'browser'});
     await page.addScriptTag({content:bundle.outputFiles[0].text});
     await page.getByText('Edit',{exact:true}).click();
-    await page.getByLabel('Learner percentage 1').fill('65');
-    await expect(page.getByLabel('Learner percentage 2')).toHaveValue('35');
+    await page.getByLabel('Learner percentage 1').fill('45');
+    await expect(page.getByLabel('Learner percentage 2')).toHaveValue('40');
     await page.getByText('Save group').click();
-    await expect(page.getByText('AR · 35%')).toBeVisible();
+    await expect(page.getByText('85% · 15% unassigned')).toBeVisible();
+    await page.getByLabel('Import elective groups CSV').setInputFiles({
+        name:'groups.csv',mimeType:'text/csv',buffer:Buffer.from(electiveCsv([languages]))});
+    await expect(page.getByText('0 new · 1 replaced by name')).toBeVisible();
+    await page.getByText('Confirm import').click();
+    await expect(page.getByText('AF · 60%')).toBeVisible();
+});
+
+test('partial splits leave learners unassigned, count splits survive CSV and pending projections',()=>{
+    const data=fixture();
+    const partial={name:'Languages',options:[{code:'AF',percent:25},{code:'AR',percent:25}]};
+    expect([...electiveCounts(partial,40).values()]).toEqual([10,10]);
+    const manual={name:'Languages',options:[{code:'AF',count:14},{code:'AR',count:8}]};
+    const preview=previewElectives(electiveCsv([manual]),data);
+    expect(preview.updated).toBe(1);
+    expect(preview.groups).toEqual([manual]);
+    data.electiveGroups=preview.groups;
+    expect(electiveIssues(data,new Map([['C',20]]))[0]).toContain('22');
+    expect(electiveIssues(data,new Map([['C',25]]))).toEqual([]);
+    const model=academicAllocationModel(data);
+    expect(model.teachers.get('AR')?.learners).toBe(8);
+    expect(model.teachers.get('AF')?.unknownLearners).toBe(false);
+    expect(lessonsFor(data)).toHaveLength(32);
+    expect(()=>previewElectives(electiveCsv([{...manual,options:[manual.options[0],partial.options[1]]}]),data)).toThrow();
+});
+test('filter by type and add three manual options',async({page})=>{
+    const subjects=['AF','AR','EN','MA'].map((CourseCode,i)=>({CourseCode,CourseSubjectName:CourseCode,Type:i===3?'Core':'Language'}));
+    const data={...fixture(),subjects,electiveGroups:[],groups:[]};
+    const bundle=buildSync({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
+        import React from 'react';
+        import {createRoot} from 'react-dom/client';
+        import {ElectiveGroups} from './components/ElectiveGroups';
+        function App(){
+            const [data,set]=React.useState(${JSON.stringify(data)});
+            return <ElectiveGroups data={data} busy={false} save={async electiveGroups=>{set({...data,electiveGroups});return {ok:true}}}/>;
+        }
+        createRoot(document.body).render(<App/>);
+    `},jsx:'automatic',bundle:true,write:false,platform:'browser'});
+    await page.addScriptTag({content:bundle.outputFiles[0].text});
+    await page.getByText('+ Add elective group').click();
+    await page.getByLabel('Subject type').selectOption('Language');
+    await page.getByLabel('Group name').fill('Languages');
+    await expect(page.getByRole('button',{name:/MA.*Add/})).toHaveCount(0);
+    for(const code of ['AF','AR','EN']) await page.getByRole('button',{name:new RegExp(code+'.*Add')}).click();
+    await page.getByLabel('Split method').selectOption('count');
+    for(const i of [1,2,3]) await page.getByLabel('Learner count '+i).fill('4');
+    await page.getByText('Save group').click();
+    await expect(page.getByText('12 learners',{exact:true})).toBeVisible();
 });

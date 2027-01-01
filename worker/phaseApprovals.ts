@@ -177,7 +177,7 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
             if(scoped.allocations.some(a=>a.Teacher===draft.change.original)) issues.push('Reassign the outgoing teacher’s remaining lessons.');
             if(!scoped.allocations.some(a=>a.Teacher===draft.change.replacement)) issues.push('Assign the nominated replacement or restart the change.');
         }
-        issues.push(...electiveIssues(scoped));
+        issues.push(...electiveIssues(scoped,new Map(counts)));
         const matrixIssues = [...issues];
         const ready = !issues.length;
         const rulesKey = draft?draftKey+':rules':baseRulesKey;
@@ -295,7 +295,7 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
                 return [{...a,Teacher:c.replacement}];
             });
             if(!transferred) return deny('Choose a replacement eligible for at least one assignment.',400);
-            const problem=electiveIssues({...scoped,allocations})[0];
+            const problem=electiveIssues({...scoped,allocations},new Map(counts))[0];
             if(problem) return deny(problem,400);
             const revised=lessonsFor({...scoped,allocations},before.rules);
             const baseline=new Map<string,number[]>();

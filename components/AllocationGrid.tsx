@@ -148,7 +148,7 @@ function AssignmentContent({ slot, model, readOnly, busy, save, colours }: CellP
         <p className={`mt-1 text-center text-xs tabular-nums ${muted}`}>{slot.scheduled ?
             `${slot.periods} ${slot.periods === 1 ? 'period' : 'periods'} · ${slot.periods / 2} h` : 'No scheduled periods'}</p>
         {slot.elective && <p className="mt-1 text-center text-xs font-medium text-indigo-800 dark:text-indigo-200">
-            {slot.elective.name} · {slot.elective.percent}%{slot.learnerCount!==undefined && ` · ${slot.learnerCount} learners`}
+            {slot.elective.name}{slot.elective.percent!==undefined && ` · ${slot.elective.percent}%`}{slot.learnerCount!==undefined && ` · ${slot.learnerCount} learners`}
         </p>}
         {others.length > 0 && <p className="text-xs">Also assigned to {others.map(row => <span className="block" key={row.Teacher}>{swatch(colours.get(row.Teacher))}{model.teachers.get(row.Teacher)?.row.Name ?? row.Teacher}</span>)}</p>}
         {warning && <p className="mt-1 text-center text-xs font-medium text-amber-800 dark:text-amber-300"

@@ -1,6 +1,6 @@
 import { allocationLearnerCounts } from './learnerProjections';
 import { z } from 'zod';
-import { classElectives, electiveCounts, electiveIssues, classSubjects, isTeacherAvailable, periodLimits, phaseIncludesProgramme, programmeAllowsMode, programmeModes, configuredSetupYear, splitValues, teacherLearnerLimit, teacherProgrammeCodes, usesScheduledPeriods, type SetupData, type SetupRow } from './academicSetup2027';
+import { classElectives, manualSplit, electiveCounts, electiveIssues, classSubjects, isTeacherAvailable, periodLimits, phaseIncludesProgramme, programmeAllowsMode, programmeModes, configuredSetupYear, splitValues, teacherLearnerLimit, teacherProgrammeCodes, usesScheduledPeriods, type SetupData, type SetupRow } from './academicSetup2027';
 
 export const normalized = (text = '') => text.trim().toLowerCase();
 
@@ -58,12 +58,12 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
         maxLearners: teacherLearnerLimit(row.MaxLearners) ?? 0, byMode: new Map<string, number>(),
         groupLoads: new Map<string,number>(), groupCodes: new Set<string>(), learners: 0, unknownLearners: false,
     }]));
-    const splits=new Map<string,{name:string; percent:number; count?:number; parallel:string[]}>();
+    const splits=new Map<string,{name:string; percent?:number; count?:number; parallel:string[]}>();
     if(data.electiveGroups?.length) for(const group of data.groups) {
         const total=learnerCounts.get(group.Code);
         const courses=classSubjects(group,programmes.get(group.Programme));
         for(const elective of new Set(classElectives(data,courses).values())) {
-            const counts=total===undefined ? undefined : electiveCounts(elective,total);
+            const counts=total===undefined && !manualSplit(elective) ? undefined : electiveCounts(elective,total??0);
             for(const {code,percent} of elective.options) splits.set(allocationKey(group.Code,code),
                 {name:elective.name,percent,count:counts?.get(code),parallel:elective.options.filter(o=>o.code!==code).map(o=>o.code)});
         }
