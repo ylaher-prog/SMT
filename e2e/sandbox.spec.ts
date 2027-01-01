@@ -510,6 +510,10 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await subjectEditor.getByRole('checkbox', { name: '5', exact: true }).check();
   await subjectEditor.getByRole('spinbutton', { name: 'Weekly periods for Live', exact: true }).fill('4');
   await expect(subjectEditor.getByText('No scheduled periods', { exact: true })).toBeVisible();
+  const selfPaced=subjectEditor.getByRole('checkbox',{name:'Include Self-Paced in allocations'});
+  await expect(selfPaced).not.toBeChecked();
+  await selfPaced.check();
+  await expect(selfPaced).toBeChecked();
   await subjectEditor.getByRole('spinbutton', { name: 'Weekly periods for Flipped Morning', exact: true }).fill('2');
   await expect(subjectEditor.getByRole('region', { name: 'Programme links' })).toContainText('CAPS · 5');
   await button('Save subject').click();
@@ -1280,8 +1284,8 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
       { Code: 'P6', ProgramName: 'Grade 6 Programme', AcademicYear: year, Curriculum: 'School Curriculum', Grade: '6', SubjectCodes: 'MTH' },
     ],
     subjects: [
-      { CourseCode: 'MTH', CourseSubjectName: 'Mathematics', Curricula: 'School Curriculum', Grades: '5;6', Periods: 'Live:4' },
-      { CourseCode: 'SCI', CourseSubjectName: 'Science', Curricula: 'School Curriculum', Grades: '5', Periods: 'Live:3;Flipped:2' },
+      { CourseCode: 'MTH', CourseSubjectName: 'Mathematics', Curricula: 'School Curriculum', Grades: '5;6', Periods: 'Live:4;Self-Paced:0' },
+      { CourseCode: 'SCI', CourseSubjectName: 'Science', Curricula: 'School Curriculum', Grades: '5', Periods: 'Live:3;Flipped:2;Self-Paced:0' },
     ],
     departments: [{ Code: 'MATH', Name: 'Math Department', Subjects: 'MTH' }, { Code: 'SCIENCE', Name: 'Science Department', Subjects: 'SCI' }],
     groups: [

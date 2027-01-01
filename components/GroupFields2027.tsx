@@ -1,4 +1,4 @@
-import { classSubjects, programmeAllowsMode, programmeModes, configuredSetupYear, type SetupData, type SetupRow } from '../utils/academicSetup2027';
+import { allocationSubjects,periodLimits, programmeAllowsMode, programmeModes, configuredSetupYear, type SetupData, type SetupRow } from '../utils/academicSetup2027';
 
 const field = 'mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800';
 
@@ -11,7 +11,7 @@ export default function GroupFields2027({ data, row, onChange }: {
     const programme = programmes.find(item => item.Code === row.Programme);
     const modes = programme ? data.modes.filter(({ Mode }) => programmeAllowsMode(data, programme, Mode)) : [];
     const subjectNames = new Map(data.subjects.map(subject => [subject.CourseCode, subject.CourseSubjectName]));
-    const subjects = classSubjects(row, programme);
+    const subjects = allocationSubjects(row, programme, new Map(data.subjects.map(s=>[s.CourseCode,periodLimits(s.Periods)])));
 
     return (
         <div className="grid gap-4 md:grid-cols-2">
@@ -42,7 +42,7 @@ export default function GroupFields2027({ data, row, onChange }: {
                 <h6 className="font-semibold">Subjects</h6>
                 {subjects.length ? <ul className="flex flex-wrap gap-2">
                     {subjects.map(code => <li key={code} className="rounded bg-slate-100 px-2 py-1 dark:bg-slate-800">{subjectNames.get(code) ?? code}</li>)}
-                </ul> : <p>{programme ? 'This programme has no linked subjects.' : 'Select a programme to see its subjects.'}</p>}
+                </ul> : <p>{programme ? 'No subjects are linked for this mode.' : 'Select a programme to see its subjects.'}</p>}
             </section>
             <label className="text-sm font-medium">Group name
                 <input className={field} required maxLength={2400} value={row.Name ?? ''}

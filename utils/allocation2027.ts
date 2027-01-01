@@ -1,6 +1,6 @@
 import { allocationLearnerCounts } from './learnerProjections';
 import { z } from 'zod';
-import { mergeBreakdown, teachingGroups, mergeCounts, classElectives, manualSplit, electiveCounts, electiveIssues, classSubjects, isTeacherAvailable, periodLimits, phaseIncludesProgramme, programmeAllowsMode, programmeModes, configuredSetupYear, splitValues, teacherLearnerLimit, teacherProgrammeCodes, usesScheduledPeriods, type SetupData, type SetupRow } from './academicSetup2027';
+import { allocationSubjects, mergeBreakdown, teachingGroups, mergeCounts, classElectives, manualSplit, electiveCounts, electiveIssues, classSubjects, isTeacherAvailable, periodLimits, phaseIncludesProgramme, programmeAllowsMode, programmeModes, configuredSetupYear, splitValues, teacherLearnerLimit, teacherProgrammeCodes, usesScheduledPeriods, type SetupData, type SetupRow } from './academicSetup2027';
 
 export const normalized = (text = '') => text.trim().toLowerCase();
 
@@ -75,10 +75,11 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
     function size(parts:Map<string,number>|undefined, fallback:number|undefined) {
         return parts ? [...parts.values()].reduce((a,b)=>a+b,0) : fallback;
     }
+    const modePeriods=new Map([...subjects].map(([code,s])=>[code,s.periods]));
     const splits=new Map<string,{name:string; percent?:number; count?:number; planned?:number; parallel:string[]}>();
     if(data.electiveGroups?.length) for(const group of rows) {
         const total=learnerCounts.get(group.Code);
-        const courses=classSubjects(group,programmes.get(group.Programme));
+        const courses=allocationSubjects(group,programmes.get(group.Programme),modePeriods);
         for(const elective of new Set(classElectives(data,courses).values())) {
             const counts=total===undefined && !manualSplit(elective) ? undefined : electiveCounts(elective,total??0);
             const max=planningCounts.get(group.Code);
@@ -131,12 +132,13 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
             const periods = scheduled ? linked.periods.get(group.Mode) ?? 0 : 0;
             const key = allocationKey(group.Code, code);
             // Keep older assignments visible so they can still be reviewed or removed.
-            if ((!modeAllowed || (scheduled && !periods)) && !assignments.has(key)) return [];
+            const offered = modeAllowed && (scheduled ? periods>0 : linked.periods.has(group.Mode));
+            if (!offered && !assignments.has(key)) return [];
             const department = departmentBySubject.get(code);
             const eligibilityKey = JSON.stringify([programme.Code,code,group.Mode]);
             let eligible = eligibility.get(eligibilityKey);
             if (!eligible) {
-                eligible = available.filter(teacher => modeAllowed &&
+                eligible = available.filter(teacher => offered &&
                     teacher.programmes.has(programme.Code) &&
                     (!scheduled || (periods > 0 && (teacher.limits.get(group.Mode) ?? 0) > 0)) &&
                     (department ? teacher.departments.has(department.Code) && (!teacher.subjects.size || teacher.subjects.has(code))
@@ -149,7 +151,7 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
             const estimates=plannedParts.get(group.Code)?.get(code);
             const plannedCount=size(estimates, plannedParts.has(group.Code)?undefined:elective?.planned ?? planningCounts.get(group.Code));
             const learnerCount=size(parts, actualParts.has(group.Code)?undefined:elective?.count ?? groupCount);
-            return [{ key, group, members:memberships.get(group.Code), groupCount, elective, parts, estimates, plannedCount, learnerCount, programme, phases, subject: linked.row, department, periods, scheduled,
+            return [{ key, group, offered, members:memberships.get(group.Code), groupCount, elective, parts, estimates, plannedCount, learnerCount, programme, phases, subject: linked.row, department, periods, scheduled,
                 eligible,
             }];
         });

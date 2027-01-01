@@ -105,7 +105,7 @@ export const initialSetup2027: Setup2027 = { version: 0, data: emptySetup, compl
 export const setupSteps: { title: string; collections: CollectionName[]; description: string; guide: string }[] = [
     { title: 'Base Items', collections: ['years', 'curricula', 'grades', 'modes'], description: 'Set the academic years, curricula, grades, and delivery modes.', guide: 'Import a CSV in each Base Items table or add the records individually. Use Programme Rules to choose each curriculum’s grades and delivery modes.' },
     { title: 'Programmes', collections: ['programmes'], description: 'Link each programme to an academic year, curriculum, grade, and subjects.', guide: 'Review the programmes generated from your rules. Edit a programme to rename its code and keep its links. In CSV imports, keep Original programme code as it appears in the export and edit Programme code.' },
-    { title: 'Subjects', collections: ['subjects'], description: 'Link subjects to programmes and set weekly periods for scheduled modes.', guide: 'Use one CSV row per subject. In Periods, list only the modes the subject is taught in, for example Live:4;Flipped Morning:2.' },
+    { title: 'Subjects', collections: ['subjects'], description: 'Link subjects to programmes and set weekly periods for scheduled modes.', guide: 'Use one CSV row per subject. In Periods, list only the modes the subject is taught in, for example Live:4;Flipped Morning:2. Add Self-Paced:0 for allocation without timetable periods.' },
     { title: 'Subject Departments', collections: ['departments'], description: 'Organise subjects into departments.', guide: 'Add a department and select its subjects. In Hierarchy, enable the positions that can head departments, then assign heads in Teachers.' },
     { title: 'Groups', collections: ['groups'], description: 'Create groups from your programmes.', guide: 'Choose a programme and an allowed delivery mode. Review its subjects, then enter the group name and maximum learner capacity. The CSV template uses programme codes, and subjects are inherited.' },
     { title: 'Hierarchy', collections: ['positions'], description: 'Set up staff positions and who they report to.', guide: 'Enter a position code and name. Once saved, the position can be selected in Reports to for other positions. Leave Reports to blank in the CSV for positions that report directly to SMT.' },
@@ -415,6 +415,12 @@ export function setupSavePayload(saved: Setup2027, data: SetupData, complete: bo
 
 export const usesScheduledPeriods = (mode = '') => !/^self[\s-]*paced$/i.test(mode.trim());
 
+// Self-paced delivery uses an explicit mode entry (Self-Paced:0) to opt in without booking time.
+export function allocationSubjects(group:SetupRow, programme:SetupRow|undefined, periods:ReadonlyMap<string,ReadonlyMap<string,number>>) {
+    const codes=classSubjects(group,programme);
+    return usesScheduledPeriods(group.Mode) ? codes : codes.filter(c=>periods.get(c)?.has(group.Mode));
+}
+
 export function scheduledGroupSubjects(group: SetupRow, programme: SetupRow | undefined, periods: ReadonlyMap<string, ReadonlyMap<string, number>>) {
     if (!usesScheduledPeriods(group.Mode)) return [];
     return classSubjects(group, programme).flatMap(code => {
@@ -620,7 +626,7 @@ export function electiveIssues(data:SetupData, counts?:ReadonlyMap<string,number
         assigned.get(key)!.add(a.Teacher);
     }
     for(const row of teachingGroups(data)) {
-        const codes=classSubjects(row,programmes.get(row.Programme));
+        const codes=allocationSubjects(row,programmes.get(row.Programme),subjects);
         for(const group of new Set(classElectives(data,codes).values())) {
             const limit=counts?.get(row.Code) ?? Number(row.Learners || Infinity);
             if(manualSplit(group) && splitTotal(group)>limit)

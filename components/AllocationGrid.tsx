@@ -132,7 +132,7 @@ function AssignmentContent({ slot, model, readOnly, busy, save, colours }: CellP
     const valid = eligible.some(teacher => teacher.row.Code === assignment?.Teacher);
     const overloaded = staff && (staff.learners > staff.maxLearners ||
         (slot.scheduled && (staff.byMode.get(group.Mode) ?? 0) > (staff.limits.get(group.Mode) ?? 0)));
-    const warning = assignment ? !valid ? 'Check eligibility' : overloaded ? 'Over capacity' : '' :
+    const warning = !slot.offered ? 'Not offered · remove assignment' : assignment ? !valid ? 'Check eligibility' : overloaded ? 'Over capacity' : '' :
         eligible.length ? '' : 'No eligible teacher';
     const title = assignment ? staff?.row.Name ?? assignment.Teacher : 'Unassigned';
     const colour = assignment ? 'allocation-teacher' : 'border-dashed border-slate-300 text-slate-600 dark:border-slate-600 dark:text-slate-300';

@@ -60,3 +60,26 @@ test('keeps specialist available when another teacher can cover the flexible ope
     expect(plan.additions.find(a=>a.Subject==='S')?.Teacher).toBe('A');
     expect(plan.additions.find(a=>a.Subject==='M')?.Teacher).toBe('B');
 });
+
+test('Self-Paced is opt-in for learner allocations and never books a timetable slot',async()=>{
+    const {lessonsFor}=await import('../utils/phaseTimetable');
+    const {applyAcademicAllocations}=await import('../utils/allocation2027');
+    const data=fixture();
+    data.groups=[{Code:'1',Mode:'Self-Paced',Programme:'P',Learners:'35'}];
+    expect(academicAllocationModel(data).slots).toEqual([]);
+    data.subjects[0].Periods+=';Self-Paced:0';
+    const counts=new Map([['1',30]]);
+    const model=academicAllocationModel(data,counts);
+    expect(model.slots.map(s=>s.subject.CourseCode)).toEqual(['M']);
+    const plan=allocateProgrammes(data,model,new Set(model.slots.map(s=>s.key)));
+    expect(plan.additions).toEqual([{Class:'1',Subject:'M',Teacher:'Specialist'}]);
+    const assigned=applyAcademicAllocations(data,plan.additions);
+    expect(lessonsFor(assigned)).toEqual([]);
+    const teacher=academicAllocationModel(assigned,counts).teachers.get('Specialist')!;
+    expect(teacher.learners).toBe(30);
+    expect(teacher.byMode.get('Self-Paced')).toBe(0);
+    data.subjects[0].Periods='Live:3';
+    expect(academicAllocationModel(assigned).slots[0].eligible).toEqual([]);
+    const removed=applyAcademicAllocations(assigned,[{Class:'1',Subject:'M',Teacher:''}]);
+    expect(academicAllocationModel(removed).slots).toEqual([]);
+});
