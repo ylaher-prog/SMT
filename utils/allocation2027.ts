@@ -165,88 +165,152 @@ export function planningLoad(teacher:ReturnType<typeof academicAllocationModel>[
 
 export function allocateProgrammes(data: SetupData, model: ReturnType<typeof academicAllocationModel>, visible: ReadonlySet<string>, schoolLoads?:[string,PlanningLoad][]) {
     const programmes = new Map(teachingGroups(data).map(group => [group.Code, group.Programme]));
-    const current = new Map([...model.assignments.values()].map(([row]) =>
-        [allocationKey(programmes.get(row.Class) ?? '', row.Subject), row.Teacher]));
-    const totals=new Map(schoolLoads);
-    const workloads = new Map([...model.teachers].map(([code, teacher]) => {
-        const base=totals.get(code) ?? planningLoad(teacher);
-        const load={...base, groups:new Map(teacher.plannedLoads), byMode:new Map(base.periods)};
-        return [code,load] as const;
-    }));
-    const reasons=new Map<string,string>();
-    const usesMaxima=model.slots.some(s=>s.learnerCount===undefined && s.plannedCount!==undefined) ||
-        [...workloads.values()].some(load=>load.estimated);
-    const occupied=new Map<string,Set<string>>();
-    for(const slot of model.slots) if(slot.elective && slot.scheduled) {
-        const key=allocationKey(slot.group.Code,slot.elective.name);
-        if(!occupied.has(key)) occupied.set(key,new Set());
-        for(const a of model.assignments.get(slot.key)??[]) occupied.get(key)!.add(a.Teacher);
-    }
     const open = model.slots.filter(slot => visible.has(slot.key) && !model.assignments.has(slot.key))
         .sort((a, b) => a.eligible.length - b.eligible.length || b.periods - a.periods || a.key.localeCompare(b.key));
-    const additions: AcademicAllocationChange[] = [];
-    const blockers: { key: string; reason: string; evidence: string[] }[] = [];
-    let unlinked = 0;
-    let overCapacity = 0;
-    let missingCounts = 0;
-    for (const slot of open) {
-        const { group, programme, subject, periods, scheduled } = slot;
-        const busy=slot.elective && scheduled ? occupied.get(allocationKey(group.Code,slot.elective.name)) : undefined;
-        const eligible=busy ? slot.eligible.filter(t=>!busy.has(t.row.Code)) : slot.eligible;
-        if (!eligible.length) {
-            blockers.push({ key: slot.key, reason: 'No eligible teacher', evidence: [
-                '0 eligible · Check availability, phase, department, subject and mode limits for ' + group.Mode,
-            ] });
-            unlinked++; continue;
+    const totals=new Map(schoolLoads);
+    const candidates=new Set(open.flatMap(slot=>slot.eligible.map(t=>t.row.Code)));
+    const baseline=new Map([...model.teachers].map(([code,t])=>[code,totals.get(code)??planningLoad(t)]));
+    const assigned=new Set(data.allocations.map(row=>row.Teacher));
+    const opportunity=new Map<string,number>();
+    for(const s of open) for(const t of s.eligible)
+        opportunity.set(t.row.Code,(opportunity.get(t.row.Code)??0)+1);
+
+    function attempt(order:typeof open, strategy:'balance'|'fill'|'spread'|'scarce'|'pack') {
+        let coveredPeriods=0, exactMatches=0;
+        const participating=new Set(assigned);
+        const current = new Map([...model.assignments.values()].map(([row]) =>
+            [allocationKey(programmes.get(row.Class) ?? '', row.Subject), row.Teacher]));
+        const workloads = new Map([...model.teachers].map(([code, teacher]) => {
+            const base=baseline.get(code)!;
+            const load={...base, groups:new Map(teacher.plannedLoads), byMode:new Map(base.periods)};
+            return [code,load] as const;
+        }));
+        const reasons=new Map<string,string>();
+        const usesMaxima=model.slots.some(s=>s.learnerCount===undefined && s.plannedCount!==undefined) ||
+            [...workloads.values()].some(load=>load.estimated);
+        const occupied=new Map<string,Set<string>>();
+        for(const slot of model.slots) if(slot.elective && slot.scheduled) {
+            const key=allocationKey(slot.group.Code,slot.elective.name);
+            if(!occupied.has(key)) occupied.set(key,new Set());
+            for(const a of model.assignments.get(slot.key)??[]) occupied.get(key)!.add(a.Teacher);
         }
-        const count = slot.plannedCount;
-        if (count === undefined || eligible.every(teacher => workloads.get(teacher.row.Code)!.missing)) {
-            blockers.push({ key: slot.key, reason: 'Missing learner counts', evidence: [
-                count === undefined ? 'Group size unknown' : eligible.length + ' eligible teachers with incomplete learner totals',
-            ] });
-            missingCounts++; continue;
-        }
-        const sizes=slot.estimates??new Map([[group.Code,count]]);
-        const extra=(prior:Map<string,number>)=>[...sizes].reduce((n,[code,value])=>n+Math.max(0,value-(prior.get(code)??0)),0);
-        const programmeSubject = allocationKey(programme.Code, subject.CourseCode);
-        const choices = eligible.flatMap(teacher => {
-            if (workloads.get(teacher.row.Code)!.missing) return [];
-            const load = workloads.get(teacher.row.Code)!;
-            const learners = load.learners + (extra(load.groups));
-            const modePeriods = (load.byMode.get(group.Mode) ?? 0) + periods;
-            const limit = teacher.limits.get(group.Mode) ?? 0;
-            if ((scheduled && modePeriods > limit) || learners > teacher.maxLearners) return [];
-            const score = (scheduled ? modePeriods / limit : 0) + (teacher.maxLearners > 0 ? learners / teacher.maxLearners : 0)
-                - (current.get(programmeSubject) === teacher.row.Code ? 0.1 : 0);
-            return [{ teacher, load, learners, modePeriods, score, exact:teacher.subjects.has(subject.CourseCode) }];
-        }).sort((a, b) => Number(b.exact)-Number(a.exact) || a.score - b.score || a.teacher.row.Name.localeCompare(b.teacher.row.Name) ||
-            a.teacher.row.Code.localeCompare(b.teacher.row.Code));
-        const best = choices[0];
-        if (!best) {
-            blockers.push({ key: slot.key, reason: 'Capacity blocked', evidence: eligible.map(teacher => {
+        const additions: AcademicAllocationChange[] = [];
+        const blockers: { key: string; reason: string; evidence: string[] }[] = [];
+        let unlinked = 0;
+        let overCapacity = 0;
+        let missingCounts = 0;
+        for (const slot of order) {
+            const { group, programme, subject, periods, scheduled } = slot;
+            const busy=slot.elective && scheduled ? occupied.get(allocationKey(group.Code,slot.elective.name)) : undefined;
+            const eligible=busy ? slot.eligible.filter(t=>!busy.has(t.row.Code)) : slot.eligible;
+            if (!eligible.length) {
+                blockers.push({ key: slot.key, reason: 'No eligible teacher', evidence: [
+                    '0 eligible · Check availability, phase, department, subject and mode limits for ' + group.Mode,
+                ] });
+                unlinked++; continue;
+            }
+            const count = slot.plannedCount;
+            if (count === undefined || eligible.every(teacher => workloads.get(teacher.row.Code)!.missing)) {
+                blockers.push({ key: slot.key, reason: 'Missing learner counts', evidence: [
+                    count === undefined ? 'Group size unknown' : eligible.length + ' eligible teachers with incomplete learner totals',
+                ] });
+                missingCounts++; continue;
+            }
+            const sizes=slot.estimates??new Map([[group.Code,count]]);
+            const extra=(prior:Map<string,number>)=>[...sizes].reduce((n,[code,value])=>n+Math.max(0,value-(prior.get(code)??0)),0);
+            const programmeSubject = allocationKey(programme.Code, subject.CourseCode);
+            const choices = eligible.flatMap(teacher => {
+                if (workloads.get(teacher.row.Code)!.missing) return [];
                 const load = workloads.get(teacher.row.Code)!;
-                if (load.missing) return teacher.row.Name + ' · unknown learner total';
-                const added = extra(load.groups);
+                const learners = load.learners + (extra(load.groups));
+                const modePeriods = (load.byMode.get(group.Mode) ?? 0) + periods;
                 const limit = teacher.limits.get(group.Mode) ?? 0;
-                return teacher.row.Name + ' · learners ' + load.learners + ' + ' + added + ' / ' + teacher.maxLearners +
-                    (scheduled ? ' · ' + group.Mode + ' periods ' + (load.byMode.get(group.Mode) ?? 0) + ' + ' + periods + ' / ' + limit : '');
-            }) });
-            overCapacity++; continue;
+                if ((scheduled && modePeriods > limit) || learners > teacher.maxLearners) return [];
+                const code=teacher.row.Code;
+                const ratio=scheduled ? modePeriods/limit : 0;
+                const balance=ratio+(teacher.maxLearners>0 ? learners/teacher.maxLearners : 0);
+                const continuity=current.get(programmeSubject)===code ? 0.1 : 0;
+                const score=strategy==='pack' ? -(load.byMode.get(group.Mode)??0)*10000-limit :
+                    strategy==='balance' ? balance-continuity :
+                    strategy==='scarce' ? (opportunity.get(code)??0)-ratio/2 :
+                    (strategy==='spread' && !participating.has(code) ? -3 : 0)-ratio-continuity;
+                return [{ teacher, load, learners, modePeriods, score, exact:teacher.subjects.has(subject.CourseCode) }];
+            }).sort((a, b) => (strategy==='scarce' || strategy==='pack' ? 0 : Number(b.exact)-Number(a.exact)) || a.score - b.score || a.teacher.row.Name.localeCompare(b.teacher.row.Name) ||
+                a.teacher.row.Code.localeCompare(b.teacher.row.Code));
+            const best = choices[0];
+            if (!best) {
+                blockers.push({ key: slot.key, reason: 'Capacity blocked', evidence: eligible.map(teacher => {
+                    const load = workloads.get(teacher.row.Code)!;
+                    if (load.missing) return teacher.row.Name + ' · unknown learner total';
+                    const added = extra(load.groups);
+                    const limit = teacher.limits.get(group.Mode) ?? 0;
+                    return teacher.row.Name + ' · learners ' + load.learners + ' + ' + added + ' / ' + teacher.maxLearners +
+                        (scheduled ? ' · ' + group.Mode + ' periods ' + (load.byMode.get(group.Mode) ?? 0) + ' + ' + periods + ' / ' + limit : '');
+                }) });
+                overCapacity++; continue;
+            }
+            const teacher = best.teacher.row.Code;
+            coveredPeriods+=periods;
+            if(best.exact) exactMatches++;
+            participating.add(teacher);
+            additions.push({ Class: group.Code, Subject: subject.CourseCode, Teacher: teacher });
+            const limit=best.teacher.limits.get(group.Mode);
+            reasons.set(slot.key, (best.exact ? 'Subject match' : 'Department match') +
+                (scheduled ? ' · '+group.Mode+' '+best.modePeriods+'/'+limit+' periods' : '') +
+                ' · '+best.learners+(Number.isFinite(best.teacher.maxLearners)?'/'+best.teacher.maxLearners:'')+' learners' +
+                (slot.learnerCount===undefined ? ' · based on class maximum' : ''));
+            best.load.learners = best.learners;
+            for(const [code,n] of sizes) best.load.groups.set(code,Math.max(n,best.load.groups.get(code)??0));
+            busy?.add(teacher);
+            best.load.byMode.set(group.Mode, best.modePeriods);
+            current.set(programmeSubject, teacher);
         }
-        const teacher = best.teacher.row.Code;
-        additions.push({ Class: group.Code, Subject: subject.CourseCode, Teacher: teacher });
-        const limit=best.teacher.limits.get(group.Mode);
-        reasons.set(slot.key, (best.exact ? 'Subject match' : 'Department match') +
-            (scheduled ? ' · '+group.Mode+' '+best.modePeriods+'/'+limit+' periods' : '') +
-            ' · '+best.learners+(Number.isFinite(best.teacher.maxLearners)?'/'+best.teacher.maxLearners:'')+' learners' +
-            (slot.learnerCount===undefined ? ' · based on class maximum' : ''));
-        best.load.learners = best.learners;
-        for(const [code,n] of sizes) best.load.groups.set(code,Math.max(n,best.load.groups.get(code)??0));
-        busy?.add(teacher);
-        best.load.byMode.set(group.Mode, best.modePeriods);
-        current.set(programmeSubject, teacher);
+        const capacity=[...candidates].map(code=>{
+            const teacher=model.teachers.get(code)!;
+            const load=workloads.get(code)!;
+            let left=0,limit=0,used=0;
+            for(const [mode,max] of teacher.limits) {
+                const periods=load.byMode.get(mode)??0;
+                limit+=max;
+                used+=periods;
+                left+=Math.max(0,max-periods);
+            }
+            return {code,name:teacher.row.Name,used,limit,left};
+        }).filter(t=>t.limit>0);
+        const full=capacity.filter(t=>!t.left && t.used===t.limit).length;
+        const rank=[additions.length,coveredPeriods,participating.size,exactMatches,full];
+        return {blockers,additions,unlinked,overCapacity,missingCounts,reasons,usesMaxima,capacity,full,rank,coveredPeriods};
     }
-    return { blockers, additions, unlinked, overCapacity, missingCounts, reasons, usesMaxima };
+
+    // Retry from the saved baseline. A blocked class can take a scarce teacher first
+    // and let a flexible class move to another eligible teacher in the new preview.
+    let best=attempt(open,'balance');
+    function tryPlan(order:typeof open, strategy:Parameters<typeof attempt>[1]) {
+        const plan=attempt(order,strategy);
+        const i=plan.rank.findIndex((n,i)=>n!==best.rank[i]);
+        if(i>=0 && plan.rank[i]>best.rank[i]) best=plan;
+    }
+    if(open.length>1) {
+        tryPlan(open,'spread');
+        tryPlan(open,'fill');
+        if(best.blockers.length) {
+            tryPlan(open,'pack');
+            tryPlan(open,'scarce');
+            tryPlan([...open].sort((a,b)=>b.periods-a.periods),'fill');
+            tryPlan([...open].sort((a,b)=>a.periods-b.periods),'spread');
+            const attempts=Math.min(10,Math.floor(50000/Math.max(1,open.reduce((n,s)=>n+s.eligible.length,0))));
+            const possible=new Set(open.filter(s=>s.eligible.length).map(s=>s.key));
+            const promoted=new Set<string>();
+            for(let i=0;i<attempts;i++) {
+                const next=best.blockers.find(b=>!promoted.has(b.key) && b.reason!=='Missing learner counts' &&
+                    possible.has(b.key));
+                if(!next) break;
+                promoted.add(next.key);
+                tryPlan([...open].sort((a,b)=>Number(promoted.has(b.key))-Number(promoted.has(a.key))),'spread');
+            }
+        }
+    }
+    return best;
 }
 
 export function applyAcademicAllocations(data: SetupData, changes: AcademicAllocationChange[]): SetupData {

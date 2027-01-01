@@ -84,12 +84,20 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
     const awaitingRollover = projection?.unresolved.reduce((sum, row) => sum + row.learners, 0) ?? 0;
     const saving = useRef(false);
     const [error, setError] = useState('');
-    const [preview, setPreview] = useState<(ReturnType<typeof allocateProgrammes> & { version: number })>();
+    const [preview, setPreview] = useState<(ReturnType<typeof allocateProgrammes> & { version: number; all?:boolean })>();
     const model: ReturnType<typeof academicAllocationModel> = useMemo(() => academicAllocationModel(data, phaseView ? new Map(phaseView.counts) : undefined), [data, phaseView]);
     const curriculumKeys = new Map(data.curricula.map(row => [row.CurriculumName, curriculumColourKey(row)]));
     const { slots, choices } = useMemo(() => filterMatrix(model.slots, scope), [model, scope]);
     const slotsByKey = useMemo(() => new Map(slots.map(slot => [slot.key, slot])), [slots]);
     const analysis = useMemo(() => allocateProgrammes(data, model, new Set(slotsByKey.keys()),phaseView?.schoolLoads), [data, model, slotsByKey,phaseView?.schoolLoads]);
+    const allSlots=useMemo(()=>new Map(model.slots.map(slot=>[slot.key,slot])),[model]);
+    const hasOpen=model.slots.some(slot=>!model.assignments.has(slot.key));
+    function reviewAll(all:boolean) {
+        setError('');
+        if(version===undefined) return;
+        const plan=all ? allocateProgrammes(data,model,new Set(allSlots.keys()),phaseView?.schoolLoads) : analysis;
+        setPreview({...plan,version,all});
+    }
     const assigned = slots.filter(slot => model.assignments.has(slot.key)).length;
     const readOnly = !canEdit || version === undefined;
 
@@ -166,11 +174,8 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
             <div className="flex flex-wrap gap-2">
             {!import.meta.env.PROD && !phaseView && tab === 'matrix' && !readOnly && plan?.stage === 'tentative' && <button type="button" className={secondary} disabled={busy}
                 onClick={() => { setError(''); setConfirm(true); }}>Confirm allocations</button>}
-            {tab === 'matrix' && !readOnly && canAutoAllocate && <button type="button" className={`${primary} inline-flex items-center gap-2`} disabled={busy || assigned === slots.length}
-                onClick={() => {
-                    setError('');
-                    setPreview({ ...analysis, version: version! });
-                }}><SparklesIcon aria-hidden="true" className="h-4 w-4" />Smart auto-allocate</button>}
+            {tab === 'matrix' && !readOnly && canAutoAllocate && <button type="button" className={`${primary} inline-flex items-center gap-2`} disabled={busy || !hasOpen}
+                onClick={() => reviewAll(assigned===slots.length)}><SparklesIcon aria-hidden="true" className="h-4 w-4" />Smart auto-allocate</button>}
             </div>
         </div>
         {tab === 'workloads' ? workloadReport : <>
@@ -244,20 +249,31 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
         </SettingsDialog>}
         {preview && <SettingsDialog title="Review auto-allocations" busy={busy} onClose={() => setPreview(undefined)}>
             <p className="text-sm">{preview.additions.length} suggested · {preview.unlinked} without eligible teachers · {preview.overCapacity} without spare capacity{preview.missingCounts > 0 && ` · ${preview.missingCounts} missing learner counts`}</p>
-            <p className="mt-2 text-sm">Only visible openings are considered. Listed teaching subjects take priority.</p>
+            {slots.length<model.slots.length && <label className="my-3 flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={!!preview.all} disabled={busy} onChange={e=>reviewAll(e.target.checked)}/>
+                Include openings outside these filters {phaseView?'in this phase':'across all phases'}
+            </label>}
+            <p className="mt-2 text-sm">{preview.coveredPeriods} teaching periods added · Existing assignments stay in place.</p>
+            {!!preview.capacity.length && <details className="mt-3 text-sm">
+                <summary className="cursor-pointer font-semibold">{preview.full} of {preview.capacity.length} eligible teachers at their period limit</summary>
+                <div className="max-h-40 overflow-auto">{preview.capacity.map(t=><div className="flex justify-between gap-3 py-1" key={t.code}>
+                    <span>{t.name}</span><span>{t.used}/{t.limit} periods · {t.left} left</span>
+                </div>)}</div>
+            </details>}
             {preview.usesMaxima && <p className="mt-2 text-sm font-medium">Pending learner counts use class maximums for capacity checks.</p>}
             {preview.blockers.length>0 && <details className="mt-3 text-sm" open={!preview.additions.length}>
                 <summary className="cursor-pointer font-semibold">{preview.blockers.length} need attention</summary>
                 <div className="max-h-40 overflow-auto">{preview.blockers.map(b=>{
-                    const slot=slotsByKey.get(b.key);
+                    const slot=allSlots.get(b.key);
                     return <button key={b.key} className="block py-1 text-left underline" onClick={()=>{setPreview(undefined);locate(b.key);}}>
                         {slot?.group.Name} · {slot?.subject.CourseSubjectName} — {b.reason}
+                        <span className="block text-xs">{b.evidence[0]}</span>
                     </button>;
                 })}</div>
             </details>}
             {!!preview.additions.length && <ul className="mt-3 max-h-[45dvh] divide-y divide-slate-200 overflow-auto dark:divide-slate-700">
                 {preview.additions.map(row => {
-                    const slot = slotsByKey.get(allocationKey(row.Class, row.Subject));
+                    const slot = allSlots.get(allocationKey(row.Class, row.Subject));
                     return <li className="py-2 text-sm" key={JSON.stringify([row.Class, row.Subject])}>
                         <strong>{slot?.subject.CourseSubjectName ?? row.Subject}</strong> · {slot?.group.Name ?? row.Class} → {model.teachers.get(row.Teacher)?.row.Name ?? row.Teacher}
                         <div className="text-xs text-slate-600 dark:text-slate-300">{preview.reasons.get(allocationKey(row.Class,row.Subject))}</div>

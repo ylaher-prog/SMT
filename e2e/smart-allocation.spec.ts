@@ -33,3 +33,30 @@ test('preserves assignments and accounts for shared loads, leave and missing siz
     expect(plan.missingCounts).toBe(1);
     expect(allocateProgrammes(data,model,visible,[['Specialist',{learners:10,periods:[['Live',9]],missing:false,estimated:false}]]).additions).toEqual([]);
 });
+
+test('repairs a stranded subject and fills both weekly limits without modifying existing assignments',()=>{
+    const data=fixture();
+    data.groups=['1','2','3','4'].map((Code,i)=>({Code,Mode:'Live',Programme:'P',Learners:'10',Subjects:i<2?'M':'S'}));
+    data.subjects[1].Periods='Live:2';
+    data.teachers=['A','B'].map((Code,i)=>({Code,Name:Code,Phases:'A',Departments:'D',
+        TeachingSubjects:'M;S',MaxPeriods:i?'Live:4':'Live:6'}));
+    const model=academicAllocationModel(data);
+    const plan=allocateProgrammes(data,model,new Set(model.slots.map(s=>s.key)));
+    expect(plan.blockers).toEqual([]);
+    expect(plan.additions).toHaveLength(4);
+    expect(plan.coveredPeriods).toBe(10);
+    expect(plan.full).toBe(2);
+    expect(data.allocations).toEqual([]);
+});
+test('keeps specialist available when another teacher can cover the flexible opening',()=>{
+    const data=fixture();
+    data.groups=[{Code:'1',Mode:'Live',Programme:'P',Learners:'10'}];
+    data.teachers=[
+        {Code:'A',Name:'A',Phases:'A',Departments:'D',TeachingSubjects:'M;S',MaxPeriods:'Live:3'},
+        {Code:'B',Name:'B',Phases:'A',Departments:'D',TeachingSubjects:'M',MaxPeriods:'Live:3'},
+        {Code:'C',Name:'C',Phases:'A',Departments:'D',TeachingSubjects:'S',MaxPeriods:'Live:1'}];
+    const model=academicAllocationModel(data);
+    const plan=allocateProgrammes(data,model,new Set(model.slots.map(s=>s.key)));
+    expect(plan.additions.find(a=>a.Subject==='S')?.Teacher).toBe('A');
+    expect(plan.additions.find(a=>a.Subject==='M')?.Teacher).toBe('B');
+});
