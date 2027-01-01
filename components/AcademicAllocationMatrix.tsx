@@ -3,7 +3,7 @@ import { Insights } from './PlanningInsights';
 import { WorkspaceFilters } from './WorkspaceFocus';
 import MultiSelectFilter from './MultiSelectFilter';
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { academicAllocationModel, allocateProgrammes, allocationKey, type AcademicAllocationChange } from '../utils/allocation2027';
+import { academicAllocationModel, allocateProgrammes, allocationKey, type AcademicAllocationChange, type PlanningLoad } from '../utils/allocation2027';
 import { curriculumColourKey } from '../utils/curriculumCodes';
 import { generateLearnerProjection } from '../utils/learnerProjections';
 import type { LearnerProjection } from '../utils/learnerProjectionSchema';
@@ -61,7 +61,7 @@ const primary = 'rounded-lg bg-brand-primary px-4 py-2 text-sm font-semibold tex
 const surface = 'rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900';
 
 export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, canAutoAllocate, workloadReport, onSave, onSaveProjection, onOpenTeachers, onOpenProjections }: {
-    phaseView?: { outstanding?: {open:string[]; invalid:string[]}; stage: 'tentative' | 'final' | 'change'; counts: [string, number][] };
+    phaseView?: { outstanding?: {open:string[]; invalid:string[]}; stage: 'tentative' | 'final' | 'change'; counts: [string, number][]; schoolLoads?:[string,PlanningLoad][] };
     setup: SavedSet;
     canEdit: boolean;
     canAutoAllocate: boolean;
@@ -89,7 +89,7 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
     const curriculumKeys = new Map(data.curricula.map(row => [row.CurriculumName, curriculumColourKey(row)]));
     const { slots, choices } = useMemo(() => filterMatrix(model.slots, scope), [model, scope]);
     const slotsByKey = useMemo(() => new Map(slots.map(slot => [slot.key, slot])), [slots]);
-    const analysis = useMemo(() => allocateProgrammes(data, model, new Set(slotsByKey.keys())), [data, model, slotsByKey]);
+    const analysis = useMemo(() => allocateProgrammes(data, model, new Set(slotsByKey.keys()),phaseView?.schoolLoads), [data, model, slotsByKey,phaseView?.schoolLoads]);
     const assigned = slots.filter(slot => model.assignments.has(slot.key)).length;
     const readOnly = !canEdit || version === undefined;
 
@@ -166,7 +166,7 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
             <div className="flex flex-wrap gap-2">
             {!import.meta.env.PROD && !phaseView && tab === 'matrix' && !readOnly && plan?.stage === 'tentative' && <button type="button" className={secondary} disabled={busy}
                 onClick={() => { setError(''); setConfirm(true); }}>Confirm allocations</button>}
-            {tab === 'matrix' && !readOnly && canAutoAllocate && <button type="button" className={`${primary} inline-flex items-center gap-2`} disabled={busy || assigned === slots.length || !slots.some(slot => slot.learnerCount !== undefined)}
+            {tab === 'matrix' && !readOnly && canAutoAllocate && <button type="button" className={`${primary} inline-flex items-center gap-2`} disabled={busy || assigned === slots.length}
                 onClick={() => {
                     setError('');
                     setPreview({ ...analysis, version: version! });
@@ -244,12 +244,23 @@ export default function AcademicAllocationMatrix({ phaseView, setup, canEdit, ca
         </SettingsDialog>}
         {preview && <SettingsDialog title="Review auto-allocations" busy={busy} onClose={() => setPreview(undefined)}>
             <p className="text-sm">{preview.additions.length} suggested · {preview.unlinked} without eligible teachers · {preview.overCapacity} without spare capacity{preview.missingCounts > 0 && ` · ${preview.missingCounts} missing learner counts`}</p>
-            <p className="mt-2 text-sm">Only open assignments in the current filters are considered. Suggestions respect configured period and learner limits.</p>
+            <p className="mt-2 text-sm">Only visible openings are considered. Listed teaching subjects take priority.</p>
+            {preview.usesMaxima && <p className="mt-2 text-sm font-medium">Pending learner counts use class maximums for capacity checks.</p>}
+            {preview.blockers.length>0 && <details className="mt-3 text-sm" open={!preview.additions.length}>
+                <summary className="cursor-pointer font-semibold">{preview.blockers.length} need attention</summary>
+                <div className="max-h-40 overflow-auto">{preview.blockers.map(b=>{
+                    const slot=slotsByKey.get(b.key);
+                    return <button key={b.key} className="block py-1 text-left underline" onClick={()=>{setPreview(undefined);locate(b.key);}}>
+                        {slot?.group.Name} · {slot?.subject.CourseSubjectName} — {b.reason}
+                    </button>;
+                })}</div>
+            </details>}
             {!!preview.additions.length && <ul className="mt-3 max-h-[45dvh] divide-y divide-slate-200 overflow-auto dark:divide-slate-700">
                 {preview.additions.map(row => {
                     const slot = slotsByKey.get(allocationKey(row.Class, row.Subject));
                     return <li className="py-2 text-sm" key={JSON.stringify([row.Class, row.Subject])}>
                         <strong>{slot?.subject.CourseSubjectName ?? row.Subject}</strong> · {slot?.group.Name ?? row.Class} → {model.teachers.get(row.Teacher)?.row.Name ?? row.Teacher}
+                        <div className="text-xs text-slate-600 dark:text-slate-300">{preview.reasons.get(allocationKey(row.Class,row.Subject))}</div>
                     </li>;
                 })}
             </ul>}

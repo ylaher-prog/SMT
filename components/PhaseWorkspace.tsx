@@ -8,13 +8,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import MultiSelectFilter from './MultiSelectFilter';
 import { teachingOptions, setup2027Path, splitValues, type SetupData } from '../utils/academicSetup2027';
 import { academicSetupChanged, type ActiveSetup } from '../utils/setupCatalogue';
-import { academicAllocationModel, type AcademicAllocationChange } from '../utils/allocation2027';
+import { academicAllocationModel, type AcademicAllocationChange, type PlanningLoad } from '../utils/allocation2027';
 import AcademicAllocationMatrix from './AcademicAllocationMatrix';
 
 type Workspace = ChangesView & {
     setup: ActiveSetup & {data: SetupData};
     phases: {code:string; name:string; pending:boolean}[];
-    counts: [string,number][]; schedule: PhaseSchedule; ready:boolean;
+    schoolLoads?:[string,PlanningLoad][]; counts: [string,number][]; schedule: PhaseSchedule; ready:boolean;
     admin:boolean; editable:boolean; changed:boolean; mailReady:boolean;
     editableTeachers:string[]; outstanding:{open:string[]; invalid:string[]}; matrixIssues:string[]; open:number; issues:string[]; stage:'tentative'|'final'|'change';
     review: {revision:number;status:'draft'|'pending'|'approved'|'returned'|'sending'|'sent';

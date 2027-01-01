@@ -4,7 +4,7 @@ import { teacherSubject, lessonSignature, suggestAllFixes, suggestFix, blockedSl
 import type { DurableObjectStorage, Request as WorkerRequest } from '@cloudflare/workers-types';
 import { z } from 'zod';
 import { teachingOptions, electiveIssues, phaseTeachingSubjectCodes, phaseIncludesProgramme, phaseHeadTeachers, splitValues, isTeacherAvailable, normalizeAcademicSetup, initialSetup2027, type SetupData, type Setup2027 } from '../utils/academicSetup2027';
-import { academicAllocationModel, academicAllocationSave, allocationKey, applyAcademicAllocations } from '../utils/allocation2027';
+import { planningLoad, academicAllocationModel, academicAllocationSave, allocationKey, applyAcademicAllocations } from '../utils/allocation2027';
 import { allocationLearnerCounts } from '../utils/learnerProjections';
 import { catalogueStorageKey, initialCatalogue, setupStorageKey, sharedActiveSetup, type SetupCatalogue, type SetupMetadata } from '../utils/setupCatalogue';
 
@@ -247,7 +247,9 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
                 const entry = await tx.get<Review>(changeKey(metadata.id,p.Code)+':draft:review') ?? await tx.get<Review>('phase-review:' + JSON.stringify([metadata.id,p.Code]));
                 return {code:p.Code, name:p.Name, pending: entry?.status === 'pending'};
             }));
-            return reply({setup, ready, editableTeachers, outstanding, matrixIssues, open, schedule, counts, phases, admin, stage, issues, changed, mailReady,
+            // Share totals only for this phase’s teachers. Never expose other phases’ class lists.
+            const schoolLoads=[...full.teachers].filter(([code])=>staff.has(code)).map(([code,t])=>[code,planningLoad(t)]);
+            return reply({setup, schoolLoads, ready, editableTeachers, outstanding, matrixIssues, open, schedule, counts, phases, admin, stage, issues, changed, mailReady,
                 asOf, history:history.map(h=>({...h,original:staff.has(h.original)?h.original:'',replacement:staff.has(h.replacement)?h.replacement:'',affected:h.affected.filter(code=>staff.has(code))})),
                 change:draft && {...draft.change,original:staff.has(draft.change.original)?draft.change.original:'',replacement:staff.has(draft.change.replacement)?draft.change.replacement:''}, differences, recipients:affected.map(d=>d.teacher), editable: !admin && !overlapping &&
                 ['draft','returned'].includes(review.status), review: {revision:review.revision,status:review.status,note:review.note,

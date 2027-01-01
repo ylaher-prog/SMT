@@ -1641,6 +1641,9 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await expect(page.getByText('Live learner counts are awaiting a portal connection.')).toBeVisible();
   await expect(science).toHaveText('Devon');
   await expect(matrix.getByRole('rowheader', { name: /Grade 5A/ })).toContainText('Learner count pending · 50 max');
+  await button("Smart auto-allocate").click();
+  await expect(preview).toContainText("Pending learner counts use class maximums");
+  await button("Close").click();
 
   await button('Settings').click();
   await button('Learner Projections').click();
