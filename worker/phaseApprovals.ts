@@ -3,7 +3,7 @@ import { defaults, order, rulesProblem, rulesSchema, type PhaseRules } from '../
 import { teacherSubject, lessonSignature, suggestAllFixes, suggestFix, blockedSlots, lessonsFor, reservations, slotLabel, timetable, type Bookings, type Lesson } from '../utils/phaseTimetable';
 import type { DurableObjectStorage, Request as WorkerRequest } from '@cloudflare/workers-types';
 import { z } from 'zod';
-import { electiveIssues, phaseTeachingSubjectCodes, phaseIncludesProgramme, phaseHeadTeachers, splitValues, isTeacherAvailable, normalizeAcademicSetup, initialSetup2027, type SetupData, type Setup2027 } from '../utils/academicSetup2027';
+import { teachingOptions, electiveIssues, phaseTeachingSubjectCodes, phaseIncludesProgramme, phaseHeadTeachers, splitValues, isTeacherAvailable, normalizeAcademicSetup, initialSetup2027, type SetupData, type Setup2027 } from '../utils/academicSetup2027';
 import { academicAllocationModel, academicAllocationSave, allocationKey, applyAcademicAllocations } from '../utils/allocation2027';
 import { allocationLearnerCounts } from '../utils/learnerProjections';
 import { catalogueStorageKey, initialCatalogue, setupStorageKey, sharedActiveSetup, type SetupCatalogue, type SetupMetadata } from '../utils/setupCatalogue';
@@ -54,7 +54,7 @@ async function digest(value:unknown) {
 const command = academicAllocationSave.pick({version:true}).extend({
     revision: z.number().int().nonnegative(), stage: z.enum(['tentative','final','change']), change:changeSchema.optional(),
     fix:z.array(z.tuple([z.number().int(),z.number().int(),z.number().int()])).min(1).max(20000).optional(),
-    teacherEdit:z.object({code:z.string(),subjects:z.array(z.string()).max(1000)}).strict().optional(),
+    teacherEdit:z.object({code:z.string(),departments:z.array(z.string()).max(1000).optional(),subjects:z.array(z.string()).max(1000)}).strict().optional(),
     action: z.enum(['teacherSubjects','fixAll','fix','startChange','cancelChange','configure','optimise','generate','fill','move','save','request','approve','return','withdraw','send','startFinal']),
     lesson:z.number().int().nonnegative().optional(), slot:z.number().int().min(-1).max(15000000).optional(), rules:rulesSchema.optional(),
     changes: academicAllocationSave.shape.changes.optional(), note: z.string().trim().max(500).optional(),
@@ -357,7 +357,16 @@ export async function phaseWorkflow(storage: DurableObjectStorage, request: Work
             const {code,subjects}=action.teacherEdit;
             if (!editableTeachers.includes(code) || subjects.some(c=>!subjectCodes.has(c) || !data.subjects.some(s=>s.CourseCode===c)))
                 return deny('Only SMT can change shared or out-of-phase teaching subjects.');
-            const updated={...data,teachers:data.teachers.map(t=>t.Code===code ? {...t,TeachingSubjects:[...new Set(subjects)].join(';')} : t)};
+            const teacher=data.teachers.find(t=>t.Code===code)!;
+            const options=teachingOptions(data,teacher);
+            const linked=new Set(options.departments.map(d=>d.Code));
+            const existing=splitValues(teacher.Departments);
+            const requested=action.teacherEdit.departments ?? existing.filter(c=>linked.has(c));
+            if(requested.some(c=>!linked.has(c))) return deny('Choose departments linked to your phase.');
+            const Departments=[...new Set([...existing.filter(c=>!linked.has(c)),...requested])].join(';');
+            const allowed=teachingOptions(data,{...teacher,Departments}).subjects;
+            if(subjects.some(c=>!allowed.has(c))) return deny('Choose subjects in the selected departments.');
+            const updated={...data,teachers:data.teachers.map(t=>t.Code===code ? {...t,Departments,TeachingSubjects:[...new Set(subjects)].join(';')} : t)};
             const revised=academicAllocationModel(updated);
             const allowedKeys=new Set(revised.slots.filter(s=>s.eligible.some(t=>t.row.Code===code)).map(s=>s.key));
             if (data.allocations.some(a=>a.Teacher===code && !allowedKeys.has(allocationKey(a.Class,a.Subject))))

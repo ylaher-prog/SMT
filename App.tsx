@@ -38,6 +38,7 @@ const AcademicTeam = lazy(() => import('./components/AcademicTeam'));
 const Allocations = lazy(() => import('./components/Allocations'));
 const LearnerProjections = lazy(() => import('./components/LearnerProjections'));
 const PhaseWorkspace = lazy(() => import('./components/PhaseWorkspace'));
+const TeacherSetup = lazy(() => import('./components/AcademicSetup2027'));
 const AcademicAllocationMatrix = lazy(() => import('./components/AcademicAllocationMatrix'));
 const AllocationTeacherDashboard = lazy(() => import('./components/AllocationTeacherDashboard'));
 const Timetable = lazy(() => import('./components/Timetable'));
@@ -144,6 +145,7 @@ function Management({ sandboxIdentity }: { sandboxIdentity?: SandboxIdentity }) 
             settingsYearFromUrl() ? 'settings' : 'dashboard');
     const [settingsVisited, setSettingsVisited] = useState(() => Boolean(settingsYearFromUrl()));
     const [showAllPhases, setShowAllPhases] = useState(false);
+    const [allocationTeacher,setAllocationTeacher] = useState<string>();
     const [teacherRequest, setTeacherRequest] = useState<{code?:string; setupId:string; consumed:()=>void}>();
     const [openGrowthRequest, setOpenGrowthRequest] = useState(0);
     const [settingsEntryYear, setSettingsEntryYear] = useState<'2026' | '2027'>(() => settingsYearFromUrl() ?? '2027');
@@ -562,6 +564,7 @@ function Management({ sandboxIdentity }: { sandboxIdentity?: SandboxIdentity }) 
         : allTeachers;
 
     const openTeacher = usesAcademicSetup && canManageSandbox && hasPermission(permissions, 'view:settings') && hasPermission(permissions, 'edit:settings-base') && activeSetup ? (code?:string) => {
+        if (code) { setAllocationTeacher(code); return; }
         setSettingsEntryYear('2027');
         setSettingsVisited(true);
         setOpenGrowthRequest(0);
@@ -590,6 +593,8 @@ function Management({ sandboxIdentity }: { sandboxIdentity?: SandboxIdentity }) 
                 return <AcademicTeam teachers={teachers} setTeachers={setAllTeachers} academicStructure={academicStructure} phaseStructures={phaseStructures} workloads={workloads} allocations={allocations} classGroups={classGroups} leaveRequests={leaveRequests} observations={observations} monitoringTemplates={monitoringTemplates} timeGrids={timeGrids} timetableHistory={timetableHistory} permissions={permissions} currentUser={currentUser} logAction={logAction} initialFilters={teacherListFilters} onClearInitialFilters={() => setTeacherListFilters(null)} documents={documents} setDocuments={setAllDocuments} changeRequests={changeRequests} setChangeRequests={setAllChangeRequests} auditLog={auditLog} currentTenantId={currentTenantId} cpdCourses={cpdCourses} teacherCpdRecords={teacherCpdRecords} setTeacherCpdRecords={setAllTeacherCpdRecords} assets={assets} setAssets={setAllAssets} assetAssignments={assetAssignments} setAssetAssignments={setAllAssetAssignments} />;
             case 'allocations':
                 if (activeSetup?.data) return <>
+                    {allocationTeacher && openTeacher && <TeacherSetup metadata={activeSetup.metadata}
+                        popup={{code:allocationTeacher,close:()=>setAllocationTeacher(undefined)}} onPendingChange={()=>{}} />}
                     {isHostedSandbox && canManageSandbox && <button className="mb-3 rounded-lg border px-3 py-2 text-sm font-semibold"
                         onClick={() => setShowAllPhases(value => !value)}>{showAllPhases ? 'Back to SMT reviews' : 'All phases and planning tools'}</button>}
                     {isHostedSandbox && !(canManageSandbox && showAllPhases) ?

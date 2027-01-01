@@ -5,7 +5,8 @@ import type {PhaseRules} from '../utils/phaseRules';
 import PhaseTimetable from './PhaseTimetable';
 import type {LessonMove,PhaseSchedule} from '../utils/phaseTimetable';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { phaseTeachingSubjectCodes, setup2027Path, splitValues, type SetupData } from '../utils/academicSetup2027';
+import MultiSelectFilter from './MultiSelectFilter';
+import { teachingOptions, setup2027Path, splitValues, type SetupData } from '../utils/academicSetup2027';
 import { academicSetupChanged, type ActiveSetup } from '../utils/setupCatalogue';
 import { academicAllocationModel, type AcademicAllocationChange } from '../utils/allocation2027';
 import AcademicAllocationMatrix from './AcademicAllocationMatrix';
@@ -37,7 +38,7 @@ function Workloads({view}:{view:Workspace}) {
     </div>;
 }
 
-type TeacherEdit = {code:string; subjects:string[]};
+type TeacherEdit = {code:string; subjects:string[]; departments:string[]};
 function PhaseSubjects({view,code,busy,error,close,save}:{
     view:Workspace; code:string; busy:boolean; error:string; close:()=>void; save:(edit:TeacherEdit)=>void;
 }) {
@@ -46,7 +47,9 @@ function PhaseSubjects({view,code,busy,error,close,save}:{
     const teacher=data.teachers.find(t=>t.Code===code);
     const [version]=useState(view.setup.version);
     const [subjects,setSubjects]=useState(()=>splitValues(teacher?.TeachingSubjects));
-    const allowed=phaseTeachingSubjectCodes(data.phases[0].Code,data);
+    const [departments,setDepartments]=useState(()=>splitValues(teacher?.Departments));
+    const options=(codes:string[])=>teachingOptions(data,{...teacher,Departments:codes.join(';')});
+    const {departments:choices,subjects:allowed}=options(departments);
     const editable=view.editable && view.stage!=='change' && view.editableTeachers.includes(code);
     useEffect(()=>{ref.current?.showModal();},[]);
     if (!teacher) return null;
@@ -54,6 +57,13 @@ function PhaseSubjects({view,code,busy,error,close,save}:{
         className="m-auto w-[min(94vw,30rem)] space-y-3 rounded-xl p-5 text-sm shadow-xl backdrop:bg-slate-950/50 dark:bg-slate-900 dark:text-white">
         <h2 className="text-lg font-semibold">{teacher.Name} · Teaching subjects</h2>
         <p>{editable?'Leave empty to use department eligibility.':'Subject changes require SMT or an editable phase plan.'}</p>
+        <MultiSelectFilter field label="Subject departments" disabled={!editable || busy}
+            options={choices.map(d=>({id:d.Code,name:d.Code+' · '+d.Name}))}
+            selected={departments} onChange={codes=>{
+                const next=options(codes).subjects;
+                setSubjects(subjects.filter(c=>next.has(c)));
+                setDepartments(codes);
+            }}/>
         <fieldset disabled={!editable || busy} className="max-h-[45vh] overflow-auto">
             {data.subjects.filter(s=>allowed.has(s.CourseCode)).map(s=><label key={s.CourseCode} className="flex items-center gap-2 py-2">
                 <input type="checkbox" checked={subjects.includes(s.CourseCode)}
@@ -65,7 +75,7 @@ function PhaseSubjects({view,code,busy,error,close,save}:{
         {error && <p role="alert">{error}</p>}
         <div className="flex justify-end gap-2">
             <button className={button} disabled={busy} onClick={close}>Close</button>
-            {editable && <button className={primary} disabled={busy || version!==view.setup.version} onClick={()=>save({code,subjects})}>Save subjects</button>}
+            {editable && <button className={primary} disabled={busy || version!==view.setup.version} onClick={()=>save({code,subjects,departments})}>Save teacher</button>}
         </div>
     </dialog>;
 }
@@ -99,8 +109,9 @@ export default function PhaseWorkspace({id,openTeacher}:{id:string; openTeacher?
         const update = () => { if (!saving.current) void refresh(phase); };
         update();
         window.addEventListener('focus',update);
+        window.addEventListener(academicSetupChanged,update);
         const timer = window.setInterval(update,30000);
-        return () => { request.current++; window.removeEventListener('focus',update); window.clearInterval(timer); };
+        return () => { request.current++; window.removeEventListener('focus',update); window.removeEventListener(academicSetupChanged,update); window.clearInterval(timer); };
     },[refresh,phase]);
     useEffect(() => { setNote(''); },[phase,view?.review.revision]);
     const status = view?.review.status ?? 'draft';

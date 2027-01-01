@@ -655,15 +655,15 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   await phaseChoice.check();
   await subjectPicker.click();
   const subjectOptions = teacherForm.getByRole('group', { name: 'Teaching subjects (optional) options' });
-  await expect(subjectOptions.getByRole('checkbox')).toHaveCount(2);
+  await expect(subjectOptions.getByRole('checkbox')).toHaveCount(1);
   await expect(subjectOptions.getByRole('checkbox', { name: 'MTH · Math', exact: true })).toBeChecked();
-  await subjectOptions.getByRole('checkbox', { name: 'PE · Physical Education', exact: true }).check();
+  await expect(subjectOptions.getByRole('checkbox', { name: 'PE · Physical Education', exact: true })).toHaveCount(0);
   await phasePicker.click();
   await phaseChoice.uncheck();
   await expect(subjectPicker).toBeDisabled();
   await phaseChoice.check();
   await subjectPicker.click();
-  await expect(subjectOptions.getByRole('checkbox', { name: 'PE · Physical Education', exact: true })).not.toBeChecked();
+  await expect(subjectOptions.getByRole('checkbox', { name: 'PE · Physical Education', exact: true })).toHaveCount(0);
   await subjectOptions.getByRole('checkbox', { name: 'MTH · Math', exact: true }).check();
   const employment = teacherForm.getByRole('combobox', { name: 'Employment status', exact: true });
   await expect(employment.getByRole('option')).toHaveText(['Select employment status', 'Permanent', 'Part Time', 'Locum', 'Contract']);
@@ -1696,6 +1696,10 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   const editTeacher = page.getByRole('dialog', { name: /Edit teacher/i });
   await expect(editTeacher).toBeVisible();
   await expect.poll(() => editTeacher.locator('input').evaluateAll(inputs=>inputs.map(input=>(input as HTMLInputElement).value))).toContain('Devon');
+  await editTeacher.getByRole('textbox',{name:'Teacher name',exact:true}).fill('Devon Updated');
+  await editTeacher.getByRole('button',{name:'Save teacher',exact:true}).click();
+  await expect(editTeacher).toBeHidden();
+  await expect(science).toHaveText('Devon Updated');
 });
 
 test('selects the next academic setup after importing new historic learner counts', async ({ page }) => {

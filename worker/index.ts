@@ -318,7 +318,21 @@ export class SeniorPhasePlan {
         }
         const metadata = catalogue.setups.find(setup => setup.id === id);
         if (!metadata) return respond({ error: 'This academic setup could not be found.' }, 404);
-        const input = setup2027Save.safeParse(body);
+        const patch = z.object({
+            version:z.number().int().nonnegative(), complete:z.boolean(),
+            teacherPatch:z.object({index:z.number().int().nonnegative(), row:z.record(z.string(),z.string())})
+        }).strict().safeParse(body);
+        let payload = body;
+        if (patch.success) {
+            const {version,complete,teacherPatch:{index,row}} = patch.data;
+            const current = normalizeAcademicSetup(await this.state.storage.get<Setup2027>(catalogueSetupKey(id)) ?? initialSetup2027);
+            if (version !== current.version || !current.data.teachers[index])
+                return respond({ error: 'The setup changed. Reopen this teacher and try again.' },409);
+            const teachers = current.data.teachers.slice();
+            teachers[index] = row;
+            payload = { version, complete, data:{...current.data,teachers} };
+        }
+        const input = setup2027Save.safeParse(payload);
         if (!input.success) return respond({ error: 'Check the academic setup fields and file size.' }, 400);
         const { version, complete } = input.data;
         const data = synchronizeProgrammes({ ...input.data.data, academicYear: metadata.id === defaultSetupId ? undefined : academicYearForSetup(metadata) });
@@ -547,11 +561,12 @@ export default {
             if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/json') {
                 return respond({ error: 'Submit changes as JSON.' }, 415);
             }
-            if (Number(request.headers.get('Content-Length')) > maximumBodyBytes) {
+            const limit = setup2027Request && !phaseRequest && identity.isSuperAdmin ? 2 * 1024 * 1024 : maximumBodyBytes;
+            if (Number(request.headers.get('Content-Length')) > limit) {
                 return respond({ error: 'The request is too large.' }, 413);
             }
             const body = await request.text();
-            if (new TextEncoder().encode(body).length > maximumBodyBytes) {
+            if (new TextEncoder().encode(body).length > limit) {
                 return respond({ error: 'The request is too large.' }, 413);
             }
             return plan.fetch(request.url, { method: 'PUT', body, headers });

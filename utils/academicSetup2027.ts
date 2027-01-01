@@ -383,6 +383,29 @@ export function phaseTeachingSubjectCodes(phases: string, data: Pick<SetupData, 
     return new Set(data.programmes.filter(row => programmes.has(row.Code)).flatMap(row => classSubjects(undefined, row)));
 }
 
+export function teachingOptions(data: SetupData, teacher: SetupRow) {
+    const phase = phaseTeachingSubjectCodes(teacher.Phases ?? '', data);
+    const departments = data.departments.filter(d => splitValues(d.Subjects).some(code => phase.has(code)));
+    const selected = new Set([...splitValues(teacher.Departments), ...splitValues(teacher.HeadDepartments)]);
+    const subjects = new Set(departments.filter(d => selected.has(d.Code))
+        .flatMap(d => splitValues(d.Subjects)).filter(code => phase.has(code)));
+    return { departments, subjects };
+}
+
+export function setupSavePayload(saved: Setup2027, data: SetupData, complete: boolean) {
+    const {teachers: before, ...previous} = saved.data;
+    const {teachers, ...rest} = data;
+    if (teachers.length === before.length && JSON.stringify(previous) === JSON.stringify(rest)) {
+        const changed = teachers.flatMap((row,index) => row !== before[index] &&
+            JSON.stringify(row) !== JSON.stringify(before[index]) ? [index] : []);
+        if (changed.length === 1) {
+            const index = changed[0];
+            return {version:saved.version, complete, teacherPatch:{index, row:teachers[index]}};
+        }
+    }
+    return {version:saved.version, complete, data};
+}
+
 export const usesScheduledPeriods = (mode = '') => !/^self[\s-]*paced$/i.test(mode.trim());
 
 export function scheduledGroupSubjects(group: SetupRow, programme: SetupRow | undefined, periods: ReadonlyMap<string, ReadonlyMap<string, number>>) {

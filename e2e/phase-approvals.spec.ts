@@ -50,6 +50,9 @@ test('phase access, independent review and separate distribution gates', async (
     expect((await editSubjects('other',['M'])).status).toBe(403);
     expect((await editSubjects('teacher',['M'])).status).toBe(403);
     expect((await editSubjects('sh',['outside'])).status).toBe(403);
+    for (const departments of [[], ['outside']]) {
+        expect((await send('head','teacherSubjects',0,'tentative','A',{teacherEdit:{code:'head',subjects:['M'],departments}})).status).toBe(403);
+    }
     expect((await editSubjects('sh',['M'])).status).toBe(200);
     expect((await (await send('head')).json()).setup.data.teachers[2].TeachingSubjects).toBe('M');
     db.clear();

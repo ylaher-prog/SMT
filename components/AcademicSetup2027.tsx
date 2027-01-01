@@ -19,7 +19,7 @@ import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-    baseItemRemovalBlockers, canHeadPhase, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, defaultTeacherLearnerLimit, employmentStatuses, gradeReferences, nextSetupCode, phaseCurricula, phaseHeadTeachers, phaseTeachingSubjectCodes, removeCurriculum, removeGrade, initialSetup2027, normalizeAcademicSetup, setup2027Path, setupCollections, setupSteps, configuredSetupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherAge, teacherLearnerRanges, validReportingLine, validTeacherEmail,
+    baseItemRemovalBlockers, canHeadPhase, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, defaultTeacherLearnerLimit, employmentStatuses, gradeReferences, nextSetupCode, phaseCurricula, phaseHeadTeachers, teachingOptions, setupSavePayload, removeCurriculum, removeGrade, initialSetup2027, normalizeAcademicSetup, setup2027Path, setupCollections, setupSteps, configuredSetupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherAge, teacherLearnerRanges, validReportingLine, validTeacherEmail,
     type BaseItemCollection, type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
 import { linkSetupRecords, subjectMatchesProgramme, updateSetupLinks } from '../utils/allocation2027';
@@ -87,7 +87,8 @@ async function readSavedSetup(response: Response): Promise<Setup2027> {
     return normalizeAcademicSetup(result);
 }
 
-function SetupTable({ teacherRequest, name, data, busy, onChange, onSavePosition, onSaveProgramme, onSaveCurriculum, onImport, validateImport, onRemoveEntry, onRemoveAll, downloadCsv, actions }: {
+function SetupTable({ popup, teacherRequest, name, data, busy, onChange, onSavePosition, onSaveProgramme, onSaveCurriculum, onImport, validateImport, onRemoveEntry, onRemoveAll, downloadCsv, actions }: {
+    popup?: {code:string; close:()=>void; submit:(teachers:SetupRow[])=>Promise<SaveResult>};
     teacherRequest?: {code?:string; consumed:()=>void};
     name: CollectionName;
     data: SetupData;
@@ -254,6 +255,12 @@ function SetupTable({ teacherRequest, name, data, busy, onChange, onSavePosition
             else setEntryRemoval(result);
             return;
         }
+        if (popup) {
+            const result = await popup.submit(data.teachers.map((item,i)=>i===editor.index ? row : item));
+            if (result.ok) popup.close();
+            else setEntryRemoval(result);
+            return;
+        }
         onChange(editor.index < 0 ? [...data[name], row] : data[name].map(
             (item, index) => index === editor.index ? row : item,
         ), name === 'departments' ? { department: row.Code, teacher: editor.departmentHead ?? '', previousCode: data.departments[editor.index]?.Code } : undefined);
@@ -269,6 +276,12 @@ function SetupTable({ teacherRequest, name, data, busy, onChange, onSavePosition
         setEditor({ index, row: fields,
             departmentHead: eligibleDepartmentHeads.find(teacher => splitValues(teacher.HeadDepartments).includes(row.Code))?.Code });
     }
+
+    useEffect(()=>{
+        if (!popup) return;
+        const index = data.teachers.findIndex(row=>row.Code===popup.code);
+        if (index>=0) openEditor(index,data.teachers[index]);
+    },[popup?.code]);
 
     useEffect(()=>{
         if (name!=='teachers' || !teacherRequest || busy) return;
@@ -319,11 +332,16 @@ function SetupTable({ teacherRequest, name, data, busy, onChange, onSavePosition
                 row.Programmes = data.programmes.filter(programme => codes.has(programme.Code) && selected.has(programme.Curriculum))
                     .map(programme => programme.Code).join(';');
             }
-            if (name === 'teachers' && key === 'Phases' && next !== value) {
-                const allowed = phaseTeachingSubjectCodes(next, data);
-                row.TeachingSubjects = splitValues(row.TeachingSubjects).filter(code => allowed.has(code)).join(';');
+            if (name === 'teachers' && next !== value) {
+                if (key === 'Position' && !departmentHeadPositions.has(next)) row.HeadDepartments = '';
+                const headChanged = row.Phases && row.HeadDepartments !== editor.row.HeadDepartments;
+                if (key === 'Phases' || key === 'Departments' || headChanged) {
+                    const {departments, subjects} = teachingOptions(data,row);
+                    if (key === 'Phases') row.Departments = splitValues(row.Departments)
+                        .filter(code => departments.some(d => d.Code === code)).join(';');
+                    row.TeachingSubjects = splitValues(row.TeachingSubjects).filter(code => subjects.has(code)).join(';');
+                }
             }
-            if (name === 'teachers' && key === 'Position' && !departmentHeadPositions.has(next)) row.HeadDepartments = '';
             setEditor({ ...editor, row });
         };
         if (name === 'phases' && key === 'Lead') return <div key={key}>
@@ -393,12 +411,19 @@ function SetupTable({ teacherRequest, name, data, busy, onChange, onSavePosition
             <p id={`teacher-${key}-format`} className="mt-1 text-xs text-slate-600 dark:text-slate-300">Optional · YYYY-MM-DD</p>
             {key === 'DateOfBirth' && <p aria-live="polite" className="mt-1 text-sm font-medium">Age {teacherAge(value) ?? '—'}</p>}
         </div>;
+        if (name === 'teachers' && key === 'Departments') {
+            const {departments} = teachingOptions(data,editor.row);
+            return <div key={key}><MultiSelectFilter label={label} field disabled={!departments.length}
+                emptyLabel={!editor.row.Phases ? 'Select phases first' : !departments.length ? 'No linked departments' : undefined}
+                options={departments.map(row=>({id:row.Code,name:optionLabel(row,row.Code)}))}
+                selected={splitValues(value)} onChange={values=>update(values.join(';'))} /></div>;
+        }
         if (name === 'teachers' && key === 'TeachingSubjects') {
             const phases = editor.row.Phases ?? '';
-            const allowed = phaseTeachingSubjectCodes(phases, data);
+            const {subjects:allowed} = teachingOptions(data,editor.row);
             const options = data.subjects.filter(row => allowed.has(row.CourseCode));
-            return <div key={key}><MultiSelectFilter label={label} field disabled={!phases}
-                emptyLabel={!phases ? 'Select phases first' : !options.length ? 'No subjects linked to these phases' : undefined}
+            return <div key={key}><MultiSelectFilter label={label} field disabled={!options.length}
+                emptyLabel={!phases ? 'Select phases first' : !options.length ? 'Select a linked department first' : undefined}
                 options={options.map(row => ({ id: row.CourseCode, name: optionLabel(row, row.CourseCode) }))}
                 selected={splitValues(value)} onChange={values => update(values.join(';'))} /></div>;
         }
@@ -445,6 +470,7 @@ function SetupTable({ teacherRequest, name, data, busy, onChange, onSavePosition
         entries={weeklyPeriods} onChange={setWeeklyPeriods} teacherLimits={name === 'teachers'} />;
 
     function closeEditor() {
+        if (popup) return popup.close();
         setEditor(undefined);
         setEntryRemoval(undefined);
     }
@@ -497,11 +523,15 @@ function SetupTable({ teacherRequest, name, data, busy, onChange, onSavePosition
             <div className="mt-4 flex flex-wrap gap-2">
                 <button className={primary} type="submit" disabled={gradeLinks.length > 0 || Boolean(phaseNeedsSelections)}>{`Save ${recordLabel}`}</button>
                 <button className={button} type="button" onClick={closeEditor}>Cancel</button>
-                {editor.index >= 0 && !managed && <button className={button} type="button" aria-haspopup="dialog"
+                {!popup && editor.index >= 0 && !managed && <button className={button} type="button" aria-haspopup="dialog"
                     onClick={() => requestRemoval(data[name][editor.index])}>{gradeLinks.length ? 'Replace and remove grade' : `Remove ${recordLabel}`}</button>}
             </div>
         </form>
     );
+
+    if (popup) return <SettingsDialog title="Edit teacher" busy={busy} onClose={closeEditor}>
+        <fieldset disabled={busy}>{editorForm ?? 'Teacher unavailable.'}</fieldset>
+    </SettingsDialog>;
 
     return (
         <section aria-label={title} className="min-w-0 rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
@@ -733,7 +763,7 @@ function SetupTable({ teacherRequest, name, data, busy, onChange, onSavePosition
     );
 }
 
-export default function AcademicSetup2027({ teacherRequest, metadata, onPendingChange }: { teacherRequest?: {code?:string; setupId:string; consumed:()=>void}; metadata: SetupMetadata; onPendingChange: (pending: boolean) => void }) {
+export default function AcademicSetup2027({ popup, teacherRequest, metadata, onPendingChange }: { popup?: {code:string;close:()=>void}; teacherRequest?: {code?:string; setupId:string; consumed:()=>void}; metadata: SetupMetadata; onPendingChange: (pending: boolean) => void }) {
     const announceSave = useSaveFeedback();
     const hosted = import.meta.env.PROD;
     const storageKey = localSetupKey(metadata.id);
@@ -865,7 +895,7 @@ export default function AcademicSetup2027({ teacherRequest, metadata, onPendingC
             if (hosted) {
                 record = await readSavedSetup(await fetch(url, {
                     method: 'PUT', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ version: saved.version, data: nextData, complete }),
+                    body: JSON.stringify(setupSavePayload(saved, nextData, complete)),
                 }));
             } else {
                 const at = new Date().toISOString();
@@ -874,6 +904,7 @@ export default function AcademicSetup2027({ teacherRequest, metadata, onPendingC
             }
             if (!hosted) localStorage.setItem(storageKey, JSON.stringify(record));
             setSaved(record);
+            if (popup) window.dispatchEvent(new CustomEvent(academicAllocationsChanged,{detail:metadata.id}));
             window.dispatchEvent(new Event(academicSetupChanged));
             setData(previous => previous === expectedDraft ? record.data : previous);
             const haveProgrammeRules = record.data.programmeRules?.some(rule => rule.grades.some(grade => grade.modes.length));
@@ -1082,6 +1113,15 @@ export default function AcademicSetup2027({ teacherRequest, metadata, onPendingC
         link.download = name;
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    if (popup) {
+        if (!saved) return <SettingsDialog title="Opening teacher" onClose={popup.close}>{error || 'Loading…'}</SettingsDialog>;
+        return <SetupTable name="teachers" data={data} busy={busy}
+            popup={{...popup,submit:teachers=>save(completed,{...data,teachers},data,false)}}
+            onSavePosition={savePosition} onSaveProgramme={saveProgramme} onSaveCurriculum={saveCurriculum}
+            onRemoveEntry={removeEntry} onRemoveAll={removeAllRows} onImport={csv=>importStep('teachers',csv)}
+            validateImport={rows=>validateImport('teachers',rows)} downloadCsv={downloadCsv} onChange={()=>{}} />;
     }
 
     return (
