@@ -66,6 +66,7 @@ try {
     await call('visitor',session,403);
     const desk='/api/staff-desk';
     const write=(user,action,status=200)=>call(user,desk,status,{setup:'2027',account:user+'@example.org',action});
+    await write('admin',{kind:'test-aisha'},400);
     await call('visitor',desk,403);
     await call('guest',desk,401);
     const leave={kind:'leave',title:'Annual',start:'2027-05-02',end:'2027-05-03'};
@@ -176,40 +177,4 @@ try {
     console.log('Passed: approval revocation and logout');
 } finally {
     await runtime.dispose();
-}
-
-// Local dispatch only. Verify the exact hostname and owner gates with synthetic sessions.
-const owner='ylaher@qurtubaonline.co.za', aa='yl@qurtubaonline.co.za';
-const sandbox='https://smt.ylaher.workers.dev';
-const testRuntime=new Miniflare(convertV4MiniflareOptions({
-    modules:true,script:bundle.outputFiles[0].text,compatibilityDate:config.compatibility_date,
-    compatibilityFlags:config.compatibility_flags,bindings:{SUPERADMIN_EMAIL:owner},
-    durableObjects:{SENIOR_PLAN:{className:'SeniorPhasePlan',useSQLite:true}},
-    outboundService:async req=>{
-        const admin=req.headers.get('authorization')==='Bearer pilot.owner.fixture';
-        return Response.json({admin,email:admin?owner:aa});
-    }
-}));
-try {
-    const desk='/api/staff-desk';
-    const request=(email,body,host=sandbox,path=desk)=>testRuntime.dispatchFetch(host+path,{
-        method:body?'PUT':'GET',body:JSON.stringify(body),
-        headers:{Origin:host,'Content-Type':'application/json',Cookie:'__Host-smt-session=pilot.'+(email===owner?'owner':'aa')+'.fixture'}
-    });
-    const roster={...data,teachers:[...data.teachers,{...data.teachers[0],Code:'AA',Email:aa,Name:'Aisha Ahmed'}]};
-    assert.equal((await request(owner,{version:0,data:roster,complete:false},sandbox,setup)).status,200);
-    const run=account=>({account,setup:'2027',action:{kind:'test-aisha'}});
-    assert.equal((await (await request(aa)).json()).canTestAisha,false);
-    assert.equal((await request(aa,run(aa))).status,403);
-    assert.equal((await request(owner,run(owner),'https://smt-production.ylaher.workers.dev')).status,403);
-    const results=await Promise.all([request(owner,run(owner)),request(owner,run(owner))]);
-    assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
-    const view=await (await request(owner)).json();
-    assert.equal(view.canTestAisha,true);
-    const {items}=await (await request(aa)).json();
-    assert.deepEqual(items.map(i=>i.status).sort(),['Open','Pending','Unread']);
-    assert.ok(items.every(i=>i.sandboxTest && i.email===aa && i.code==='AA'));
-    console.log('Passed: Aisha test owner and host checks, concurrent runs and teacher inbox');
-} finally {
-    await testRuntime.dispose();
 }

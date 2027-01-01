@@ -7,7 +7,6 @@ import {resolveStaff} from './staffAccess'
 
 const date = z.iso.date()
 const action = z.discriminatedUnion('kind',[
-  z.object({kind:z.literal('test-aisha')}).strict(),
   z.object({kind:z.literal('leave'),title:z.enum(leaveTypes),start:date,end:date}).strict(),
   z.object({kind:z.enum(['task','notice']),email:z.string().email(),code:z.string(),title:z.string().trim().min(1).max(300),end:date.optional()}).strict(),
   z.object({kind:z.literal('update'),id:z.uuid(),status:z.enum(['Approved','Declined','Withdrawn','Done','Read'])}).strict()
@@ -34,40 +33,19 @@ export async function staffDesk(storage:DurableObjectStorage,request:WorkerReque
     }):[]
     const prefix='desk:'+JSON.stringify(setup)+':'
     const scope=admin?prefix:prefix+JSON.stringify([account,teacher!.code])+':'
-    const records=await tx.list<DeskItem>({prefix:scope})
+    const records=await tx.list<DeskItem & {sandboxTest?:boolean}>({prefix:scope})
+    // Retire the sandbox fixture in the same transaction as the next desk read/write.
+    if(new URL(request.url).origin==='https://smt.ylaher.workers.dev'){
+      const fixturePrefix=prefix+JSON.stringify(['yl@qurtubaonline.co.za','AA'])+':'
+      for(const [key,item] of records){
+        if(item.sandboxTest!==true || key!==fixturePrefix+item.id ||
+          item.email!=='yl@qurtubaonline.co.za' || item.code!=='AA') continue
+        await tx.delete(key)
+        records.delete(key)
+      }
+    }
     const op=input?.data.action
-    const canTestAisha=admin && account==='ylaher@qurtubaonline.co.za' &&
-      new URL(request.url).origin==='https://smt.ylaher.workers.dev'
-    if(op?.kind==='test-aisha'){
-      if(!canTestAisha) return fail('Sandbox owner required.',403)
-      const target=recipients.find(r=>r.code==='AA' && r.email==='yl@qurtubaonline.co.za' && r.name.toLowerCase()==='aisha ahmed')
-      if(!target) return fail('Check Aisha Ahmed’s active teacher record, code AA and email before running the test.',409)
-      const prior=Array.from(records.values()).filter(r=>r.email===target.email && r.code===target.code)
-      if(prior.some(r=>r.sandboxTest && ['Open','Unread','Pending'].includes(r.status)))
-        return fail('A test is still active. Finish the task, read the notification and resolve the leave request before running again.',409)
-
-      // Use the first free weekday from 11 January or tomorrow in South Africa.
-      const day=new Date(Math.max(Date.UTC(2027,0,11),Date.now()+26*3600000))
-      let start=day.toISOString().slice(0,10)
-      for(let i=0;i<366;i++){
-        start=day.toISOString().slice(0,10)
-        if(day.getUTCDay()%6!==0 && !prior.some(r=>r.kind==='leave' && ['Pending','Approved'].includes(r.status)
-          && r.start && r.end && r.start<=start && r.end>=start)) break
-        if(i===365) return fail('No free leave date found.',409)
-        day.setUTCDate(day.getUTCDate()+1)
-      }
-      const base={...target,created:new Date().toISOString(),sandboxTest:true}
-      const batch:DeskItem[]=[
-        {...base,id:crypto.randomUUID(),kind:'task',title:'Review your weekly timetable',status:'Open'},
-        {...base,id:crypto.randomUUID(),kind:'notice',title:'Please check your new timetable task.',status:'Unread'},
-        {...base,id:crypto.randomUUID(),kind:'leave',title:'Annual',start,end:start,status:'Pending'}
-      ]
-      for(const item of batch){
-        const key=prefix+JSON.stringify([item.email,item.code])+':'+item.id
-        await tx.put(key,item)
-        records.set(key,item)
-      }
-    } else if(op){
+    if(op){
       let item:DeskItem
       if(op.kind==='update'){
         const existing=Array.from(records.values()).find(x=>x.id===op.id)
@@ -97,6 +75,6 @@ export async function staffDesk(storage:DurableObjectStorage,request:WorkerReque
       records.set(key,item)
     }
     const items=Array.from(records.values()).sort((a,b)=>b.created.localeCompare(a.created))
-    return reply({setup,account,items,recipients,canTestAisha})
+    return reply({setup,account,items,recipients})
   })
 }
