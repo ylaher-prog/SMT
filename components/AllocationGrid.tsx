@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { academicAllocationModel, AcademicAllocationChange } from '../utils/allocation2027';
 import { AcademicColourLabel } from './AcademicColours';
 import AssignmentPicker from './AssignmentPicker';
@@ -14,19 +14,21 @@ type TeacherRow = {
     limit: number;
 };
 
-const palette = [
-    'bg-teal-50 text-teal-900 border-teal-200 dark:bg-teal-950 dark:text-teal-200 dark:border-teal-800',
-    'bg-violet-50 text-violet-900 border-violet-200 dark:bg-violet-950 dark:text-violet-200 dark:border-violet-800',
-    'bg-sky-50 text-sky-900 border-sky-200 dark:bg-sky-950 dark:text-sky-200 dark:border-sky-800',
-    'bg-orange-50 text-orange-900 border-orange-200 dark:bg-orange-950 dark:text-orange-200 dark:border-orange-800',
-    'bg-pink-50 text-pink-900 border-pink-200 dark:bg-pink-950 dark:text-pink-200 dark:border-pink-800',
-    'bg-indigo-50 text-indigo-900 border-indigo-200 dark:bg-indigo-950 dark:text-indigo-200 dark:border-indigo-800',
-];
+// Allocate colours before filtering. A teacher keeps the same colour across
+// subjects, grades and departments, regardless of the order of selection.
+function rosterColours(model: Model) {
+    const codes = new Set(model.teachers.keys());
+    for (const rows of model.assignments.values()) for (const row of rows) codes.add(row.Teacher);
+    return new Map([...codes].sort().map((code,i) => {
+        const hue = (191 + i * 137.508) % 360;
+        const colour = `hsl(${hue.toFixed(3)} ${[78,65,86][i%3]}% ${[43,52,38,48][i%4]}%)`;
+        return [code,colour] as const;
+    }));
+}
 
-function teacherColour(code: string) {
-    let hash = 0;
-    for (const char of code) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-    return palette[hash % palette.length];
+function swatch(colour?:string) {
+    return <span aria-hidden="true" className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full ring-1 ring-black/10 dark:ring-white/30"
+        style={{backgroundColor:colour}}/>;
 }
 
 const heading = 'sticky top-0 z-10 border-b border-slate-200 bg-brand-navy px-2 py-2 text-left text-xs font-semibold text-white dark:border-slate-700';
@@ -108,7 +110,7 @@ type CellProps = {
     save: (changes: AcademicAllocationChange[]) => Promise<void>;
 };
 
-function AssignmentContent({ slot, model, readOnly, busy, save }: CellProps & { slot: Slot }) {
+function AssignmentContent({ slot, model, readOnly, busy, save, colours }: CellProps & { slot: Slot; colours: Map<string,string> }) {
     const { group, subject } = slot;
     const [assignment, ...others] = model.assignments.get(slot.key) ?? [];
     const staff = assignment && model.teachers.get(assignment.Teacher);
@@ -119,9 +121,10 @@ function AssignmentContent({ slot, model, readOnly, busy, save }: CellProps & { 
     const warning = assignment ? !valid ? 'Check eligibility' : overloaded ? 'Over capacity' : '' :
         eligible.length ? '' : 'No eligible teacher';
     const title = assignment ? staff?.row.Name ?? assignment.Teacher : 'Unassigned';
-    const colour = assignment ? teacherColour(assignment.Teacher) : 'border-dashed border-slate-300 text-slate-600 dark:border-slate-600 dark:text-slate-300';
+    const colour = assignment ? 'allocation-teacher' : 'border-dashed border-slate-300 text-slate-600 dark:border-slate-600 dark:text-slate-300';
     const editable = !readOnly && (Boolean(assignment) || eligible.length > 0);
     return <>
+        <div style={assignment ? {'--teacher-colour':colours.get(assignment.Teacher)} as CSSProperties : undefined}>
         {editable ? <AssignmentPicker
             label={`Teacher for ${subject.CourseSubjectName} · ${group.Name}`}
             value={assignment?.Teacher ?? ''} title={title} disabled={busy} colour={colour}
@@ -134,9 +137,10 @@ function AssignmentContent({ slot, model, readOnly, busy, save }: CellProps & { 
             ]}
             onChange={Teacher => void save([{ Class: group.Code, Subject: subject.CourseCode, Teacher }])}
         /> : <div className={`min-h-8 break-words rounded-md border px-1.5 py-1.5 text-[13px] leading-4 font-medium ${colour}`}>{title}</div>}
+        </div>
         <p className={`mt-1 text-center text-xs tabular-nums ${muted}`}>{slot.scheduled ?
             `${slot.periods} ${slot.periods === 1 ? 'period' : 'periods'} · ${slot.periods / 2} h` : 'No scheduled periods'}</p>
-        {others.length > 0 && <p className="text-xs">Also assigned to {others.map(row => model.teachers.get(row.Teacher)?.row.Name ?? row.Teacher).join(', ')}</p>}
+        {others.length > 0 && <p className="text-xs">Also assigned to {others.map(row => <span className="block" key={row.Teacher}>{swatch(colours.get(row.Teacher))}{model.teachers.get(row.Teacher)?.row.Name ?? row.Teacher}</span>)}</p>}
         {warning && <p className="mt-1 text-center text-xs font-medium text-amber-800 dark:text-amber-300"
             title="Check the phase, department, teaching subjects and mode in Settings.">{warning}</p>}
     </>;
@@ -175,7 +179,8 @@ type Sort = { label: string; mode?: string; ascending: boolean };
 const metric = `${divider} whitespace-nowrap px-2 py-2 text-center`;
 const overLimit = 'font-semibold text-red-700 dark:text-red-300';
 
-function TeacherTable({ departments, count, modes, editTeacher }: {
+function TeacherTable({ departments, count, modes, editTeacher, colours }: {
+    colours: Map<string,string>;
     editTeacher?: (code:string)=>void;
     departments: ReturnType<typeof groupSlots>['departments'];
     count: number;
@@ -258,9 +263,10 @@ function TeacherTable({ departments, count, modes, editTeacher }: {
                         const overloaded = modes.some(mode => (staff.byMode.get(mode) ?? 0) > (staff.limits.get(mode) ?? 0));
                         return <tr key={Code} className="group hover:bg-slate-50 dark:hover:bg-slate-800">
                             <th scope="row" title={`Eligible for ${[...subjects].sort().join(', ')}`} className={`${divider} sticky left-0 z-[1] bg-white px-3 py-2 text-left font-medium group-hover:bg-slate-50 dark:bg-slate-900 dark:group-hover:bg-slate-800`}>
-                                {editTeacher ? <button type="button" title="Edit teacher" onClick={()=>editTeacher(Code)}
-                                    className="block max-w-[12rem] text-left text-teal-800 underline decoration-teal-500/50 underline-offset-2 hover:decoration-current dark:text-teal-200 [overflow-wrap:anywhere]">{Name}</button>
-                                    : <span className="block max-w-[12rem] [overflow-wrap:anywhere]">{Name}</span>}
+                                {editTeacher ? <a href={`#edit-teacher-${encodeURIComponent(Code)}`} title="Edit teacher"
+                                    onClick={event=>{event.preventDefault();editTeacher(Code);}}
+                                    className="block max-w-[12rem] text-left text-teal-800 underline decoration-teal-500/50 underline-offset-2 hover:decoration-current dark:text-teal-200 [overflow-wrap:anywhere]">{swatch(colours.get(Code))}{Name}</a>
+                                    : <span className="block max-w-[12rem] [overflow-wrap:anywhere]">{swatch(colours.get(Code))}{Name}</span>}
                                 <span className={`block max-w-[9rem] truncate text-xs font-normal ${muted}`}>{Code}</span>
                             </th>
                             {totals && modes.map(mode => {
@@ -307,6 +313,11 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
 }) {
     const { columns, groups, departments, teacherCount, modes } = useMemo(() => groupSlots(slots), [slots]);
     const [expanded, setExpanded] = useState(false);
+    const colours = useMemo(()=>rosterColours(props.model),[props.model]);
+    const gradeStyles = useMemo(()=>{
+        const grades = [...new Set(props.model.slots.map(s=>s.programme.Grade))].sort(collator.compare);
+        return new Map(grades.map((grade,i)=>[grade,{'--grade-hue':(207+i*137)%360} as CSSProperties]));
+    },[props.model]);
     const subjectWidth = 122;
     const subjectsWidth = columns.length * subjectWidth;
     const groupWidth = `max(min(24rem, 48cqw), 100cqw - ${subjectsWidth}px)`;
@@ -337,15 +348,16 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
                         </th>)}
                     </tr></thead>
                     <tbody>{groups.map(({ group, programme, cells, periods, learnerCount }, i) => <Fragment key={group.Code}>
-                        {gradeCounts.size>1 && groups[i-1]?.programme.Grade!==programme.Grade && <tr>
-                            <td colSpan={columns.length+1} className="border-y border-teal-200 bg-teal-50 py-1 text-xs text-teal-950 dark:border-teal-800 dark:bg-teal-950 dark:text-teal-100">
+                        {gradeCounts.size>1 && groups[i-1]?.programme.Grade!==programme.Grade && <tr className="allocation-grade-divider" style={gradeStyles.get(programme.Grade)}>
+                            <td colSpan={columns.length+1} className="border-y py-1 text-xs text-slate-900 dark:text-white">
                                 <span className="sticky left-3 inline-flex items-center gap-2">
                                     <strong>Grade {programme.Grade}</strong>
                                     <span>{gradeCounts.get(programme.Grade)} {gradeCounts.get(programme.Grade)===1?'group':'groups'}</span>
                                 </span>
                             </td>
                         </tr>}
-                        <tr className="hover:bg-slate-50 dark:hover:bg-slate-800">
+                        <tr className={gradeCounts.size>1 ? 'allocation-grade' : 'hover:bg-slate-50 dark:hover:bg-slate-800'}
+                            style={gradeCounts.size>1 ? gradeStyles.get(programme.Grade) : undefined}>
                         <th scope="row" className={`${divider} sticky left-0 z-[1] border-r bg-slate-50 px-3 py-2 shadow-[3px_0_5px_-3px_rgba(0,0,0,0.3)] text-left font-normal dark:bg-slate-800`}>
                             <p className="font-bold leading-tight [overflow-wrap:anywhere]" title={programme.ProgramName}>{group.Name}</p>
                             <div className={`mt-1 flex flex-wrap items-center gap-1 text-xs ${muted}`}>
@@ -358,7 +370,7 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
                         {columns.map(([key]) => {
                             const slot = cells.get(key);
                             return slot ? <td id={slot.key} style={{scrollMarginInlineStart:groupWidth}} tabIndex={-1} key={key} className={`${divider} border-r px-1.5 py-2 align-top focus-within:ring-2 focus-within:ring-inset focus-within:ring-teal-500`}>
-                                <AssignmentContent slot={slot} {...props} />
+                                <AssignmentContent colours={colours} slot={slot} {...props} />
                             </td> :
                                 <td key={key} className={`${divider} border-r bg-slate-100/70 text-center text-slate-400 dark:bg-slate-800/60`}>
                                     <span aria-label="Not applicable">—</span>
@@ -368,6 +380,6 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
                 </table>
             </div>
         </section>
-        <TeacherTable editTeacher={editTeacher} departments={departments} count={teacherCount} modes={modes} />
+        <TeacherTable colours={colours} editTeacher={editTeacher} departments={departments} count={teacherCount} modes={modes} />
     </div>;
 }

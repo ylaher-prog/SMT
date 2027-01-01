@@ -1514,6 +1514,12 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await expect(side.getByRole('row', { name: /Emery/ })).toHaveCount(2);
   await pick('Grade', '5', '6');
   await expect(matrix.getByRole('rowheader')).toHaveCount(6);
+  const gradeColours = (group: string) => matrix.getByRole('row', { name: new RegExp(group) })
+    .locator('th, td').evaluateAll(cells => cells.map(cell => getComputedStyle(cell).backgroundColor));
+  const fifth = await gradeColours('Grade 5A');
+  expect(await gradeColours('Grade 5B')).toEqual(fifth);
+  const sixth = await gradeColours('Grade 6A');
+  expect(fifth.every((colour,i)=>colour!==sixth[i])).toBe(true);
   await showOptions('Grade');
   await options('Grade').getByRole('checkbox', { name: '5', exact: true }).uncheck();
   await page.keyboard.press('Escape');
@@ -1587,12 +1593,17 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await button('Smart auto-allocate').click();
   await button('Apply suggestions').click();
   await expect(groupB).toHaveText('Blair');
+  const alexColour = await page.getByRole('combobox', { name: 'Teacher for Mathematics · Grade 5A' })
+    .evaluate(el=>getComputedStyle(el).backgroundColor);
+  const blairColour = await groupB.evaluate(el=>getComputedStyle(el).backgroundColor);
+  expect(blairColour).not.toBe(alexColour);
   await expect(side.getByRole('row', { name: /Blair/ }).getByRole('cell')).toHaveText([/4\/4.*0 left/, '2', '55/100']);
   await expect(page.getByRole('status', { name: 'Save notifications' })).toContainText('Allocation saved.');
 
   await page.reload();
   await button('Allocations').click();
   await expect(groupB).toHaveText('Blair');
+  await expect(groupB).toHaveCSS('background-color',blairColour);
   await groupB.click();
   await popup.getByRole('option', { name: 'Unassigned' }).click();
   await expect(groupB).toHaveText('Unassigned');
@@ -1681,7 +1692,7 @@ test('renames a curriculum and saves filtered allocation suggestions in the acti
   await page.keyboard.press('Escape');
   await button('Allocations').click();
   await expect(science).toHaveText('Devon');
-  await side.getByRole('button', { name: 'Devon', exact: true }).click();
+  await side.getByRole('link', { name: 'Devon', exact: true }).click();
   const editTeacher = page.getByRole('dialog', { name: /Edit teacher/i });
   await expect(editTeacher).toBeVisible();
   await expect.poll(() => editTeacher.locator('input').evaluateAll(inputs=>inputs.map(input=>(input as HTMLInputElement).value))).toContain('Devon');

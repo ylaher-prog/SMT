@@ -56,3 +56,36 @@
     transition: none;
   }
 }
+
+/* Grade bands stay opaque beneath the pinned group column. */
+tr.allocation-grade > :is(th, td) {
+  background-color: hsl(var(--grade-hue) 72% 96%);
+}
+tr.allocation-grade:hover > :is(th, td) {
+  background-color: hsl(var(--grade-hue) 70% 92%);
+}
+.allocation-grade-divider > td {
+  background-color: hsl(var(--grade-hue) 65% 87%);
+  border-color: hsl(var(--grade-hue) 55% 74%);
+}
+.dark tr.allocation-grade > :is(th, td) {
+  background-color: hsl(var(--grade-hue) 37% 15%);
+}
+.dark tr.allocation-grade:hover > :is(th, td) {
+  background-color: hsl(var(--grade-hue) 37% 20%);
+}
+.dark .allocation-grade-divider > td {
+  background-color: hsl(var(--grade-hue) 42% 26%);
+  border-color: hsl(var(--grade-hue) 40% 38%);
+}
+.allocation-teacher {
+  background-color: color-mix(in srgb, var(--teacher-colour) 20%, white);
+  color: #101827;
+  border-color: color-mix(in srgb, var(--teacher-colour) 65%, white);
+  border-inline-start: 4px solid var(--teacher-colour);
+}
+.dark .allocation-teacher {
+  background-color: color-mix(in srgb, var(--teacher-colour) 34%, #0f172a);
+  color: white;
+  border-color: var(--teacher-colour);
+}
