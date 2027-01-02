@@ -146,12 +146,16 @@ test('merge CSV updates by name and protects allocated merges',()=>{
 });
 
 test('merged teacher cells span original rows even with a shared subject filter',async({page})=>{
+    const setup=fixture();
+    setup.programmes[0].SubjectCodes+=';AC;GE';
+    setup.subjects.push(...['AC','GE'].map(CourseCode=>({CourseCode,CourseSubjectName:CourseCode,Periods:'Live:2'})));
+    setup.electiveGroups!.push({name:'Commerce',options:[{code:'AC',percent:50},{code:'GE',percent:50}]});
     const bundle=buildSync({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
         import React from 'react';
         import {createRoot} from 'react-dom/client';
         import AllocationGrid from './components/AllocationGrid';
         import {academicAllocationModel} from './utils/allocation2027';
-        const setup=${JSON.stringify(fixture())}; setup.programmes[0].Curriculum='CAPS';setup.programmes[0].Grade='10';const model=academicAllocationModel(setup);
+        const setup=${JSON.stringify(setup)}; setup.programmes[0].Curriculum='CAPS';setup.programmes[0].Grade='10';const model=academicAllocationModel(setup);
         function App(){
             const [filtered,set]=React.useState(false);
             const [split,showSplit]=React.useState(false);
@@ -167,11 +171,15 @@ test('merged teacher cells span original rows even with a shared subject filter'
     await page.goto('/grid-test');
     await page.addScriptTag({content:bundle.outputFiles[0].text});
     const grid=page.getByRole('table',{name:'Group subject assignments'});
+    await expect(grid.locator('th[scope=colgroup]')).toHaveText(['Core','Commerce','Languages']);
+    await expect(grid.locator('th[scope=colgroup]').last()).toHaveAttribute('colspan','2');
+    await expect(grid.locator('thead tr:last-child th span:first-child')).toHaveText(['EN','AC','GE','AF','AR']);
     await expect(grid.getByRole('rowheader')).toHaveCount(3);
     await expect(grid.locator('td[rowspan="2"]')).toHaveCount(2);
     await expect(grid.locator('td[rowspan="2"] button')).toHaveCount(2);
-    await expect(grid.getByRole('rowheader').filter({hasText:'Grade 10 F1'})).toContainText('4 periods (2 merged)');
+    await expect(grid.getByRole('rowheader').filter({hasText:'Grade 10 F1'})).toContainText('6 periods (2 merged)');
     await page.getByText('Shared only').click();
+    await expect(grid.locator('th[scope=colgroup]')).toHaveText(['Languages']);
     await expect(grid.getByRole('rowheader')).toHaveCount(2);
     await expect(grid.locator('td[rowspan="2"]')).toHaveCount(2);
     await expect(grid.getByRole('rowheader').first()).toContainText('2 periods (2 merged)');
