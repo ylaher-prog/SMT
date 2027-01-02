@@ -360,9 +360,11 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
     const electiveColours = useMemo(()=>{
         const names = [...new Set(props.model.slots.flatMap(s=>s.elective?[s.elective.name]:[]))].sort(collator.compare);
         return new Map(names.map((name,i)=>{
-            const tint = i%2 ? 'rgb(99 102 241 / 10%)' : 'rgb(20 184 166 / 9%)';
+            // Golden-angle spacing keeps neighbouring groups visually distinct.
+            const hue = (174 + i * 137.507764) % 360;
+            const tint = `hsl(${hue} 75% 50% / 9%)`;
             return [name,{
-                heading: i%2 ? 'bg-indigo-900 text-indigo-100' : 'bg-teal-900 text-teal-100',
+                heading: `hsl(${hue} 60% 24%)`,
                 backgroundImage: `linear-gradient(${tint}, ${tint})`,
             }];
         }));
@@ -398,7 +400,8 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
                     {grouped && <tr>
                         <th scope="col" rowSpan={2} className={`${heading} sticky left-0 z-20 border-r border-r-slate-600 pl-3 text-sm`}>Group</th>
                         {[...bands].map(([name,size])=><th key={name} scope="colgroup" colSpan={size}
-                            className={`border-b border-r border-slate-600 px-2 py-1 text-center text-xs font-semibold ${electiveColours.get(name)?.heading ?? 'bg-slate-700 text-white'}`}>
+                            style={{backgroundColor:electiveColours.get(name)?.heading}}
+                            className="border-b border-r border-slate-600 bg-slate-700 px-2 py-1 text-center text-xs font-semibold text-white">
                             <span className="block truncate" title={name || 'Core'}>{name || 'Core'}</span>
                         </th>)}
                     </tr>}
