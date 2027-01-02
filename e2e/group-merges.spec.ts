@@ -151,6 +151,14 @@ test('merged teacher cells span original rows even with a shared subject filter'
     setup.subjects.push(...['AC','GE','PH','CH'].map(CourseCode=>({CourseCode,CourseSubjectName:CourseCode,Periods:'Live:2'})));
     setup.electiveGroups!.push({name:'Science',options:[{code:'PH',percent:50},{code:'CH',percent:50}]});
     setup.electiveGroups!.push({name:'Commerce',options:[{code:'AC',percent:50},{code:'GE',percent:50}]});
+    for(const grade of ['11','12']) {
+        const codes=['GE','AC'].map(name=>grade+name);
+        setup.programmes.push({...setup.programmes[0],Code:grade,Grade:grade,Curriculum:'CAPS',SubjectCodes:codes.join(';')});
+        setup.groups.push({...setup.groups[0],Code:grade,Name:'Class '+grade,Programme:grade});
+        setup.subjects.push(...codes.map(CourseCode=>({CourseCode,CourseSubjectName:CourseCode.slice(2),Periods:'Live:3'})));
+        setup.electiveGroups!.push({name:'Grade '+grade+' options',options:codes.map(code=>({code,percent:50}))});
+        setup.phases[0].Programmes+=';'+grade;
+    }
     const bundle=buildSync({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
         import React from 'react';
         import {createRoot} from 'react-dom/client';
@@ -172,35 +180,45 @@ test('merged teacher cells span original rows even with a shared subject filter'
     await page.goto('/grid-test');
     await page.addScriptTag({content:bundle.outputFiles[0].text});
     const grid=page.getByRole('table',{name:'Group subject assignments'});
-    await expect(grid.locator('th[scope=colgroup]')).toHaveText(['Core','Commerce','Languages','Science']);
-    await expect(grid.locator('th[scope=colgroup]').last()).toHaveAttribute('colspan','2');
+    await expect(grid.locator('th[scope=colgroup]')).toHaveCount(0);
     await expect(grid.locator('thead tr:last-child th span:first-child')).toHaveText(['EN','AC','GE','AF','AR','CH','PH']);
-    const backgrounds=await grid.locator('tbody tr').first().locator('td').evaluateAll(cells=>cells.map(cell=>getComputedStyle(cell).backgroundImage));
+    const backgrounds=await grid.locator('tbody tr:has(th[scope=row])').first().locator('td').evaluateAll(cells=>cells.map(cell=>getComputedStyle(cell).backgroundImage));
     expect(backgrounds[0]).toBe('none');
     expect(backgrounds[1]).toContain('gradient');
     expect(backgrounds[1]).toBe(backgrounds[2]);
     expect(backgrounds[3]).toContain('gradient');
     expect(backgrounds[5]).toContain('gradient');
     expect(new Set([backgrounds[1],backgrounds[3],backgrounds[5]]).size).toBe(3);
-    const headings=await grid.locator('th[scope=colgroup]').evaluateAll(cells=>cells.slice(1).map(cell=>getComputedStyle(cell).backgroundColor));
+    const headings=await grid.locator('thead th').evaluateAll(cells=>cells.slice(2).map(cell=>getComputedStyle(cell).backgroundColor));
     expect(new Set(headings).size).toBe(3);
     await expect(grid.locator('tbody')).not.toContainText('Commerce');
     await expect(grid.locator('tbody')).not.toContainText('Languages ·');
     await expect(grid.locator('tbody')).toContainText('50%');
-    await expect(grid.getByRole('rowheader')).toHaveCount(3);
+    await expect(grid.getByRole('rowheader')).toHaveCount(5);
+    for(const grade of ['11','12']) {
+        const cells=grid.getByRole('row').filter({hasText:'Class '+grade}).locator('td');
+        for(const index of [1,2]) {
+            await expect(cells.nth(index)).toHaveCSS('background-image',backgrounds[1]);
+            await expect(cells.nth(index)).toContainText('3 periods');
+        }
+    }
     await expect(grid.locator('td[rowspan="2"]')).toHaveCount(2);
     await expect(grid.locator('td[rowspan="2"] button')).toHaveCount(2);
     await expect(grid.getByRole('rowheader').filter({hasText:'Grade 10 F1'})).toContainText('8 periods (2 merged)');
     await page.getByText('Shared only').click();
-    await expect(grid.locator('th[scope=colgroup]')).toHaveText(['Languages']);
+    await expect(grid.locator('thead th')).toHaveText(['Group','AF','AR']);
     await expect(grid.locator('td[rowspan="2"]').first()).toHaveCSS('background-image',backgrounds[3]);
     await expect(grid.getByRole('rowheader')).toHaveCount(2);
     await expect(grid.locator('td[rowspan="2"]')).toHaveCount(2);
     await expect(grid.getByRole('rowheader').first()).toContainText('2 periods (2 merged)');
     await page.getByText('Split example').click();
     await expect(grid.getByRole('rowheader')).toHaveCount(4);
-    await expect(grid.locator('td[rowspan="4"]')).toContainText('History F1–4');
-    await expect(grid.locator('td[rowspan="2"]')).toContainText(['Physics F1–2','Physics F3–4']);
+    await expect(grid.locator('td[rowspan="4"]')).toContainText('Merged · 4 groups');
+    await expect(grid.locator('td[rowspan="4"] p[title]').first()).toHaveAttribute('title',/History F1–4/);
+    const pairs=grid.locator('td[rowspan="2"]');
+    await expect(pairs).toHaveCount(2);
+    await expect(pairs.first().locator('p[title]').first()).toHaveAttribute('title',/Physics F1–2/);
+    await expect(pairs.last().locator('p[title]').first()).toHaveAttribute('title',/Physics F3–4/);
     await expect(grid.getByRole('rowheader').filter({hasText:'2 periods (2 merged)'})).toHaveCount(4);
 });
 
@@ -408,6 +426,8 @@ test('one elective merge saves distinct History and Physics sets together',async
     const model=academicAllocationModel(setup,new Map(setup.groups.map(g=>[g.Code,30])));
     expect(model.slots.map(s=>s.learnerCount)).toEqual([72,24,24]);
     const saved=applyAcademicAllocations(setup,model.slots.map((s,i)=>({Class:s.group.Code,Subject:s.subject.CourseCode,Teacher:['A','B','C'][i]})));
+    const scoped=phaseData(initialCatalogue.setups[0],{...initialSetup2027,data:saved},["FET"]).data;
+    expect(lessonsFor(scoped)).toEqual(lessonsFor(saved));
     const lessons=lessonsFor(saved);
     expect(lessons).toHaveLength(2);
     expect(lessons[0].teachers).toEqual(['A','B','C']);

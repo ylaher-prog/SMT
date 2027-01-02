@@ -1,3 +1,4 @@
+import { electiveColours } from '../utils/electiveColours';
 import SettingsDeleteDialog from './SettingsDeleteDialog';
 import React, {useMemo, useRef, useState} from 'react';
 import {planElectiveUpdate} from '../utils/electiveLinks';
@@ -30,6 +31,7 @@ export function ElectiveGroups({data,busy,save,download}:Props) {
     const [search,setSearch]=useState('');
     const [manual,setManual]=useState(false);
     const [error,setError]=useState('');
+    const electiveStyles=useMemo(()=>electiveColours(data),[data.subjects,data.electiveGroups]);
     const subjects=useMemo(()=>new Map(data.subjects.map(s=>[s.CourseCode,s])),[data.subjects]);
     const counts=useMemo(()=>allocationLearnerCounts(data),[data]);
     const used=new Set(groups.flatMap((g,i)=>i===index?[]:g.options.map(o=>o.code)));
@@ -93,7 +95,7 @@ export function ElectiveGroups({data,busy,save,download}:Props) {
         return list.map(g=><div key={g.name} className="flex flex-wrap items-center gap-3 border-t p-4 dark:border-slate-700">
             <div className="min-w-0 flex-1">
                 <strong>{g.name}</strong>
-                <div className="mt-2 flex flex-wrap gap-2">{g.options.map(o=><span key={o.code}
+                <div className="mt-2 flex flex-wrap gap-2">{g.options.map(o=><span key={o.code} style={electiveStyles.get(o.code)?.style}
                     title={subjects.get(o.code)?.CourseSubjectName} className="rounded-md bg-slate-100 px-2 py-1 dark:bg-slate-800">
                     {o.code} · {o.count!==undefined?o.count+' learners':o.percent+'%'}
                 </span>)}</div>

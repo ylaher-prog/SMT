@@ -1,7 +1,9 @@
+import type { electiveColours } from '../utils/electiveColours';
 import { mergeCapacity } from '../utils/mergeCapacity';
 import type { ElectiveGroup, GroupMerge, SetupRow } from '../utils/academicSetup2027';
 
 type Props = {
+    colours: ReturnType<typeof electiveColours>;
     projections: Map<string,number>;
     electives: ElectiveGroup[];
     draft: GroupMerge;
@@ -11,7 +13,7 @@ type Props = {
     onChange: (draft: GroupMerge) => void;
 };
 
-export default function SubjectMergeLayout({draft, projections, electives, groups, subjects, disabled, onChange}: Props) {
+export default function SubjectMergeLayout({draft, colours, projections, electives, groups, subjects, disabled, onChange}: Props) {
     const {members, layouts=[]}=draft;
     return <fieldset disabled={disabled} className="divide-y rounded-lg border dark:divide-slate-700 dark:border-slate-700">
         <legend className="mx-3 px-1 font-semibold">Classes per subject</legend>
@@ -43,7 +45,7 @@ export default function SubjectMergeLayout({draft, projections, electives, group
                 }
                 onChange({...draft,layouts:other.length?other:undefined});
             }
-            return <div key={subject} role="group" aria-label={name} className="space-y-2 p-3">
+            return <div key={subject} style={colours.get(subject)?.style} role="group" aria-label={name} className="space-y-2 p-3">
                 <div className="flex flex-wrap items-center gap-3">
                     <strong className="mr-auto">{name} · {manual?split.count+' per class':split.percent+'%'}</strong>
                     <button type="button" className="text-xs font-semibold hover:underline" onClick={()=>update([members])}>Merge all</button>

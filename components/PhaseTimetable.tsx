@@ -1,6 +1,7 @@
+import { electiveColours } from '../utils/electiveColours';
 import OutstandingItems from './OutstandingItems';
 import {encode,startOf,endOf,overlaps,unavailableAt} from '../utils/phaseRules';
-import {useRef,useState} from 'react';
+import {useMemo,useRef,useState} from 'react';
 import {suggestAllFixes, suggestFix, type LessonMove, days, lessonsFor, timeLabel, slotLabel, type PhaseSchedule} from '../utils/phaseTimetable';
 import {teachingGroups,type SetupData} from '../utils/academicSetup2027';
 
@@ -15,6 +16,7 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
     const {times,blocked,generated,rules,pinned}=schedule;
     const weekdays=[...rules.days].sort();
     const names=weekdays.map(d=>days[d]);
+    const electiveStyles=useMemo(()=>electiveColours(data),[data.subjects,data.electiveGroups]);
     const lessons=lessonsFor(data,rules);
     const groups=new Map(teachingGroups(data).map(g=>[g.Code,g.Name]));
     const staff=new Map(data.teachers.map(t=>[t.Code,t.Name]));
@@ -81,8 +83,9 @@ export default function PhaseTimetable({data,schedule,editable,busy,ready,change
     const canReturn = origin && source!==undefined && source!==index && lessons[source].choices.includes(origin.time);
     function card(i:number) {
         const l=lessons[i];
-        return <button key={i} type="button" aria-pressed={i===index} disabled={busy}
-            className={'mb-1 block w-full rounded-lg border-l-4 p-2 text-left text-xs '+(i===index?'border-teal-300 bg-teal-800 text-white':'border-teal-500 bg-teal-50 text-teal-950 dark:bg-teal-950 dark:text-teal-100')}
+        const colour=l.parts && electiveStyles.get(l.parts[0]?.subject);
+        return <button key={i} style={colour?{borderColor:colour.accent,backgroundImage:colour.backgroundImage,backgroundColor:i===index?colour.heading:undefined}:undefined} type="button" aria-pressed={i===index} disabled={busy}
+            className={'mb-1 block w-full rounded-lg border-l-4 p-2 text-left text-xs '+(i===index?'border-teal-300 bg-teal-800 text-white':colour?'bg-white text-slate-900 dark:bg-slate-900 dark:text-white':'border-teal-500 bg-teal-50 text-teal-950 dark:bg-teal-950 dark:text-teal-100')}
             onClick={()=>locate(i)}>
             <strong className="block">{subjectLabel(l)}{!l.parts?.[0]?.group && ' · '+groups.get(l.group)}</strong>
             {l.parts ? l.parts.map(p=>p.teachers.map(t=>staff.get(t)).join(', ')).join(' / ') : l.teachers.map(t=>staff.get(t)).join(', ')} · #{l.occurrence}{pinned.includes(i) && ' · Fixed'}

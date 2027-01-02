@@ -1,3 +1,4 @@
+import {subjectIdentity} from '../utils/electiveColours';
 import { allocationKey } from '../utils/allocation2027';
 import { type CSSProperties, Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { academicAllocationModel, AcademicAllocationChange } from '../utils/allocation2027';
@@ -52,7 +53,7 @@ function groupSlots(slots: Slot[], model: Model) {
     const sharedPeriods=new Map<string,number>();
     const teacherCodes = new Set<string>();
     const listed = new Set<Slot['eligible']>();
-    const columns = new Map<string, { name: string; department: string; elective: string }>();
+    const columns = new Map<string, { name: string; elective: string }>();
     for (const slot of slots) {
         const { group, programme, subject, department } = slot;
         // Keep one allocation key, including when filters leave only shared subjects.
@@ -64,10 +65,10 @@ function groupSlots(slots: Slot[], model: Model) {
             if(!original) continue;
             const row=groups.get(id) ?? {group:original,programme,learnerCount:model.learnerCounts.get(id),cells:new Map<string,Slot>(),periods:0};
             const name=subject.CourseSubjectName;
-            const elective=slot.elective?.name ?? '';
-            const key=JSON.stringify([elective,department?.Code,name]);
+            const elective=slot.elective ? model.colours.get(subject.CourseCode)?.key ?? '' : '';
+            const key=JSON.stringify([elective,subjectIdentity(name)]);
             const column=row.cells.has(key)?JSON.stringify([elective,department?.Code,name,subject.CourseCode]):key;
-            columns.set(column,{elective,name:key===column?name:name+' · '+subject.CourseCode,department:department?.Name || 'No department'});
+            columns.set(column,{elective,name:key===column?name:name+' · '+subject.CourseCode});
             row.cells.set(column,slot);
             if(slot.members) {
                 if(!clusters.has(id)) clusters.set(id,group.Name);
@@ -96,7 +97,7 @@ function groupSlots(slots: Slot[], model: Model) {
         modes, sharedPeriods,
         columns: [...columns].sort(([, a], [, b]) =>
             collator.compare(a.elective,b.elective) || a.elective.localeCompare(b.elective) ||
-            collator.compare(a.department, b.department) || collator.compare(a.name, b.name)),
+            collator.compare(a.name, b.name)),
         groups: [...groups.values()].sort((a, b) => collator.compare(a.programme.Grade, b.programme.Grade) ||
             collator.compare(a.programme.Curriculum, b.programme.Curriculum) ||
             collator.compare(clusters.get(a.group.Code)??'',clusters.get(b.group.Code)??'') || collator.compare(a.group.Name, b.group.Name)),
@@ -356,22 +357,7 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
         const grades = [...new Set(props.model.slots.map(s=>s.programme.Grade))].sort(collator.compare);
         return new Map(grades.map((grade,i)=>[grade,{'--grade-hue':(207+i*137)%360} as CSSProperties]));
     },[props.model]);
-    // Layer the tint over grade and hover backgrounds, behind teacher controls.
-    const electiveColours = useMemo(()=>{
-        const names = [...new Set(props.model.slots.flatMap(s=>s.elective?[s.elective.name]:[]))].sort(collator.compare);
-        return new Map(names.map((name,i)=>{
-            // Golden-angle spacing keeps neighbouring groups visually distinct.
-            const hue = (174 + i * 137.507764) % 360;
-            const tint = `hsl(${hue} 75% 50% / 9%)`;
-            return [name,{
-                heading: `hsl(${hue} 60% 24%)`,
-                backgroundImage: `linear-gradient(${tint}, ${tint})`,
-            }];
-        }));
-    },[props.model]);
-    const bands = new Map<string,number>();
-    for (const [, {elective}] of columns) bands.set(elective,(bands.get(elective) ?? 0)+1);
-    const grouped = bands.size > 1 || !bands.has('');
+    const palette = useMemo(()=>new Map([...props.model.colours.values()].map(c=>[c.key,c])),[props.model]);
     const subjectWidth = 122;
     const subjectsWidth = columns.length * subjectWidth;
     const groupWidth = `max(min(24rem, 48cqw), 100cqw - ${subjectsWidth}px)`;
@@ -394,22 +380,10 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
             <div ref={viewport} onScroll={updateScroll} tabIndex={0} className="max-h-[var(--workspace-table-height,max(19rem,calc(100dvh-24rem)))] overflow-auto [container-type:inline-size]">
                 <table aria-label="Group subject assignments" className="table-fixed border-separate border-spacing-0 text-sm"
                     style={{ width: `calc(${groupWidth} + ${subjectsWidth}px)` }}>
-                    <colgroup><col style={{width:groupWidth}} /></colgroup>
-                    {[...bands].map(([name,size])=><colgroup key={name} span={size} />)}
-                    <thead className="sticky top-0 z-10">
-                    {grouped && <tr>
-                        <th scope="col" rowSpan={2} className={`${heading} sticky left-0 z-20 border-r border-r-slate-600 pl-3 text-sm`}>Group</th>
-                        {[...bands].map(([name,size])=><th key={name} scope="colgroup" colSpan={size}
-                            style={{backgroundColor:electiveColours.get(name)?.heading}}
-                            className="border-b border-r border-slate-600 bg-slate-700 px-2 py-1 text-center text-xs font-semibold text-white">
-                            <span className="block truncate" title={name || 'Core'}>{name || 'Core'}</span>
-                        </th>)}
-                    </tr>}
-                    <tr>
-                        {!grouped && <th scope="col" className={`${heading} sticky left-0 z-20 border-r border-r-slate-600 pl-3 text-sm`}>Group</th>}
-                        {columns.map(([key, column]) => <th key={key} scope="col" style={{backgroundImage:electiveColours.get(column.elective)?.backgroundImage}} className={`${heading} border-r border-r-slate-600 !px-1.5 [overflow-wrap:anywhere]`}>
+                    <thead className="sticky top-0 z-10"><tr>
+                        <th scope="col" style={{width:groupWidth}} className={`${heading} sticky left-0 z-20 border-r border-r-slate-600 pl-3 text-sm`}>Group</th>
+                        {columns.map(([key, column]) => <th key={key} scope="col" style={{backgroundColor:palette.get(column.elective)?.heading}} className={`${heading} border-r border-r-slate-600 !px-1.5 [overflow-wrap:anywhere]`}>
                             <span className="block text-xs leading-4">{column.name}</span>
-                            <span title={column.department} className="mt-0.5 block truncate font-normal text-slate-300">{column.department}</span>
                         </th>)}
                     </tr></thead>
                     <tbody>{groups.map(({ group, programme, cells, periods, learnerCount }, i) => <Fragment key={group.Code}>
@@ -433,7 +407,7 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
                             <p className={`mt-1 text-xs tabular-nums ${muted}`}>{learnerCount === undefined ? 'Learner count pending' : `${learnerCount} projected`} · {group.Learners} max · {periods+(sharedPeriods.get(group.Code)??0)} periods{sharedPeriods.has(group.Code) && ` (${sharedPeriods.get(group.Code)} merged)`}</p>
                         </th>
                         {columns.map(([key, column]) => {
-                            const backgroundImage=electiveColours.get(column.elective)?.backgroundImage;
+                            const backgroundImage=palette.get(column.elective)?.backgroundImage;
                             const slot = cells.get(key);
                             // A different merge can interrupt this one. Never span an unrelated class.
                             if(slot?.members && groups[i-1]?.cells.get(key)===slot) return null;
@@ -444,7 +418,7 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
                             return slot ? <td id={first?slot.key:undefined} rowSpan={span} style={{scrollMarginInlineStart:groupWidth,backgroundImage}} tabIndex={-1} key={key}
                                 className={`${divider} border-r px-1.5 py-2 ${slot.members ? (backgroundImage?'align-middle':'align-middle bg-teal-50 dark:bg-teal-950') : 'align-top'} focus-within:ring-2 focus-within:ring-inset focus-within:ring-teal-500`}>
                                 {slot.members && <p className="mb-1 text-center text-xs font-semibold text-teal-800 dark:text-teal-200"
-                                    title={slot.members.map(id=>props.model.groups.get(id)?.Name).join(' + ')}>{slot.group.Name} · {slot.members.length} groups</p>}
+                                    title={slot.group.Name+' · '+slot.members.map(id=>props.model.groups.get(id)?.Name).join(' + ')}>Merged · {slot.members.length} groups</p>}
                                 <AssignmentContent colours={colours} slot={slot} {...props} />
                             </td> :
                                 <td key={key} style={{backgroundImage}} className={`${divider} border-r bg-slate-100/70 text-center text-slate-400 dark:bg-slate-800/60`}>

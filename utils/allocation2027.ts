@@ -1,3 +1,4 @@
+import { electiveColours } from '../utils/electiveColours';
 import { teachingMerges } from './academicSetup2027';
 import { allocationLearnerCounts } from './learnerProjections';
 import { z } from 'zod';
@@ -164,7 +165,7 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
             }];
         });
     });
-    return { slots, teachers, assignments, groups, learnerCounts };
+    return { slots, teachers, assignments, groups, learnerCounts, colours:electiveColours(data) };
 }
 
 export type PlanningLoad = { knownLearners?:number; learners:number; periods:[string,number][]; missing:boolean; estimated:boolean };

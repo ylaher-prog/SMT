@@ -1,3 +1,4 @@
+import { electiveColours } from '../utils/electiveColours';
 import SubjectTypes from './SubjectTypes';
 import GroupMerges from './GroupMerges';
 import { ElectiveGroups } from './ElectiveGroups';
@@ -107,6 +108,7 @@ function SetupTable({ popup, teacherRequest, name, data, busy, onChange, onSaveP
     actions?: ReactNode;
 }) {
     const columns = Object.entries(setupCollections[name].fields);
+    const electiveStyles=useMemo(()=>electiveColours(data),[data.subjects,data.electiveGroups]);
     const [confirmRemoveAll, setConfirmRemoveAll] = useState(false);
     const [removalResult, setRemovalResult] = useState<SaveResult>();
     const [query, setQuery] = useState('');
@@ -719,7 +721,7 @@ function SetupTable({ popup, teacherRequest, name, data, busy, onChange, onSaveP
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {rows.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(({ row, index }) => (
-                            <tr key={index} className="group align-top hover:bg-slate-50/80 dark:hover:bg-slate-800/50">
+                            <tr key={index} style={name==='subjects'?electiveStyles.get(row.CourseCode)?.style:undefined} className="group align-top hover:bg-slate-50/80 dark:hover:bg-slate-800/50">
                                 {viewColumns.map((column, columnIndex) => {
                                     const value = column.value(row);
                                     const contents = column.list ? splitValues(value).join(', ') : value;

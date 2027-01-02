@@ -1,3 +1,4 @@
+import { electiveColours } from '../utils/electiveColours';
 import SubjectMergeLayout from './SubjectMergeLayout';
 import SettingsDeleteDialog from './SettingsDeleteDialog';
 import SettingsActions from './SettingsActions';
@@ -14,6 +15,7 @@ const menu='rounded-md px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-slat
 type Props={data:SetupData;download:(file:string,content:string)=>void;busy:boolean;save:(merges:GroupMerge[])=>Promise<{ok:boolean;message?:string}>};
 
 export default function GroupMerges({data,busy,save,download}:Props) {
+    const electiveStyles=useMemo(()=>electiveColours(data),[data.subjects,data.electiveGroups]);
     const projections=useMemo(()=>allocationLearnerCounts(data),[data]);
     const merges=data.groupMerges??[];
     const upload=useRef<HTMLInputElement>(null);
@@ -154,9 +156,9 @@ export default function GroupMerges({data,busy,save,download}:Props) {
                 <p className="my-1">{m.members.map(c=>groups.get(c)?.Name??'Missing group').join(' + ')}</p>
                 {m.layouts?.length ? <div className="text-xs">{m.subjects.map(code=>{
                     const sets=m.layouts?.find(l=>l.subject===code)?.sets;
-                    return <p key={code}><strong>{subjects.get(code)?.CourseSubjectName}</strong> · {sets ?
+                    return <p key={code} style={electiveStyles.get(code)?.style} className="px-2 py-1"><strong>{subjects.get(code)?.CourseSubjectName}</strong> · {sets ?
                         sets.map(set=>set.members.map(id=>groups.get(id)?.Name).join(' + ')).join(' / ') || 'Separate' : 'All together'}</p>;
-                })}</div> : <p className="text-xs">{m.subjects.map(c=>subjects.get(c)?.CourseSubjectName??c).join(' · ')}</p>}
+                })}</div> : <div className="flex flex-wrap gap-1 text-xs">{m.subjects.map(c=><span key={c} className="rounded px-2 py-1" style={electiveStyles.get(c)?.style}>{subjects.get(c)?.CourseSubjectName??c}</span>)}</div>}
             </div><button className="font-semibold underline" disabled={busy} onClick={()=>open(m)}>Edit</button>
         </div>)}
         {draft && <SettingsDialog title={existing?'Edit merged group':'Merge groups'} busy={busy} onClose={()=>{setDraft(undefined);setError('');}}>
@@ -204,7 +206,7 @@ export default function GroupMerges({data,busy,save,download}:Props) {
                         setError('');
                     }}/> }
                 {!draft.subjectOnly && !!selected.length && !retained.length &&
-                    <SubjectMergeLayout projections={projections} electives={data.electiveGroups??[]} draft={draft} groups={groups} subjects={subjects} disabled={assigned}
+                    <SubjectMergeLayout colours={electiveStyles} projections={projections} electives={data.electiveGroups??[]} draft={draft} groups={groups} subjects={subjects} disabled={assigned}
                         onChange={next=>{setDraft(next);setError('');}}/>}
                 {empty && !!selected.length && <p>Merge at least two classes for one subject.</p>}
                 {!!retained.length && <p className="text-xs">Existing subjects kept with this merge: {retained.map(c=>subjects.get(c)?.CourseSubjectName??c).join(', ')}</p>}

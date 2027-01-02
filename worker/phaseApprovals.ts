@@ -3,7 +3,7 @@ import { defaults, order, rulesProblem, rulesSchema, type PhaseRules } from '../
 import { teacherGroup, teacherSubject, lessonSignature, suggestAllFixes, suggestFix, blockedSlots, lessonsFor, reservations, slotLabel, timetable, type Bookings, type Lesson } from '../utils/phaseTimetable';
 import type { DurableObjectStorage, Request as WorkerRequest } from '@cloudflare/workers-types';
 import { z } from 'zod';
-import { teachingGroups, teachingOptions, electiveIssues, phaseTeachingSubjectCodes, phaseIncludesProgramme, phaseHeadTeachers, splitValues, isTeacherAvailable, normalizeAcademicSetup, initialSetup2027, type SetupData, type Setup2027 } from '../utils/academicSetup2027';
+import { mergeLessons, teachingGroups, teachingOptions, electiveIssues, phaseTeachingSubjectCodes, phaseIncludesProgramme, phaseHeadTeachers, splitValues, isTeacherAvailable, normalizeAcademicSetup, initialSetup2027, type SetupData, type Setup2027 } from '../utils/academicSetup2027';
 import { planningLoad, academicAllocationModel, academicAllocationSave, allocationKey, applyAcademicAllocations } from '../utils/allocation2027';
 import { allocationLearnerCounts } from '../utils/learnerProjections';
 import { catalogueStorageKey, initialCatalogue, setupStorageKey, sharedActiveSetup, type SetupCatalogue, type SetupMetadata } from '../utils/setupCatalogue';
@@ -27,7 +27,7 @@ export function phaseData(metadata: SetupMetadata, record: Setup2027, codes: str
     const groups = data.groups.filter(row => programmeIds.has(row.Programme));
     const classes = new Set(groups.map(row => row.Code));
     const groupMerges=data.groupMerges?.filter(m=>m.members.every(c=>classes.has(c)));
-    for(const merge of groupMerges??[]) classes.add(merge.code);
+    for(const merge of (groupMerges??[]).flatMap(mergeLessons)) classes.add(merge.code);
     const teachers: SetupData['teachers'] = data.teachers.filter(t => splitValues(t.Phases).some(code => codes.includes(code)) ||
         phases.some(p => p.Lead === t.Code)).map(t => ({
             ...t, Phases: splitValues(t.Phases).filter(code => codes.includes(code)).join(';'),
