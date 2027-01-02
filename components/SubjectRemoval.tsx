@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import type {SetupData,SetupRow} from '../utils/academicSetup2027';
-import {subjectLinks,subjectRemovalBlockers,unlinkSubject} from '../utils/setupRemovalImpact';
+import {subjectRecordLinks} from '../utils/subjectRecordLinks';
+import {subjectLinks,unlinkSubject} from '../utils/setupRemovalImpact';
 import {DeleteDialogActions} from './SettingsDeleteDialog';
 
 type Props={
@@ -15,7 +16,35 @@ export default function SubjectRemoval({data,subject,busy,close,save,done}:Props
     const [confirm,setConfirm]=useState(false);
     const [error,setError]=useState('');
     const links=subjectLinks(data,subject.CourseCode);
-    const blockers=subjectRemovalBlockers(data,subject.CourseCode);
+    const blockers=subjectRecordLinks(data,subject.CourseCode);
+    const [active,review]=useState('');
+    const [notice,setNotice]=useState('');
+    const record=blockers.find(b=>b.id===active);
+    if(record) {
+        let plan:ReturnType<typeof record.preview>|undefined;
+        let problem='';
+        try {plan=record.preview();} catch(e) {problem=e instanceof Error?e.message:'Unable to unlink this record.';}
+        const back=()=>{review('');setError('');};
+        return <section aria-label="Review linked record" className="space-y-3 text-sm">
+            <h3 className="font-semibold">{record.label}</h3>
+            <p>{subject.CourseSubjectName} · {subject.CourseCode}</p>
+            {plan?.details.map((line,i)=><p key={i}>{line}</p>)}
+            {(problem||error) && <p role="alert" className="text-red-700 dark:text-red-300">{problem||error}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+                <button type="button" disabled={busy} className="rounded-lg border px-3 py-2" onClick={back}>Back to removal</button>
+                <button type="button" disabled={busy||!plan} className="rounded-lg bg-red-700 px-3 py-2 text-white disabled:opacity-50"
+                    onClick={async()=>{
+                        if(!plan) return;
+                        try {
+                            const result=await save(plan.next);
+                            if(!result.ok) return setError(result.message||'Could not save changes.');
+                            setNotice(record.label+' unlinked.');
+                            back();
+                        } catch(e) {setError(e instanceof Error?e.message:'Could not save changes.');}
+                    }}>Unlink and return</button>
+            </div>
+        </section>;
+    }
     const all=links.flatMap(link=>link.records.map(r=>r.id));
     const label=subject.CourseSubjectName+' ('+subject.CourseCode+')';
     const auto=selected.length<all.length;
@@ -34,6 +63,9 @@ export default function SubjectRemoval({data,subject,busy,close,save,done}:Props
         </p>}
         <section aria-label="Linked records" className="space-y-2">
             <h3 className="font-semibold">Linked records</h3>
+            {notice && <p role="status">{notice}</p>}
+            {blockers.map(b=><a key={b.id} href="#review-subject-link" className="block rounded-lg border p-2 font-medium text-teal-800 underline dark:border-slate-700 dark:text-teal-300"
+                onClick={event=>{event.preventDefault();setError('');setNotice('');review(b.id);}}>{b.label}</a>)}
             {!!links.length && !confirm && !blockers.length && <p className="text-xs">Open a link to review individual records before saving.</p>}
             {!links.length && !blockers.length && <p>No linked records found.</p>}
             {links.map(({table,label,records})=><div key={table} className="rounded-lg border p-2 dark:border-slate-700">
@@ -52,7 +84,6 @@ export default function SubjectRemoval({data,subject,busy,close,save,done}:Props
                 </div>
             </div>)}
         </section>
-        {blockers.length>0 && <div role="alert" className="text-amber-800 dark:text-amber-300">{blockers.map(b=><p key={b}>{b}</p>)}</div>}
         {error && <p role="alert" className="text-red-700 dark:text-red-300">{error}</p>}
         {!confirm && selected.length>0 && <button type="button" disabled={busy} className="rounded-lg border px-3 py-2 font-medium" onClick={()=>submit(false)}>
             Unlink selected ({selected.length}) and keep subject

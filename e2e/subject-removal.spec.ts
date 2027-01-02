@@ -52,3 +52,57 @@ test('review subject links, unlink a teacher only, cancel and confirm automatic 
     expect(removed.groups[0].Subjects).toBe('IT2');
     expect(removed.departments[0].Subjects).toBe('IT2');
 });
+
+test('open exact links, return after each save and remove only when clear',async({page})=>{
+    const setup:SetupData={...data,
+        groups:['F1','F2'].map(Code=>({Code,Name:Code,Programme:'P',Mode:'Live',Learners:'35'})),
+        subjects:data.subjects.map(s=>({...s,Periods:'Live:2'})),
+        electiveGroups:[{name:'Options',options:[{code:'IT',percent:50},{code:'IT2',percent:50}]}],
+        groupMerges:[{code:'M',name:'Shared classes',members:['F1','F2'],subjects:['IT','IT2']}],
+        allocations:[{Subject:'IT',Class:'M',Teacher:'T'},{Subject:'IT',Class:'M',Teacher:'B'}],
+    };
+    const bundle=buildSync({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
+        import {useState} from 'react';
+        import {createRoot} from 'react-dom/client';
+        import SubjectRemoval from './components/SubjectRemoval';
+        function App(){
+            const [current,set]=useState(${JSON.stringify(setup)});
+            window.current=current;
+            if(!current.subjects.some(s=>s.CourseCode==='IT')) return <p>Removed</p>;
+            return <SubjectRemoval data={current} subject={current.subjects[0]} busy={false}
+                close={()=>{}} done={()=>{}} save={async next=>{set(structuredClone(next));return {ok:true}}}/>;
+        }
+        createRoot(document.body).render(<App/>);
+    `},jsx:'automatic',bundle:true,write:false,platform:'browser'});
+    await page.setContent('<body></body>');
+    await page.addScriptTag({content:bundle.outputFiles[0].text});
+    const snapshot=()=>page.evaluate(()=>(window as any).current as SetupData);
+    const review=page.getByRole('region',{name:'Review linked record'});
+    const unlink=review.getByText('Unlink and return');
+    const merge=page.getByRole('link',{name:'Merged group · Shared classes'});
+    const elective=page.getByRole('link',{name:'Elective group · Options'});
+    const remove=page.getByText('Auto-unlink and remove');
+    await expect(remove).toBeDisabled();
+    await merge.click();
+    await expect(unlink).toBeDisabled();
+    await review.getByText('Back to removal').click();
+    await page.getByRole('link',{name:/Allocation .*Taylor/}).click();
+    await unlink.click();
+    await expect(merge).toBeVisible();
+    expect((await snapshot()).allocations).toEqual([setup.allocations[1]]);
+    await page.getByRole('link',{name:/Allocation .*\(B\)/}).click();
+    await unlink.click();
+    await merge.click();
+    await expect(review).toContainText('F1 + F2');
+    await unlink.click();
+    await expect(merge).toHaveCount(0);
+    await elective.click();
+    await expect(review).toContainText('dissolves the pairing');
+    await unlink.click();
+    await expect(remove).toBeEnabled();
+    expect((await snapshot()).subjects).toHaveLength(2);
+    await remove.click();
+    await page.getByText('Yes, unlink and remove').click();
+    await expect(page.getByText('Removed')).toBeVisible();
+    expect((await snapshot()).subjects.map(s=>s.CourseCode)).toEqual(['IT2']);
+});

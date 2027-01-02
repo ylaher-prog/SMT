@@ -671,7 +671,7 @@ function SetupTable({ saveUnlinks, popup, teacherRequest, name, data, busy, onCh
                 title={removalImpact ? `Remove ${removalImpact.label}?` : `${editor?.index === -1 ? 'New' : 'Edit'} ${recordLabel}`}
                 onClose={entryToRemove ? () => setEntryToRemove(undefined) : closeEditor}>
                 {entryToRemove && name==='subjects' && saveUnlinks ?
-                    <SubjectRemoval data={data} subject={entryToRemove} busy={busy} save={saveUnlinks}
+                    <SubjectRemoval data={data} subject={data.subjects.find(s=>s.CourseCode===entryToRemove.CourseCode)??entryToRemove} busy={busy} save={saveUnlinks}
                         close={()=>setEntryToRemove(undefined)} done={confirmation=>{
                             setEntryRemoval({ok:true,confirmation});
                             setEntryToRemove(undefined);
@@ -939,7 +939,7 @@ export default function AcademicSetup2027({ popup, teacherRequest, metadata, onP
             window.dispatchEvent(new Event(academicSetupChanged));
             setData(previous => previous === expectedDraft ? record.data : previous);
             const haveProgrammeRules = record.data.programmeRules?.some(rule => rule.grades.some(grade => grade.modes.length));
-            if (haveProgrammeRules && !complete && stepIndex < lastStep) {
+            if (!preserveLinks && haveProgrammeRules && !complete && stepIndex < lastStep) {
                 const before = checkSetup(saved.data, true);
                 const after = checkSetup(record.data, true);
                 const passed = (index: number) => setupSteps[index].collections.every(name => !after[name].length);
