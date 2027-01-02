@@ -1,8 +1,11 @@
 import { choicesFor, dayOf, defaults, overlaps, startOf, unavailableAt, type PhaseRules } from './phaseRules';
 export { days, slotLabel, timeLabel } from './phaseRules';
-import { teachingGroups, classElectives, classSubjects, periodLimits, isSelfPaced, type SetupData } from './academicSetup2027';
+import { splitElectiveBlocks, teachingGroups, classElectives, classSubjects, periodLimits, isSelfPaced, type SetupData } from './academicSetup2027';
 
-export type Lesson = { members?:string[]; parts?:{subject:string; teachers:string[]}[]; group:string; subject:string; teachers:string[]; choices:number[]; occurrence:number };
+export type Lesson = { members?:string[]; parts?:{group?:string; subject:string; teachers:string[]}[]; group:string; subject:string; teachers:string[]; choices:number[]; occurrence:number };
+export function teacherGroup(lesson:Pick<Lesson,'group'|'parts'>,teacher:string) {
+    return lesson.parts?.find(p=>p.teachers.includes(teacher))?.group ?? lesson.group;
+}
 export function teacherSubject(lesson:Pick<Lesson,'subject'|'parts'>,teacher:string) {
     return lesson.parts?.find(p=>p.teachers.includes(teacher))?.subject ?? lesson.subject;
 }
@@ -16,6 +19,7 @@ export function lessonsFor(data:SetupData,rules:PhaseRules=defaults) {
     const groups = new Map(teachingGroups(data).map(g=>[g.Code,g]));
     const subjects = new Map(data.subjects.map(s=>[s.CourseCode,periodLimits(s.Periods)]));
     const programmes=new Map((data.programmes??[]).map(p=>[p.Code,p]));
+    const blocks=splitElectiveBlocks(data);
     const paired=new Set<string>();
     const byMode = new Map<string,number[]>();
     const rows = new Map<string,Set<string>>();
@@ -38,7 +42,14 @@ export function lessonsFor(data:SetupData,rules:PhaseRules=defaults) {
         if (!count || count>250 || lessons.length+count>20000) throw Error('Check weekly subject periods in Academic Setup.');
         const elective=data.electiveGroups?.length && row ? classElectives(data,classSubjects(row,programmes.get(row.Programme))).get(subject) : undefined;
         let parts:Lesson['parts'];
-        if(elective) {
+        const block=blocks.get(key);
+        if(block) {
+            parts=block.keys.map(partKey=>{
+                paired.add(partKey);
+                const [group,subject]=JSON.parse(partKey);
+                return {group,subject,teachers:[...(rows.get(partKey)??[])].sort()};
+            });
+        } else if(elective) {
             parts=elective.options.map(({code})=>{
                 const partKey=JSON.stringify([group,code]);
                 paired.add(partKey);
@@ -46,7 +57,7 @@ export function lessonsFor(data:SetupData,rules:PhaseRules=defaults) {
             });
         }
         const teachers = parts ? [...new Set(parts.flatMap(p=>p.teachers))].sort() : [...set].sort();
-        for (let occurrence=1;occurrence<=count;occurrence++) lessons.push({group,subject,teachers,choices,occurrence,members:members.get(group),...(parts?{parts}:{})});
+        for (let occurrence=1;occurrence<=count;occurrence++) lessons.push({group,subject,teachers,choices,occurrence,members:block?.members??members.get(group),...(parts?{parts}:{})});
     }
     return lessons;
 }

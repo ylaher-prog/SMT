@@ -8,7 +8,10 @@ export function groupMergeCsv(merges:GroupMerge[],data:SetupData) {
     const names=new Map(data.groups.map(g=>[g.Code,g.Name]));
     const bySubject=new Map((data.electiveGroups??[]).flatMap(group=>
         group.options.map(option=>[option.code,group] as const)));
-    return writeCsvRows([columns,...merges.map(m=>{
+    const includeSubject=!merges.length || merges.some(m=>m.subjectOnly);
+    return writeCsvRows([includeSubject?[...columns,'Subject code']:columns,...merges.map(m=>{
+        const classes=m.members.map(id=>names.get(id)).join(';');
+        if(m.subjectOnly) return [m.name,classes,'',m.subjects[0]];
         const codes=new Set(m.subjects);
         const electives=new Set(m.subjects.map(code=>bySubject.get(code)));
         const labels=[...electives].map(group=>{
@@ -17,13 +20,14 @@ export function groupMergeCsv(merges:GroupMerge[],data:SetupData) {
             if(group.name.includes(';')) throw Error('Remove the semicolon from elective group “'+group.name+'” before exporting.');
             return group.name;
         });
-        return [m.name,m.members.map(id=>names.get(id)).join(';'),labels.join(';')];
+        return [m.name,classes,labels.join(';'),...(includeSubject?['']:[])];
     })]);
 }
 
 export function previewGroupMerges(text:string,data:SetupData) {
     const [header,...rows]=readUploadCsv(text);
-    if(!rows.length || header.length!==columns.length || columns.some((c,i)=>header[i].toLowerCase()!==c.toLowerCase()))
+    const includeSubject=header?.length===4 && header[3].toLowerCase()==='subject code';
+    if(!rows.length || (!includeSubject && header.length!==columns.length) || columns.some((c,i)=>header[i].toLowerCase()!==c.toLowerCase()))
         throw Error('Use the merged groups template with one row per merge.');
     const current=new Map((data.groupMerges??[]).map(m=>[m.name.trim().toLowerCase(),m]));
     const incoming=new Map<string,GroupMerge>();
@@ -45,22 +49,23 @@ export function previewGroupMerges(text:string,data:SetupData) {
     const periods=new Map(data.subjects.map(s=>[s.CourseCode,periodLimits(s.Periods)]));
     let updated=0;
     for(const [i,row] of rows.entries()) {
-        const [name,classes,labels]=row;
+        const [name,classes,labels,subject]=row;
+        if(subject && labels) throw Error('Row '+(i+2)+' · Choose either elective groups or one subject.');
         const members=splitValues(classes).map(label=>{
             const ids=byName.get(label.toLowerCase());
             if(!ids) throw Error('Row '+(i+2)+' · Unknown group “'+label+'”.');
             if(ids.length>1) throw Error('Row '+(i+2)+' · Multiple groups named “'+label+'”. Give each group a unique name.');
             return ids[0];
         });
-        const subjects=splitValues(labels).flatMap(label=>{
+        const subjects=subject?[subject]:splitValues(labels).flatMap(label=>{
             const codes=electives.get(label.toLowerCase());
             if(!codes) throw Error('Row '+(i+2)+' · Unknown elective group “'+label+'”. Check Subjects → Elective Groups.');
             return codes;
         });
         if(new Set(subjects).size!==subjects.length) throw Error('Row '+(i+2)+' · List each elective group only once.');
         const key=name.toLowerCase();
-        if(row.length!==3 || !name || members.length<2 || !subjects.length)
-            throw Error('Row '+(i+2)+' needs a name, two or more group names and at least one elective group name.');
+        if(row.length!==header.length || !name || members.length<2 || !subjects.length)
+            throw Error('Row '+(i+2)+' needs a name, two or more group names and an elective group name or subject code.');
         if(incoming.has(key)) throw Error('Use a single row for '+name+'.');
         const existing=current.get(key);
         // Preserve the stored order when a CSV simply reorders equivalent choices.
@@ -77,7 +82,7 @@ export function previewGroupMerges(text:string,data:SetupData) {
         if(!mode || subjects.some(c=>!periods.get(c)?.get(mode)))
             throw Error('Check the group names and scheduled subjects for '+name+'.');
         if(existing) updated++;
-        incoming.set(key,{name,members,subjects,code:existing?.code??'merge-'+crypto.randomUUID()});
+        incoming.set(key,{name,members,subjects,...(subject?{subjectOnly:true as const}:{}),code:existing?.code??'merge-'+crypto.randomUUID()});
     }
     const merges=[...new Map([...current,...incoming]).values()];
     const issue=mergeIssues({...data,groupMerges:merges})[0];

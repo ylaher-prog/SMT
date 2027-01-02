@@ -1,6 +1,6 @@
 import { allocationLearnerCounts } from './learnerProjections';
 import { z } from 'zod';
-import { allocationSubjects, mergeBreakdown, teachingGroups, mergeCounts, classElectives, manualSplit, electiveCounts, electiveIssues, classSubjects, isTeacherAvailable, periodLimits, phaseIncludesProgramme, programmeAllowsMode, programmeModes, configuredSetupYear, splitValues, teacherLearnerLimit, teacherProgrammeCodes, isSelfPaced, type SetupData, type SetupRow } from './academicSetup2027';
+import { splitElectiveBlocks, allocationSubjects, mergeBreakdown, teachingGroups, mergeCounts, classElectives, manualSplit, electiveCounts, electiveIssues, classSubjects, isTeacherAvailable, periodLimits, phaseIncludesProgramme, programmeAllowsMode, programmeModes, configuredSetupYear, splitValues, teacherLearnerLimit, teacherProgrammeCodes, isSelfPaced, type SetupData, type SetupRow } from './academicSetup2027';
 
 export const normalized = (text = '') => text.trim().toLowerCase();
 
@@ -70,8 +70,9 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
         if (!planningCounts.has(group.Code) && Number.isSafeInteger(max) && max > 0)
             planningCounts.set(group.Code,max);
     }
-    const actualParts=mergeBreakdown(data,learnerCounts);
-    const plannedParts=mergeBreakdown(data,planningCounts);
+    const blocks=splitElectiveBlocks(data);
+    const actualParts=mergeBreakdown(data,learnerCounts,blocks);
+    const plannedParts=mergeBreakdown(data,planningCounts,blocks);
     function size(parts:Map<string,number>|undefined, fallback:number|undefined) {
         return parts ? [...parts.values()].reduce((a,b)=>a+b,0) : fallback;
     }
@@ -87,6 +88,11 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
             for(const {code,percent} of elective.options) splits.set(allocationKey(group.Code,code),
                 {name:elective.name,percent,count:counts?.get(code),planned:planned?.get(code),parallel:elective.options.filter(o=>o.code!==code).map(o=>o.code)});
         }
+    }
+    for(const [key,block] of blocks) {
+        const [,code]=JSON.parse(key);
+        if(!splits.has(key)) splits.set(key,{name:block.elective.name,
+            percent:block.elective.options.find(o=>o.code===code)?.percent,parallel:[]});
     }
     const assignments = new Map<string, SetupRow[]>();
 
@@ -151,7 +157,7 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
             const estimates=plannedParts.get(group.Code)?.get(code);
             const plannedCount=size(estimates, plannedParts.has(group.Code)?undefined:elective?.planned ?? planningCounts.get(group.Code));
             const learnerCount=size(parts, actualParts.has(group.Code)?undefined:elective?.count ?? groupCount);
-            return [{ key, group, offered, members:memberships.get(group.Code), groupCount, elective, parts, estimates, plannedCount, learnerCount, programme, phases, subject: linked.row, department, periods, scheduled,
+            return [{ key, block:blocks.get(key), group, offered, members:memberships.get(group.Code), groupCount, elective, parts, estimates, plannedCount, learnerCount, programme, phases, subject: linked.row, department, periods, scheduled,
                 eligible,
             }];
         });
@@ -192,7 +198,7 @@ export function allocateProgrammes(data: SetupData, model: ReturnType<typeof aca
             [...workloads.values()].some(load=>load.estimated);
         const occupied=new Map<string,Set<string>>();
         for(const slot of model.slots) if(slot.elective && slot.scheduled) {
-            const key=allocationKey(slot.group.Code,slot.elective.name);
+            const key=slot.block?.keys[0]??allocationKey(slot.group.Code,slot.elective.name);
             if(!occupied.has(key)) occupied.set(key,new Set());
             for(const a of model.assignments.get(slot.key)??[]) occupied.get(key)!.add(a.Teacher);
         }
@@ -203,7 +209,7 @@ export function allocateProgrammes(data: SetupData, model: ReturnType<typeof aca
         let missingCounts = 0, provisional = 0;
         for (const slot of order) {
             const { group, programme, subject, periods, scheduled } = slot;
-            const busy=slot.elective && scheduled ? occupied.get(allocationKey(group.Code,slot.elective.name)) : undefined;
+            const busy=slot.elective && scheduled ? occupied.get(slot.block?.keys[0]??allocationKey(group.Code,slot.elective.name)) : undefined;
             const eligible=busy ? slot.eligible.filter(t=>!busy.has(t.row.Code)) : slot.eligible;
             if (!eligible.length) {
                 blockers.push({ key: slot.key, reason: 'No eligible teacher', evidence: [

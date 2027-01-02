@@ -1,4 +1,4 @@
-import {teacherSubject} from '../utils/phaseTimetable';
+import {teacherGroup,teacherSubject} from '../utils/phaseTimetable';
 import type { DurableObjectStorage } from '@cloudflare/workers-types';
 import type { SetupData } from '../utils/academicSetup2027';
 import type { StaffAccess } from '../utils/sandboxAccess';
@@ -27,7 +27,7 @@ export async function publishedWeek(storage: Pick<DurableObjectStorage, 'get'>, 
         plan.lessons.forEach((lesson, index) => {
             const time = plan.times[index];
             if (!lesson.teachers.includes(staff.code) || !Number.isInteger(time) || time < 0) return;
-            lessons.push({ time, phase: phase.Name, group: groups.get(lesson.group) || lesson.group,
+            lessons.push({ time, phase: phase.Name, group: groups.get(teacherGroup(lesson,staff.code)) || teacherGroup(lesson,staff.code),
                 subject: subjects.get(teacherSubject(lesson,staff.code)) || teacherSubject(lesson,staff.code) });
         });
     }

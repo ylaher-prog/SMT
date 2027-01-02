@@ -174,7 +174,7 @@ export function academicPortalData(active: ActiveSetup, tenantId: string, existi
         if (!programme) return [];
         const subjects=allocationSubjects(row,programme,modePeriods).filter(code=>!data.groupMerges?.some(m=>m.members.includes(row.Code) && m.subjects.includes(code)));
         const subjectLearners:Record<string,number>={};
-        for(const elective of new Set(classElectives(data,subjects).values())) {
+        for(const elective of new Set(classElectives(data,allocationSubjects(row,programme,modePeriods)).values())) {
             if(!learnerCounts.has(row.Code) && !manualSplit(elective)) continue;
             for(const [code,count] of electiveCounts(elective,learnerCounts.get(row.Code)??0)) subjectLearners[subjectId(code)]=count;
         }

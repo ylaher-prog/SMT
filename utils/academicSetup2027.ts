@@ -50,6 +50,7 @@ const electiveSchema = z.object({
 });
 export type ElectiveGroup = z.infer<typeof electiveSchema>;
 const mergeSchema = z.object({
+    subjectOnly: z.literal(true).optional(),
     code:z.string().trim().min(1).max(100), name:z.string().trim().min(1).max(100),
     members:z.array(z.string().min(1)).min(2).max(1000),
     subjects:z.array(z.string().min(1)).min(1).max(1000),
@@ -117,7 +118,7 @@ export const setupSteps: { title: string; collections: CollectionName[]; descrip
     { title: 'Programmes', collections: ['programmes'], description: 'Link each programme to an academic year, curriculum, grade, and subjects.', guide: 'Review the programmes generated from your rules. Edit a programme to rename its code and keep its links. In CSV imports, keep Original programme code as it appears in the export and edit Programme code.' },
     { title: 'Subjects', collections: ['subjects'], description: 'Link subjects to programmes and set weekly periods for scheduled modes.', guide: 'Use one CSV row per subject. In Periods, list only the modes the subject is taught in, for example Live:4;Flipped Morning:2. Use Self-Paced:2 for two weekly periods or Self-Paced:0 for allocation only.' },
     { title: 'Subject Departments', collections: ['departments'], description: 'Organise subjects into departments.', guide: 'Add a department and select its subjects. In Hierarchy, enable the positions that can head departments, then assign heads in Teachers.' },
-    { title: 'Groups', collections: ['groups'], description: 'Create groups from your programmes.', guide: 'Choose a programme and an allowed delivery mode. Review its subjects, then enter the group name and maximum learner capacity. The Groups template uses programme codes. For Merged Groups, use one row per merge and separate group names and elective group names with semicolons, for example Grade 10 F1;Grade 10 F2 and Languages;Mathematics.' },
+    { title: 'Groups', collections: ['groups'], description: 'Create groups from your programmes.', guide: 'Choose a programme and an allowed delivery mode. Review its subjects, then enter the group name and maximum learner capacity. The Groups template uses programme codes. For Merged Groups, use one row per merge and separate group names and elective group names with semicolons, for example Grade 10 F1;Grade 10 F2 and Languages;Mathematics. For a single subject, leave elective group names blank and enter its subject code.' },
     { title: 'Hierarchy', collections: ['positions'], description: 'Set up staff positions and who they report to.', guide: 'Enter a position code and name. Once saved, the position can be selected in Reports to for other positions. Leave Reports to blank in the CSV for positions that report directly to SMT.' },
     { title: 'Phases', collections: ['phases'], description: 'Create phases from curricula and programmes.', guide: 'Select the curricula first, then choose the programmes in each phase. Assign Phase Heads after adding staff in Teachers.' },
     { title: 'Teachers', collections: ['teachers'], description: 'Set each teacher’s position, phases, subject departments and weekly period limits. Programmes follow the selected phases.', guide: 'Add or import teachers and choose their positions and phases. Select any subject departments they belong to. In CSV files, separate department codes with semicolons.' },
@@ -524,6 +525,32 @@ export function classElectives(data:SetupData, codes:string[]) {
     return links;
 }
 
+// Each original class links its elective options. A subject merge can connect
+// several classes, so all connected lessons must occupy the same weekly slots.
+export function splitElectiveBlocks(data:SetupData) {
+    type Block={elective:ElectiveGroup; keys:string[]; members:string[]};
+    const result=new Map<string,Block>();
+    if(!data.groupMerges?.some(m=>m.subjectOnly) || !data.electiveGroups?.length) return result;
+    const owner=new Map<string,string>();
+    const programmes=new Map(data.programmes.map(p=>[p.Code,p]));
+    for(const m of data.groupMerges) if(m.subjectOnly)
+        for(const id of m.members) owner.set(JSON.stringify([id,m.subjects[0]]),m.code);
+    const participating=new Set(data.groupMerges.filter(m=>m.subjectOnly).flatMap(m=>m.members));
+    for(const g of data.groups) {
+        if(!participating.has(g.Code)) continue;
+        const offered=classSubjects(g,programmes.get(g.Programme));
+        for(const elective of new Set(classElectives(data,offered).values())) {
+            const keys=elective.options.map(({code})=>JSON.stringify([owner.get(JSON.stringify([g.Code,code]))??g.Code,code]));
+            const connected=new Set(keys.map(key=>result.get(key)).filter((b):b is Block=>!!b));
+            if(!connected.size && !elective.options.some(o=>owner.has(JSON.stringify([g.Code,o.code])))) continue;
+            const block={elective,keys:[...new Set([...connected].flatMap(b=>b.keys).concat(keys))],
+                members:[...connected].flatMap(b=>b.members).concat(g.Code)};
+            for(const key of block.keys) result.set(key,block);
+        }
+    }
+    return result;
+}
+
 // Merged classes exist only in teaching views. Projections and enrolment still use the original classes.
 export function teachingGroups(data:SetupData):SetupRow[] {
     if (!data.groupMerges?.length) return data.groups;
@@ -547,13 +574,13 @@ export function mergeCounts(data:SetupData,counts:Map<string,number>) {
 }
 
 // Split each original class before adding learners so rounding and per-class manual counts stay intact.
-export function mergeBreakdown(data:SetupData,counts:ReadonlyMap<string,number>) {
+export function mergeBreakdown(data:SetupData,counts:ReadonlyMap<string,number>,blocks=splitElectiveBlocks(data)) {
     const result=new Map<string,Map<string,Map<string,number>>>();
     for(const m of data.groupMerges??[]) {
         const options=classElectives(data,m.subjects);
         const subjects=new Map<string,Map<string,number>>();
         for(const code of m.subjects) {
-            const elective=options.get(code);
+            const elective=blocks.get(JSON.stringify([m.code,code]))?.elective??options.get(code);
             const loads=new Map<string,number>();
             for(const member of m.members) {
                 const count=counts.get(member);
@@ -576,7 +603,7 @@ export function mergeIssues(data:SetupData) {
     const names=new Set<string>();
     const assigned=new Set(data.allocations.map(a=>JSON.stringify([a.Class,a.Subject])));
     for(const m of data.groupMerges??[]) {
-        if(!mergeSchema.safeParse(m).success || new Set(m.members).size!==m.members.length ||
+        if(!mergeSchema.safeParse(m).success || (m.subjectOnly && m.subjects.length!==1) || new Set(m.members).size!==m.members.length ||
             new Set(m.subjects).size!==m.subjects.length || ids.has(m.code) || names.has(m.name.trim().toLowerCase())) {
             issues.push('Choose a unique merge name, at least two different groups and a shared subject.');
             continue;
@@ -597,7 +624,7 @@ export function mergeIssues(data:SetupData) {
                 if(!offered.includes(subject)) issues.push(g.Name+' does not offer '+subject+'.');
                 if(used.has(key)) issues.push(g.Name+' already has a merge for '+subject+'.');
                 if(assigned.has(key)) issues.push('Unassign '+subject+' from '+g.Name+' before merging.');
-                if(electives.get(subject)?.options.some(o=>!m.subjects.includes(o.code)))
+                if(!m.subjectOnly && electives.get(subject)?.options.some(o=>!m.subjects.includes(o.code)))
                     issues.push('Include every option from '+electives.get(subject)!.name+' to keep paired lessons together.');
                 used.add(key);
             }
@@ -633,6 +660,11 @@ export function electiveIssues(data:SetupData, counts?:ReadonlyMap<string,number
         const key=JSON.stringify([a.Class,a.Subject]);
         if(!assigned.has(key)) assigned.set(key,new Set());
         assigned.get(key)!.add(a.Teacher);
+    }
+    for(const block of new Set(splitElectiveBlocks(data).values())) {
+        const teachers=block.keys.flatMap(key=>[...(assigned.get(key)??[])]);
+        if(new Set(teachers).size!==teachers.length)
+            errors.push(block.elective.name+' needs different teachers for simultaneous classes.');
     }
     for(const row of teachingGroups(data)) {
         const codes=allocationSubjects(row,programmes.get(row.Programme),subjects);

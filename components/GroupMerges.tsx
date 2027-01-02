@@ -53,7 +53,9 @@ export default function GroupMerges({data,busy,save,download}:Props) {
         return (!subjectGrades.length || subjectGrades.includes(draftGrade)) &&
             offered.every(s=>s.has(c)) && !taken.has(c) && periods(c)>0;
     });
-    const options=(data.electiveGroups??[]).flatMap(group=>{
+    const options=draft?.subjectOnly ? shared.map(code=>({
+        id:code,codes:[code],name:subjects.get(code)?.CourseSubjectName+' · '+code
+    })) : (data.electiveGroups??[]).flatMap(group=>{
         const codes=group.options.map(o=>o.code);
         return codes.length>=2 && codes.every(c=>shared.includes(c))
             ? [{id:JSON.stringify(codes),codes,name:group.name}] : [];
@@ -134,7 +136,7 @@ export default function GroupMerges({data,busy,save,download}:Props) {
             <p>{preview.preview.length-preview.updated} new · {preview.updated} replaced by name</p>
             <ul className="my-3 max-h-72 divide-y overflow-auto dark:divide-slate-700">{preview.preview.map(m=>
                 <li key={m.code} className="py-2"><strong>{m.name}</strong>
-                    <p>{m.members.map(c=>groups.get(c)?.Name).join(' + ')} · {(data.electiveGroups??[]).filter(g=>g.options.every(o=>m.subjects.includes(o.code))).map(g=>g.name).join(', ')} · {m.subjects.length} subjects</p>
+                    <p>{m.members.map(c=>groups.get(c)?.Name).join(' + ')} · {m.subjectOnly ? subjects.get(m.subjects[0])?.CourseSubjectName : (data.electiveGroups??[]).filter(g=>g.options.every(o=>m.subjects.includes(o.code))).map(g=>g.name).join(', ')+' · '+m.subjects.length+' subjects'}</p>
                 </li>)}</ul>
             {error && <p role="alert" className="text-red-600 dark:text-red-300">{error}</p>}
             <div className="flex justify-end gap-4"><button onClick={closeBulk}>Cancel</button>
@@ -174,13 +176,23 @@ export default function GroupMerges({data,busy,save,download}:Props) {
                 <MultiSelectFilter field label="Groups to merge" disabled={!scope||assigned}
                     options={(scopes.get(scope)??[]).map(id=>({id,name:groups.get(id)!.Name}))}
                     selected={members} onChange={values=>{setDraft({...draft,members:values,subjects:[]});setError('');}}/>
-                <MultiSelectFilter field label="Elective groups" options={options} disabled={!options.length||assigned}
+                <label className="block">Merge by<select className={field} disabled={assigned}
+                    value={draft.subjectOnly?'subject':'elective'}
+                    onChange={e=>{setDraft({...draft,subjectOnly:e.target.value==='subject'?true:undefined,subjects:[]});setError('');}}>
+                    <option value="elective">Elective group</option>
+                    <option value="subject">Subject</option>
+                </select></label>
+                {draft.subjectOnly ? <label className="block">Subject<select className={field} disabled={assigned||!options.length}
+                    value={draft.subjects[0]??''} onChange={e=>{setDraft({...draft,subjects:e.target.value?[e.target.value]:[]});setError('');}}>
+                    <option value="">{members.length<2?'Choose at least two groups':options.length?'Choose a subject':'No shared subjects available'}</option>
+                    {options.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}
+                </select></label> : <MultiSelectFilter field label="Elective groups" options={options} disabled={!options.length||assigned}
                     emptyLabel={members.length<2?'Choose at least two groups':!options.length?'No elective groups shared by these classes':undefined}
-                    selected={selected.map(o=>o.id)} onChange={ids=>{setDraft({...draft,subjects:[...retained,...options.filter(o=>ids.includes(o.id)).flatMap(o=>o.codes)]});setError('');}}/>
+                    selected={selected.map(o=>o.id)} onChange={ids=>{setDraft({...draft,subjects:[...retained,...options.filter(o=>ids.includes(o.id)).flatMap(o=>o.codes)]});setError('');}}/>}
                 {!!retained.length && <p className="text-xs">Existing subjects kept with this merge: {retained.map(c=>subjects.get(c)?.CourseSubjectName??c).join(', ')}</p>}
                 {!!selected.length && !retained.length && <div className="rounded-lg bg-indigo-50 p-3 dark:bg-indigo-950">
                     <strong>{members.length} classes · {members.reduce((n,c)=>n+Number(groups.get(c)?.Learners),0)} max · {selected.reduce((n,o)=>n+periods(o.codes[0]),0)} periods</strong>
-                    <p className="mt-1">One allocation per subject. Paired options run together. All participating classes are reserved.</p>
+                    <p className="mt-1">{draft.subjectOnly?'Only this subject is merged. Its elective group still runs at the same time.':'One allocation per subject. Paired options run together.'}</p>
                 </div>}
                 {error && <p role="alert" className="text-red-600 dark:text-red-300">{error}</p>}
                 <div className="flex items-center gap-4">

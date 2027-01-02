@@ -1,6 +1,6 @@
 import { changeKey, changeSchema, effective, impact, replacePhase, today, type Draft, type Entry, type Snapshot } from './phaseChanges';
 import { defaults, order, rulesProblem, rulesSchema, type PhaseRules } from '../utils/phaseRules';
-import { teacherSubject, lessonSignature, suggestAllFixes, suggestFix, blockedSlots, lessonsFor, reservations, slotLabel, timetable, type Bookings, type Lesson } from '../utils/phaseTimetable';
+import { teacherGroup, teacherSubject, lessonSignature, suggestAllFixes, suggestFix, blockedSlots, lessonsFor, reservations, slotLabel, timetable, type Bookings, type Lesson } from '../utils/phaseTimetable';
 import type { DurableObjectStorage, Request as WorkerRequest } from '@cloudflare/workers-types';
 import { z } from 'zod';
 import { teachingGroups, teachingOptions, electiveIssues, phaseTeachingSubjectCodes, phaseIncludesProgramme, phaseHeadTeachers, splitValues, isTeacherAvailable, normalizeAcademicSetup, initialSetup2027, type SetupData, type Setup2027 } from '../utils/academicSetup2027';
@@ -94,7 +94,7 @@ function distribution(data: SetupData, scoped: SetupData, stage: Stage, from: st
         });
         const weekly = lessons.map((lesson,i)=>({...lesson,time:times[i]})).filter(l=>l.teachers.includes(code))
             .sort((a,b)=>order(a.time,b.time)).map(l=>'<tr><td style="padding:8px">'+slotLabel(l.time)+'</td><td>'+
-                escapeHtml(names.get(l.group)!.Name)+'</td><td>'+
+                escapeHtml(names.get(teacherGroup(l,code))!.Name)+'</td><td>'+
                 escapeHtml(scoped.subjects.find(s=>s.CourseCode===teacherSubject(l,code))!.CourseSubjectName)+'</td></tr>');
         for(const a of draft?.before.allocations??[]) if(a.Teacher===code) {
             const department=scoped.departments.find(d=>splitValues(d.Subjects).includes(a.Subject));

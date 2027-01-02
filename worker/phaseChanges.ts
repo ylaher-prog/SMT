@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import type {DurableObjectStorage} from '@cloudflare/workers-types';
 import {teachingGroups, phaseIncludesProgramme, type Setup2027, type SetupData} from '../utils/academicSetup2027';
-import {teacherSubject, slotLabel, type Bookings, type Lesson} from '../utils/phaseTimetable';
+import {teacherGroup, teacherSubject, slotLabel, type Bookings, type Lesson} from '../utils/phaseTimetable';
 import type {PhaseRules} from '../utils/phaseRules';
 
 const date=z.string().regex(/^\d{4}-\d\d-\d\d$/).refine(s=>{
@@ -55,7 +55,7 @@ export function impact(before:Snapshot,after:Snapshot,scope:SetupData) {
             map.set(JSON.stringify([code,group,subject,time]),{teacher:code,label});
         }
         plan.allocations.forEach(a=>add(a.Teacher,a.Class,a.Subject));
-        plan.lessons.forEach((l,i)=>l.teachers.forEach(t=>add(t,l.group,teacherSubject(l,t),plan.times[i])));
+        plan.lessons.forEach((l,i)=>l.teachers.forEach(t=>add(t,teacherGroup(l,t),teacherSubject(l,t),plan.times[i])));
         return map;
     }
     const old=roster(before),current=roster(after);

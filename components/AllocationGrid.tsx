@@ -55,11 +55,11 @@ function groupSlots(slots: Slot[], model: Model) {
     const columns = new Map<string, { name: string; department: string }>();
     for (const slot of slots) {
         const { group, programme, subject, department } = slot;
-        const shared=slot.elective && JSON.stringify([group.Code,slot.elective.name]);
-        const countPeriod=!shared || !counted.has(shared);
-        if(shared) counted.add(shared);
         // Keep one allocation key, including when filters leave only shared subjects.
         for(const id of slot.members ?? [group.Code]) {
+            const shared=slot.elective && JSON.stringify([id,slot.elective.name]);
+            const countPeriod=!shared || !counted.has(shared);
+            if(shared) counted.add(shared);
             const original=model.groups.get(id);
             if(!original) continue;
             const row=groups.get(id) ?? {group:original,programme,learnerCount:model.learnerCounts.get(id),cells:new Map<string,Slot>(),periods:0};
@@ -130,9 +130,9 @@ function AssignmentContent({ slot, model, readOnly, busy, save, colours }: CellP
     const { group, subject } = slot;
     const [assignment, ...others] = model.assignments.get(slot.key) ?? [];
     const staff = assignment && model.teachers.get(assignment.Teacher);
-    const parallel = slot.scheduled && slot.elective?.parallel;
-    const occupied = parallel && new Set(parallel.flatMap(code =>
-        (model.assignments.get(allocationKey(slot.group.Code,code)) ?? []).map(row=>row.Teacher)));
+    const parallel = slot.scheduled && (slot.block?.keys ?? slot.elective?.parallel.map(code=>allocationKey(group.Code,code)));
+    const occupied = parallel && new Set(parallel.filter(key=>key!==slot.key).flatMap(key =>
+        (model.assignments.get(key) ?? []).map(row=>row.Teacher)));
     const eligible = occupied ? slot.eligible.filter(t=>!occupied.has(t.row.Code)) : slot.eligible;
     const valid = eligible.some(teacher => teacher.row.Code === assignment?.Teacher);
     const overloaded = staff && (staff.learners > staff.maxLearners ||

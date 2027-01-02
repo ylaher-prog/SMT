@@ -108,7 +108,13 @@ test('select two groups and a shared elective block by grade',async({page})=>{
     await page.getByRole('button',{name:'Groups to merge',exact:true}).click();
     await expect(page.getByRole('button',{name:'Elective groups',exact:true})).toBeDisabled();
     await expect(page.getByText('No elective groups shared by these classes')).toBeVisible();
+    const mergeBy=page.getByRole('combobox',{name:'Merge by'});
+    await mergeBy.selectOption('subject');
+    const subject=page.getByRole('combobox',{name:'Subject',exact:true});
+    await subject.selectOption('EN');
+    await expect(subject.getByRole('option')).toHaveCount(3);
     await grade.selectOption('10');
+    await expect(subject).toHaveValue('');
     await expect(programme).toHaveValue('');
     await expect(page.getByRole('button',{name:'Groups to merge',exact:true})).toBeDisabled();
     await page.getByRole('dialog').getByText('Cancel').click();
@@ -148,8 +154,11 @@ test('merged teacher cells span original rows even with a shared subject filter'
         const setup=${JSON.stringify(fixture())}; setup.programmes[0].Curriculum='CAPS';setup.programmes[0].Grade='10';const model=academicAllocationModel(setup);
         function App(){
             const [filtered,set]=React.useState(false);
+            const [split,showSplit]=React.useState(false);
+            const current=split?academicAllocationModel(${JSON.stringify(splitFixture())}):model;
             return <><button onClick={()=>set(true)}>Shared only</button>
-                <AllocationGrid model={model} slots={model.slots.filter(s=>!filtered || s.members)}
+                <button onClick={()=>showSplit(true)}>Split example</button>
+                <AllocationGrid model={current} slots={current.slots.filter(s=>!filtered || s.members)}
                     curriculumKeys={new Map()} busy={false} readOnly={false} save={async()=>{}}/></>;
         }
         createRoot(document.body).render(<App/>);
@@ -166,6 +175,11 @@ test('merged teacher cells span original rows even with a shared subject filter'
     await expect(grid.getByRole('rowheader')).toHaveCount(2);
     await expect(grid.locator('td[rowspan="2"]')).toHaveCount(2);
     await expect(grid.getByRole('rowheader').first()).toContainText('2 periods (2 merged)');
+    await page.getByText('Split example').click();
+    await expect(grid.getByRole('rowheader')).toHaveCount(4);
+    await expect(grid.locator('td[rowspan="4"]')).toContainText('History F1–4');
+    await expect(grid.locator('td[rowspan="2"]')).toContainText(['Physics F1–2','Physics F3–4']);
+    await expect(grid.getByRole('rowheader').filter({hasText:'2 periods (2 merged)'})).toHaveCount(4);
 });
 
 test('rejects ambiguous group names in merge CSV',()=>{
@@ -274,4 +288,50 @@ test('saving the elective editor and importing a replacement both refresh the li
     await expect(page.getByRole('dialog')).toContainText('Return EN to 2 classes');
     await page.getByText('Confirm import').click();
     await expect(codes).toHaveText('AF,AR');
+});
+
+function splitFixture(){
+    const data=fixture();
+    data.programmes[0].SubjectCodes='H;P';
+    data.groups=['F1','F2','F3','F4'].map(Code=>({...data.groups[0],Code,Name:Code}));
+    data.subjects=['H','P'].map(CourseCode=>({CourseCode,CourseSubjectName:CourseCode==='H'?'History':'Physics',Periods:'Live:2'}));
+    data.electiveGroups=[{name:'History / Physics',options:[{code:'H',percent:60},{code:'P',percent:40}]}];
+    data.teachers.forEach(t=>t.TeachingSubjects=t.Code==='A'?'H':'P');
+    data.groupMerges=[
+        {name:'History F1–4',code:'H4',subjectOnly:true,members:['F1','F2','F3','F4'],subjects:['H']},
+        {name:'Physics F1–2',code:'P12',subjectOnly:true,members:['F1','F2'],subjects:['P']},
+        {name:'Physics F3–4',code:'P34',subjectOnly:true,members:['F3','F4'],subjects:['P']},
+    ];
+    data.programmes[0].Grade='10';
+    data.programmes[0].Curriculum='CAPS';
+    return data;
+}
+
+test('History F1–4 and Physics F1–2 and F3–4 share one elective time with three independent teachers',async()=>{
+    const {allocateProgrammes}=await import('../utils/allocation2027');
+    const {teacherGroup,teacherSubject}=await import('../utils/phaseTimetable');
+    const data=splitFixture();
+    expect(mergeIssues(data)).toEqual([]);
+    expect(setup2027Save.parse({version:1,complete:false,data}).data.groupMerges).toEqual(data.groupMerges);
+    expect(previewGroupMerges(groupMergeCsv(data.groupMerges!,data),data).merges).toEqual(data.groupMerges);
+    const model=academicAllocationModel(data,new Map(data.groups.map(g=>[g.Code,30])));
+    expect(model.slots.map(s=>s.learnerCount)).toEqual([72,24,24]);
+    const plan=allocateProgrammes(data,model,new Set(model.slots.map(s=>s.key)));
+    expect(plan.additions).toHaveLength(3);
+    expect(new Set(plan.additions.map(a=>a.Teacher)).size).toBe(3);
+    const assigned=applyAcademicAllocations(data,plan.additions);
+    expect(()=>applyAcademicAllocations(assigned,[{Class:'P34',Subject:'P',Teacher:assigned.allocations.find(a=>a.Class==='P12')!.Teacher}])).toThrow(/different teachers/);
+    const lessons=lessonsFor(assigned);
+    expect(lessons).toHaveLength(2);
+    expect(lessons[0].members?.sort()).toEqual(['F1','F2','F3','F4']);
+    expect(lessons[0].teachers).toEqual(['A','B','C']);
+    for(const a of assigned.allocations) {
+        expect(teacherGroup(lessons[0],a.Teacher)).toBe(a.Class);
+        expect(teacherSubject(lessons[0],a.Teacher)).toBe(a.Subject);
+        expect(academicAllocationModel(assigned).teachers.get(a.Teacher)?.byMode.get('Live')).toBe(2);
+    }
+    expect(timetable(lessons,[],[],true).missing).toBe(0);
+    const partial={...data,groupMerges:data.groupMerges.slice(0,1)};
+    expect(academicAllocationModel(partial).slots).toHaveLength(5);
+    expect(lessonsFor({...partial,allocations:[{Class:'H4',Subject:'H',Teacher:'A'}]})[0].parts).toHaveLength(5);
 });
