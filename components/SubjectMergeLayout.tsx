@@ -1,6 +1,9 @@
-import type { GroupMerge, SetupRow } from '../utils/academicSetup2027';
+import { mergeCapacity } from '../utils/mergeCapacity';
+import type { ElectiveGroup, GroupMerge, SetupRow } from '../utils/academicSetup2027';
 
 type Props = {
+    projections: Map<string,number>;
+    electives: ElectiveGroup[];
     draft: GroupMerge;
     groups: Map<string, SetupRow>;
     subjects: Map<string, SetupRow>;
@@ -8,14 +11,25 @@ type Props = {
     onChange: (draft: GroupMerge) => void;
 };
 
-export default function SubjectMergeLayout({draft, groups, subjects, disabled, onChange}: Props) {
+export default function SubjectMergeLayout({draft, projections, electives, groups, subjects, disabled, onChange}: Props) {
     const {members, layouts=[]}=draft;
     return <fieldset disabled={disabled} className="divide-y rounded-lg border dark:divide-slate-700 dark:border-slate-700">
         <legend className="mx-3 px-1 font-semibold">Classes per subject</legend>
+        <p className="px-3 py-2 text-xs">Each set uses its smallest class limit. Estimates use class maximums where projections are missing.</p>
         {draft.subjects.map(subject=>{
             const name=subjects.get(subject)?.CourseSubjectName || subject;
             const layout=layouts.find(l=>l.subject===subject);
             const sets=layout?.sets ?? [{code:draft.code,members}];
+            const elective=electives.find(e=>e.options.some(o=>o.code===subject))!;
+            const {measure,suggestion,byId,manual}=mergeCapacity(members,subject,elective,groups,projections);
+            const split=elective.options.find(o=>o.code===subject)!;
+            const separate=members.filter(id=>!sets.some(set=>set.members.includes(id)));
+            const current=[...sets.map(s=>s.members),...separate.map(id=>[id])];
+            const different=suggestion && suggestion.some(ids=>!current.some(part=>part.length===ids.length && ids.every(id=>part.includes(id))));
+            function summary(ids:string[]) {
+                const {count,limit}=measure(ids);
+                return (count??'–')+' / '+(limit??'–');
+            }
             const invalid=sets.some(s=>s.members.length===1);
             function update(parts:string[][]) {
                 const other=layouts.filter(l=>l.subject!==subject);
@@ -31,18 +45,37 @@ export default function SubjectMergeLayout({draft, groups, subjects, disabled, o
             }
             return <div key={subject} role="group" aria-label={name} className="space-y-2 p-3">
                 <div className="flex flex-wrap items-center gap-3">
-                    <strong className="mr-auto">{name}</strong>
+                    <strong className="mr-auto">{name} · {manual?split.count+' per class':split.percent+'%'}</strong>
                     <button type="button" className="text-xs font-semibold hover:underline" onClick={()=>update([members])}>Merge all</button>
                     {members.length>2 && <button type="button" className="text-xs font-semibold hover:underline"
                         onClick={()=>update(Array.from({length:Math.floor(members.length/2)},(_,i)=>members.slice(i*2,i*2+2)))}>Pair in order</button>}
                     <button type="button" className="text-xs font-semibold hover:underline" onClick={()=>update([])}>Separate</button>
                 </div>
+                <div className="flex flex-wrap gap-2 text-xs" aria-live="polite">
+                    {current.map((ids,i)=>{
+                        const {count,limit,estimated}=measure(ids);
+                        const over=count!==undefined && limit!==undefined ? count-limit : undefined;
+                        return <span key={i} className={'rounded px-2 py-1 font-medium '+(over===undefined || over>0
+                            ? 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200'
+                            : 'bg-teal-50 text-teal-800 dark:bg-teal-950 dark:text-teal-200')}>
+                            {i<sets.length?'Set '+(i+1):groups.get(ids[0])?.Name} · {summary(ids)} learners
+                            {estimated && limit && ' (estimated)'}
+                            {over===undefined?' · Check limit':over>0?' · '+over+' over':''}
+                        </span>;
+                    })}
+                </div>
+                {different && suggestion && !disabled && <div className="flex flex-wrap items-center gap-2 rounded bg-indigo-50 p-2 text-xs dark:bg-indigo-950">
+                    <span className="flex-1">{suggestion.map(ids=>ids.map(id=>groups.get(id)?.Name).join(' + ')+' ('+summary(ids)+')').join(' · ')}</span>
+                    <button type="button" className="rounded bg-indigo-600 px-3 py-2 font-semibold text-white"
+                        onClick={()=>update(suggestion.filter(ids=>ids.length>1))}>Use suggestion</button>
+                </div>}
+                {!suggestion && <p className="text-xs">Check individual class limits and splits before merging.</p>}
                 <div className="grid gap-2 sm:grid-cols-2">
                     {members.map(id=>{
                         const group=groups.get(id)?.Name ?? id;
                         const index=sets.findIndex(s=>s.members.includes(id));
                         return <label key={id} className="flex items-center justify-between gap-2 rounded bg-slate-50 px-2 py-1 text-xs dark:bg-slate-800">
-                            <span>{group}</span>
+                            <span>{group} · {byId.get(id)?.count??'–'}</span>
                             <select aria-label={name+' · '+group} value={index}
                                 className="rounded border bg-white p-1 dark:border-slate-600 dark:bg-slate-900"
                                 onChange={e=>{

@@ -366,6 +366,10 @@ test('one elective merge saves distinct History and Physics sets together',async
     await page.getByRole('checkbox',{name:'History / Physics',exact:true}).check();
     await choose.click();
     const physics=page.getByRole('group',{name:'Physics',exact:true});
+    await expect(physics.getByText(/56 \/ 35 learners .*21 over/)).toBeVisible();
+    await physics.getByText('Use suggestion').click();
+    await expect(physics.getByText(/28 \/ 35 learners/)).toHaveCount(2);
+    await physics.getByText('Merge all').click();
     await page.getByLabel('Physics · F3').selectOption('1');
     await expect(page.getByText('Save merge')).toBeDisabled();
     await page.getByLabel('Physics · F4').selectOption('1');
@@ -392,4 +396,24 @@ test('one elective merge saves distinct History and Physics sets together',async
     await expect(page.getByRole('dialog')).toBeHidden();
     setup.groupMerges=await page.evaluate(()=>(window as any).saved);
     expect(academicAllocationModel(setup).slots).toHaveLength(5);
+});
+
+test('merge suggestions respect the smallest limit, projected splits and manual counts',async()=>{
+    const {mergeCapacity}=await import('../utils/mergeCapacity');
+    const data=splitFixture();
+    data.groups[0].Learners='20';
+    const groups=new Map(data.groups.map(g=>[g.Code,g]));
+    const ids=[...groups.keys()];
+    const plan=mergeCapacity(ids,'H',data.electiveGroups![0],groups,new Map([['F1',10],['F2',20]]));
+    expect(plan.measure(['F1','F2'])).toEqual({count:18,limit:20,estimated:false});
+    expect(plan.measure(['F3','F4'])).toEqual({count:42,limit:35,estimated:true});
+    expect(plan.suggestion!.flat().sort()).toEqual(ids);
+    for(const set of plan.suggestion!) {
+        const {count,limit}=plan.measure(set);
+        expect(count).toBeLessThanOrEqual(limit!);
+    }
+    const manual={name:'Choices',options:[{code:'H',count:8},{code:'P',count:12}]};
+    expect(mergeCapacity(ids,'H',manual,groups,new Map()).measure(ids)).toEqual({count:32,limit:20,estimated:false});
+    data.groups[0].Learners='0';
+    expect(mergeCapacity(ids,'H',manual,groups,new Map()).suggestion).toBeUndefined();
 });

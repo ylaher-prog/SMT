@@ -2,7 +2,8 @@ import SubjectMergeLayout from './SubjectMergeLayout';
 import SettingsDeleteDialog from './SettingsDeleteDialog';
 import SettingsActions from './SettingsActions';
 import {groupMergeCsv,previewGroupMerges} from '../utils/groupMergeCsv';
-import {useRef,useState} from 'react';
+import {allocationLearnerCounts} from '../utils/learnerProjections';
+import {useMemo,useRef,useState} from 'react';
 import {mergeLessons,classSubjects,mergeIssues,periodLimits,splitValues,type GroupMerge,type SetupData} from '../utils/academicSetup2027';
 import MultiSelectFilter from './MultiSelectFilter';
 import SettingsDialog from './SettingsDialog';
@@ -13,6 +14,7 @@ const menu='rounded-md px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-slat
 type Props={data:SetupData;download:(file:string,content:string)=>void;busy:boolean;save:(merges:GroupMerge[])=>Promise<{ok:boolean;message?:string}>};
 
 export default function GroupMerges({data,busy,save,download}:Props) {
+    const projections=useMemo(()=>allocationLearnerCounts(data),[data]);
     const merges=data.groupMerges??[];
     const upload=useRef<HTMLInputElement>(null);
     const [preview,setPreview]=useState<ReturnType<typeof previewGroupMerges>>();
@@ -202,7 +204,7 @@ export default function GroupMerges({data,busy,save,download}:Props) {
                         setError('');
                     }}/> }
                 {!draft.subjectOnly && !!selected.length && !retained.length &&
-                    <SubjectMergeLayout draft={draft} groups={groups} subjects={subjects} disabled={assigned}
+                    <SubjectMergeLayout projections={projections} electives={data.electiveGroups??[]} draft={draft} groups={groups} subjects={subjects} disabled={assigned}
                         onChange={next=>{setDraft(next);setError('');}}/>}
                 {empty && !!selected.length && <p>Merge at least two classes for one subject.</p>}
                 {!!retained.length && <p className="text-xs">Existing subjects kept with this merge: {retained.map(c=>subjects.get(c)?.CourseSubjectName??c).join(', ')}</p>}
