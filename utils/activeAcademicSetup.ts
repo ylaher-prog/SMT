@@ -1,3 +1,4 @@
+import { teachingMerges } from './academicSetup2027';
 import { allocationLearnerCounts, applyLearnerGrowth, updateLearnerProjection } from './learnerProjections';
 import type { ApplyGrowth, LearnerProjection } from './learnerProjectionSchema';
 import { applyAcademicAllocations, type AcademicAllocationChange } from './allocation2027';
@@ -168,11 +169,12 @@ export function academicPortalData(active: ActiveSetup, tenantId: string, existi
     });
     const preferences = new Map(workspaceGroups.map(group => [group.id, group]));
     const learnerCounts = mergeCounts(data,allocationLearnerCounts(data));
+    const merges=teachingMerges(data);
     const breakdown=mergeBreakdown(data,learnerCounts);
     const classGroups: ClassGroup[] = teachingGroups(data).flatMap(row => {
         const programme = programmesByCode.get(row.Programme);
         if (!programme) return [];
-        const subjects=allocationSubjects(row,programme,modePeriods).filter(code=>!data.groupMerges?.some(m=>m.members.includes(row.Code) && m.subjects.includes(code)));
+        const subjects=allocationSubjects(row,programme,modePeriods).filter(code=>!merges.some(m=>m.members.includes(row.Code) && m.subjects.includes(code)));
         const subjectLearners:Record<string,number>={};
         for(const elective of new Set(classElectives(data,allocationSubjects(row,programme,modePeriods)).values())) {
             if(!learnerCounts.has(row.Code) && !manualSplit(elective)) continue;

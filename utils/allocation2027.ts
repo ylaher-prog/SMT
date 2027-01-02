@@ -1,3 +1,4 @@
+import { teachingMerges } from './academicSetup2027';
 import { allocationLearnerCounts } from './learnerProjections';
 import { z } from 'zod';
 import { splitElectiveBlocks, allocationSubjects, mergeBreakdown, teachingGroups, mergeCounts, classElectives, manualSplit, electiveCounts, electiveIssues, classSubjects, isTeacherAvailable, periodLimits, phaseIncludesProgramme, programmeAllowsMode, programmeModes, configuredSetupYear, splitValues, teacherLearnerLimit, teacherProgrammeCodes, isSelfPaced, type SetupData, type SetupRow } from './academicSetup2027';
@@ -49,8 +50,9 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
     const programmes = new Map(data.programmes.filter(row => row.AcademicYear === year).map(row => [row.Code, row]));
     const rows=teachingGroups(data);
     learnerCounts=mergeCounts(data,learnerCounts);
-    const memberships=new Map(data.groupMerges?.map(m=>[m.code,m.members]));
-    const moved=new Set(data.groupMerges?.flatMap(m=>m.members.flatMap(c=>m.subjects.map(s=>allocationKey(c,s)))));
+    const merges=teachingMerges(data);
+    const memberships=new Map(merges.map(m=>[m.code,m.members]));
+    const moved=new Set(merges.flatMap(m=>m.members.flatMap(c=>m.subjects.map(s=>allocationKey(c,s)))));
     const groups = new Map(rows.map(row => [row.Code, row]));
     const subjects = new Map(data.subjects.map(row => [row.CourseCode, { row, periods: periodLimits(row.Periods) }]));
     const departmentBySubject = new Map(data.departments.flatMap(row =>

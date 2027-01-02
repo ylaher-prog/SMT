@@ -1,4 +1,4 @@
-import { classElectives, electiveIssues, mergeIssues, periodLimits, splitValues,
+import { mergeLessons, classElectives, electiveIssues, mergeIssues, periodLimits, splitValues,
     type ElectiveGroup, type SetupData } from './academicSetup2027';
 
 // Expand the previous complete elective blocks before replacing their options.
@@ -38,12 +38,15 @@ export function planElectiveUpdate(data: SetupData, electiveGroups: ElectiveGrou
         }
         if (removed.length) {
             // Restore the teacher team to each original class when a lesson splits.
-            allocations = allocations.flatMap(a => a.Class === merge.code && removed.includes(a.Subject)
-                ? merge.members.map(Class => ({...a, Class})) : [a]);
+            for (const lesson of mergeLessons(merge)) {
+                allocations = allocations.flatMap(a => a.Class === lesson.code && removed.includes(a.Subject)
+                    ? lesson.members.map(Class => ({...a, Class})) : [a]);
+            }
         }
         changes.push([merge.name, added.length && 'Merge '+added.join(', '),
             removed.length && 'Return '+removed.join(', ')+' to '+merge.members.length+' classes'].filter(Boolean).join(' · '));
-        return codes.size ? [{...merge, subjects:[...codes]}] : [];
+        const next={...merge,subjects:[...codes],layouts:merge.layouts?.filter(l=>codes.has(l.subject))};
+        return codes.size && mergeLessons(next).length ? [next] : [];
     });
 
     // Do this after all splits so a CSV can move a subject between blocks atomically.

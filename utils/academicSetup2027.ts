@@ -51,6 +51,10 @@ const electiveSchema = z.object({
 export type ElectiveGroup = z.infer<typeof electiveSchema>;
 const mergeSchema = z.object({
     subjectOnly: z.literal(true).optional(),
+    layouts: z.array(z.object({
+        subject:z.string().min(1),
+        sets:z.array(z.object({code:z.string().min(1).max(100),members:z.array(z.string().min(1)).min(2).max(1000)})).max(500),
+    })).max(1000).optional(),
     code:z.string().trim().min(1).max(100), name:z.string().trim().min(1).max(100),
     members:z.array(z.string().min(1)).min(2).max(1000),
     subjects:z.array(z.string().min(1)).min(1).max(1000),
@@ -525,17 +529,35 @@ export function classElectives(data:SetupData, codes:string[]) {
     return links;
 }
 
+// One editable merge can produce several independently staffed lessons.
+// Subjects without an override use the full selection. Omitted classes stay separate.
+export function mergeLessons(merge:GroupMerge):GroupMerge[] {
+    if(!merge.layouts?.length) return [merge];
+    const custom=new Set(merge.layouts.map(l=>l.subject));
+    const subjects=merge.subjects.filter(c=>!custom.has(c));
+    const lessons:GroupMerge[]=subjects.length ? [{...merge,layouts:undefined,subjects,subjectOnly:undefined}] : [];
+    for(const layout of merge.layouts) layout.sets.forEach((set,i)=>lessons.push({
+        ...set,name:merge.name+' · '+layout.subject+' '+(i+1),subjects:[layout.subject],subjectOnly:true,
+    }));
+    return lessons;
+}
+
+export function teachingMerges(data:SetupData) {
+    return (data.groupMerges??[]).flatMap(mergeLessons);
+}
+
 // Each original class links its elective options. A subject merge can connect
 // several classes, so all connected lessons must occupy the same weekly slots.
 export function splitElectiveBlocks(data:SetupData) {
     type Block={elective:ElectiveGroup; keys:string[]; members:string[]};
     const result=new Map<string,Block>();
-    if(!data.groupMerges?.some(m=>m.subjectOnly) || !data.electiveGroups?.length) return result;
+    const merges=teachingMerges(data);
+    const participating=new Set(data.groupMerges?.filter(m=>m.subjectOnly || m.layouts?.length).flatMap(m=>m.members));
+    if(!participating.size || !data.electiveGroups?.length) return result;
     const owner=new Map<string,string>();
     const programmes=new Map(data.programmes.map(p=>[p.Code,p]));
-    for(const m of data.groupMerges) if(m.subjectOnly)
-        for(const id of m.members) owner.set(JSON.stringify([id,m.subjects[0]]),m.code);
-    const participating=new Set(data.groupMerges.filter(m=>m.subjectOnly).flatMap(m=>m.members));
+    for(const m of merges) for(const subject of m.subjects)
+        for(const id of m.members) owner.set(JSON.stringify([id,subject]),m.code);
     for(const g of data.groups) {
         if(!participating.has(g.Code)) continue;
         const offered=classSubjects(g,programmes.get(g.Programme));
@@ -543,6 +565,7 @@ export function splitElectiveBlocks(data:SetupData) {
             const keys=elective.options.map(({code})=>JSON.stringify([owner.get(JSON.stringify([g.Code,code]))??g.Code,code]));
             const connected=new Set(keys.map(key=>result.get(key)).filter((b):b is Block=>!!b));
             if(!connected.size && !elective.options.some(o=>owner.has(JSON.stringify([g.Code,o.code])))) continue;
+            if(new Set(keys.map(key=>JSON.parse(key)[0])).size===1) continue;
             const block={elective,keys:[...new Set([...connected].flatMap(b=>b.keys).concat(keys))],
                 members:[...connected].flatMap(b=>b.members).concat(g.Code)};
             for(const key of block.keys) result.set(key,block);
@@ -555,7 +578,7 @@ export function splitElectiveBlocks(data:SetupData) {
 export function teachingGroups(data:SetupData):SetupRow[] {
     if (!data.groupMerges?.length) return data.groups;
     const originals=new Map(data.groups.map(g=>[g.Code,g]));
-    const merged=data.groupMerges.flatMap(m=>{
+    const merged=teachingMerges(data).flatMap(m=>{
         const first=originals.get(m.members[0]);
         if(!first) return [];
         const capacity=m.members.reduce((sum,c)=>sum+Number(originals.get(c)?.Learners||0),0);
@@ -568,7 +591,7 @@ export function teachingGroups(data:SetupData):SetupRow[] {
 export function mergeCounts(data:SetupData,counts:Map<string,number>) {
     if(!data.groupMerges?.length) return counts;
     const result=new Map(counts);
-    for(const m of data.groupMerges) if(m.members.every(c=>counts.has(c)))
+    for(const m of teachingMerges(data)) if(m.members.every(c=>counts.has(c)))
         result.set(m.code,m.members.reduce((sum,c)=>sum+counts.get(c)!,0));
     return result;
 }
@@ -576,7 +599,7 @@ export function mergeCounts(data:SetupData,counts:Map<string,number>) {
 // Split each original class before adding learners so rounding and per-class manual counts stay intact.
 export function mergeBreakdown(data:SetupData,counts:ReadonlyMap<string,number>,blocks=splitElectiveBlocks(data)) {
     const result=new Map<string,Map<string,Map<string,number>>>();
-    for(const m of data.groupMerges??[]) {
+    for(const m of teachingMerges(data)) {
         const options=classElectives(data,m.subjects);
         const subjects=new Map<string,Map<string,number>>();
         for(const code of m.subjects) {
@@ -610,6 +633,20 @@ export function mergeIssues(data:SetupData) {
         }
         ids.add(m.code);
         names.add(m.name.trim().toLowerCase());
+        const layouts=new Map(m.layouts?.map(l=>[l.subject,l]));
+        if(m.layouts?.length) {
+            if(m.subjectOnly || layouts.size!==m.layouts.length || !mergeLessons(m).length)
+                issues.push('Choose at least one valid class combination for '+m.name+'.');
+            for(const layout of m.layouts) {
+                const members=layout.sets.flatMap(set=>set.members);
+                if(!m.subjects.includes(layout.subject) || members.some(id=>!m.members.includes(id)) ||
+                    new Set(members).size!==members.length) issues.push('Check the classes for '+layout.subject+' in '+m.name+'.');
+                for(const set of layout.sets) {
+                    if(ids.has(set.code)) issues.push('Duplicate lesson identifier in '+m.name+'.');
+                    ids.add(set.code);
+                }
+            }
+        }
         const first=groups.get(m.members[0]);
         for(const member of m.members) {
             const g=groups.get(member);
@@ -622,6 +659,8 @@ export function mergeIssues(data:SetupData) {
             for(const subject of m.subjects) {
                 const key=JSON.stringify([member,subject]);
                 if(!offered.includes(subject)) issues.push(g.Name+' does not offer '+subject+'.');
+                const layout=layouts.get(subject);
+                if(layout && !layout.sets.some(set=>set.members.includes(member))) continue;
                 if(used.has(key)) issues.push(g.Name+' already has a merge for '+subject+'.');
                 if(assigned.has(key)) issues.push('Unassign '+subject+' from '+g.Name+' before merging.');
                 if(!m.subjectOnly && electives.get(subject)?.options.some(o=>!m.subjects.includes(o.code)))

@@ -1,4 +1,4 @@
-import {mergeIssues,periodLimits,splitValues,type GroupMerge,type SetupData} from './academicSetup2027';
+import {mergeLessons,mergeIssues,periodLimits,splitValues,type GroupMerge,type SetupData} from './academicSetup2027';
 import {readUploadCsv} from './readCsv';
 import {writeCsvRows} from './subjectPeriods2027';
 
@@ -8,10 +8,16 @@ export function groupMergeCsv(merges:GroupMerge[],data:SetupData) {
     const names=new Map(data.groups.map(g=>[g.Code,g.Name]));
     const bySubject=new Map((data.electiveGroups??[]).flatMap(group=>
         group.options.map(option=>[option.code,group] as const)));
-    const includeSubject=!merges.length || merges.some(m=>m.subjectOnly);
-    return writeCsvRows([includeSubject?[...columns,'Subject code']:columns,...merges.map(m=>{
+    const custom=[...new Set(merges.flatMap(m=>m.layouts?.map(l=>l.subject)??[]))];
+    const includeSubject=!merges.length || merges.some(m=>m.subjectOnly) || custom.length>0;
+    const header=includeSubject?[...columns,'Subject code',...custom.map(c=>'Sets · '+c)]:columns;
+    return writeCsvRows([header,...merges.map(m=>{
         const classes=m.members.map(id=>names.get(id)).join(';');
-        if(m.subjectOnly) return [m.name,classes,'',m.subjects[0]];
+        const sets=custom.map(code=>{
+            const layout=m.layouts?.find(l=>l.subject===code);
+            return layout ? m.members.map(id=>layout.sets.findIndex(s=>s.members.includes(id))+1).join(';') : '';
+        });
+        if(m.subjectOnly) return [m.name,classes,'',m.subjects[0],...sets];
         const codes=new Set(m.subjects);
         const electives=new Set(m.subjects.map(code=>bySubject.get(code)));
         const labels=[...electives].map(group=>{
@@ -20,14 +26,14 @@ export function groupMergeCsv(merges:GroupMerge[],data:SetupData) {
             if(group.name.includes(';')) throw Error('Remove the semicolon from elective group “'+group.name+'” before exporting.');
             return group.name;
         });
-        return [m.name,classes,labels.join(';'),...(includeSubject?['']:[])];
+        return [m.name,classes,labels.join(';'),...(includeSubject?['']:[]),...sets];
     })]);
 }
 
 export function previewGroupMerges(text:string,data:SetupData) {
     const [header,...rows]=readUploadCsv(text);
-    const includeSubject=header?.length===4 && header[3].toLowerCase()==='subject code';
-    if(!rows.length || (!includeSubject && header.length!==columns.length) || columns.some((c,i)=>header[i].toLowerCase()!==c.toLowerCase()))
+    const includeSubject=header?.length>=4 && header[3].toLowerCase()==='subject code';
+    if(!rows.length || header.slice(4).some(c=>!c.startsWith('Sets · ')) || (!includeSubject && header.length!==columns.length) || columns.some((c,i)=>header[i].toLowerCase()!==c.toLowerCase()))
         throw Error('Use the merged groups template with one row per merge.');
     const current=new Map((data.groupMerges??[]).map(m=>[m.name.trim().toLowerCase(),m]));
     const incoming=new Map<string,GroupMerge>();
@@ -71,7 +77,28 @@ export function previewGroupMerges(text:string,data:SetupData) {
         // Preserve the stored order when a CSV simply reorders equivalent choices.
         if(existing && existing.subjects.length===subjects.length && subjects.every(c=>existing.subjects.includes(c)))
             subjects.splice(0,subjects.length,...existing.subjects);
-        if(existing && assigned.has(existing.code) && (existing.members.join(';')!==members.join(';') ||
+        const layouts=header.length===4 || header.length===3 ? existing?.layouts : header.slice(4).flatMap((column,j)=>{
+            const code=column.slice('Sets · '.length);
+            const values=row[j+4];
+            if(!values) return [];
+            const ids=values.split(';');
+            if(ids.length!==members.length || ids.some(id=>!/^\d+$/.test(id)))
+                throw Error('Row '+(i+2)+' · Enter one set number per class for '+code+'. Use 0 for separate classes.');
+            const old=existing?.layouts?.find(l=>l.subject===code);
+            const sets=[...new Set(ids.map(Number))].filter(Boolean).sort((a,b)=>a-b).map(set=>{
+                const selected=members.filter((_,index)=>Number(ids[index])===set);
+                const prior=old?.sets.find(s=>s.members.length===selected.length && selected.every(id=>s.members.includes(id)));
+                return prior??{code:'merge-'+crypto.randomUUID(),members:selected};
+            });
+            return [{subject:code,sets}];
+        });
+        // A shared CSV header can list subjects in a different order from this merge.
+        if(existing?.layouts && layouts && layouts!==existing.layouts) {
+            const order=new Map(existing.layouts.map((l,i)=>[l.subject,i]));
+            layouts.sort((a,b)=>(order.get(a.subject)??Infinity)-(order.get(b.subject)??Infinity));
+        }
+        if(existing && mergeLessons(existing).some(m=>assigned.has(m.code)) && (existing.members.join(';')!==members.join(';') ||
+            JSON.stringify(existing.layouts??[])!==JSON.stringify(layouts??[]) ||
             existing.subjects.join(';')!==subjects.join(';')))
             throw Error('Unassign the merged lessons for '+name+' before changing its groups or subjects.');
         const first=groups.get(members[0]);
@@ -82,7 +109,7 @@ export function previewGroupMerges(text:string,data:SetupData) {
         if(!mode || subjects.some(c=>!periods.get(c)?.get(mode)))
             throw Error('Check the group names and scheduled subjects for '+name+'.');
         if(existing) updated++;
-        incoming.set(key,{name,members,subjects,...(subject?{subjectOnly:true as const}:{}),code:existing?.code??'merge-'+crypto.randomUUID()});
+        incoming.set(key,{name,members,subjects,...(layouts?.length?{layouts}:{}),...(subject?{subjectOnly:true as const}:{}),code:existing?.code??'merge-'+crypto.randomUUID()});
     }
     const merges=[...new Map([...current,...incoming]).values()];
     const issue=mergeIssues({...data,groupMerges:merges})[0];

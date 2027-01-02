@@ -1,3 +1,4 @@
+import { teachingMerges } from './academicSetup2027';
 import { choicesFor, dayOf, defaults, overlaps, startOf, unavailableAt, type PhaseRules } from './phaseRules';
 export { days, slotLabel, timeLabel } from './phaseRules';
 import { splitElectiveBlocks, teachingGroups, classElectives, classSubjects, periodLimits, isSelfPaced, type SetupData } from './academicSetup2027';
@@ -15,7 +16,7 @@ export function lessonSignature(lessons:Lesson[]) {
 export type Bookings = [string,number[]][];
 export type PhaseSchedule = { times:number[]; blocked:Bookings; generated:boolean; rules:PhaseRules; pinned:number[] };
 export function lessonsFor(data:SetupData,rules:PhaseRules=defaults) {
-    const members=new Map(data.groupMerges?.map(m=>[m.code,m.members]));
+    const members=new Map(teachingMerges(data).map(m=>[m.code,m.members]));
     const groups = new Map(teachingGroups(data).map(g=>[g.Code,g]));
     const subjects = new Map(data.subjects.map(s=>[s.CourseCode,periodLimits(s.Periods)]));
     const programmes=new Map((data.programmes??[]).map(p=>[p.Code,p]));

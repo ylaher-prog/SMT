@@ -1,8 +1,9 @@
+import SubjectMergeLayout from './SubjectMergeLayout';
 import SettingsDeleteDialog from './SettingsDeleteDialog';
 import SettingsActions from './SettingsActions';
 import {groupMergeCsv,previewGroupMerges} from '../utils/groupMergeCsv';
 import {useRef,useState} from 'react';
-import {classSubjects,mergeIssues,periodLimits,splitValues,type GroupMerge,type SetupData} from '../utils/academicSetup2027';
+import {mergeLessons,classSubjects,mergeIssues,periodLimits,splitValues,type GroupMerge,type SetupData} from '../utils/academicSetup2027';
 import MultiSelectFilter from './MultiSelectFilter';
 import SettingsDialog from './SettingsDialog';
 
@@ -17,7 +18,7 @@ export default function GroupMerges({data,busy,save,download}:Props) {
     const [preview,setPreview]=useState<ReturnType<typeof previewGroupMerges>>();
     const [removing,setRemoving]=useState(false);
     const linked=new Set(data.allocations.map(a=>a.Class));
-    const protectedMerges=merges.filter(m=>linked.has(m.code));
+    const protectedMerges=merges.filter(m=>mergeLessons(m).some(lesson=>linked.has(lesson.code)));
     const [draft,setDraft]=useState<GroupMerge>();
     const [grade,setGrade]=useState('');
     const [draftGrade,setDraftGrade]=useState('');
@@ -65,7 +66,9 @@ export default function GroupMerges({data,busy,save,download}:Props) {
     const covered=new Set(selected.flatMap(o=>o.codes));
     const retained=draft?.subjects.filter(c=>!covered.has(c))??[];
     const existing=merges.some(m=>m.code===draft?.code);
-    const assigned=data.allocations.some(a=>a.Class===draft?.code);
+    const assigned=protectedMerges.some(m=>m.code===draft?.code);
+    const incomplete=draft?.layouts?.some(l=>l.sets.some(set=>set.members.length<2));
+    const empty=draft && !mergeLessons(draft).length;
     function open(m?:GroupMerge){
         setError('');
         setDraftGrade(m?gradeOf(m.members[0]):grade);
@@ -147,7 +150,11 @@ export default function GroupMerges({data,busy,save,download}:Props) {
         {visible.map(m=><div key={m.code} className="flex items-center gap-4 border-t p-4 dark:border-slate-700">
             <div className="min-w-0 flex-1"><strong>{m.name}</strong>
                 <p className="my-1">{m.members.map(c=>groups.get(c)?.Name??'Missing group').join(' + ')}</p>
-                <p className="text-xs">{m.subjects.map(c=>subjects.get(c)?.CourseSubjectName??c).join(' · ')}</p>
+                {m.layouts?.length ? <div className="text-xs">{m.subjects.map(code=>{
+                    const sets=m.layouts?.find(l=>l.subject===code)?.sets;
+                    return <p key={code}><strong>{subjects.get(code)?.CourseSubjectName}</strong> · {sets ?
+                        sets.map(set=>set.members.map(id=>groups.get(id)?.Name).join(' + ')).join(' / ') || 'Separate' : 'All together'}</p>;
+                })}</div> : <p className="text-xs">{m.subjects.map(c=>subjects.get(c)?.CourseSubjectName??c).join(' · ')}</p>}
             </div><button className="font-semibold underline" disabled={busy} onClick={()=>open(m)}>Edit</button>
         </div>)}
         {draft && <SettingsDialog title={existing?'Edit merged group':'Merge groups'} busy={busy} onClose={()=>{setDraft(undefined);setError('');}}>
@@ -156,7 +163,7 @@ export default function GroupMerges({data,busy,save,download}:Props) {
                     onChange={e=>{
                         setDraftGrade(e.target.value);
                         setScope('');
-                        setDraft({...draft,members:[],subjects:[]});
+                        setDraft({...draft,layouts:undefined,members:[],subjects:[]});
                         setError('');
                     }}>
                     <option value="">Choose grade</option>{gradeOptions}
@@ -165,7 +172,7 @@ export default function GroupMerges({data,busy,save,download}:Props) {
                     onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
                 {assigned && <p>Unassign the merged lessons in Allocations before changing the classes or subjects.</p>}
                 <label className="block">Programme and delivery mode<select className={field} value={scope} disabled={!draftGrade||assigned}
-                    onChange={e=>{setScope(e.target.value);setDraft({...draft,members:[],subjects:[]});setError('');}}>
+                    onChange={e=>{setScope(e.target.value);setDraft({...draft,layouts:undefined,members:[],subjects:[]});setError('');}}>
                     <option value="">Choose a programme and mode</option>
                     {[...scopes].filter(([,ids])=>ids.length>1).map(([key,ids])=>{
                         const row=groups.get(ids[0])!;
@@ -175,10 +182,10 @@ export default function GroupMerges({data,busy,save,download}:Props) {
                 {draftGrade && ![...scopes.values()].some(ids=>ids.length>1) && <p>Create two classes in the same programme and scheduled mode first.</p>}
                 <MultiSelectFilter field label="Groups to merge" disabled={!scope||assigned}
                     options={(scopes.get(scope)??[]).map(id=>({id,name:groups.get(id)!.Name}))}
-                    selected={members} onChange={values=>{setDraft({...draft,members:values,subjects:[]});setError('');}}/>
+                    selected={members} onChange={values=>{setDraft({...draft,layouts:undefined,members:values,subjects:[]});setError('');}}/>
                 <label className="block">Merge by<select className={field} disabled={assigned}
                     value={draft.subjectOnly?'subject':'elective'}
-                    onChange={e=>{setDraft({...draft,subjectOnly:e.target.value==='subject'?true:undefined,subjects:[]});setError('');}}>
+                    onChange={e=>{setDraft({...draft,layouts:undefined,subjectOnly:e.target.value==='subject'?true:undefined,subjects:[]});setError('');}}>
                     <option value="elective">Elective group</option>
                     <option value="subject">Subject</option>
                 </select></label>
@@ -188,17 +195,26 @@ export default function GroupMerges({data,busy,save,download}:Props) {
                     {options.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}
                 </select></label> : <MultiSelectFilter field label="Elective groups" options={options} disabled={!options.length||assigned}
                     emptyLabel={members.length<2?'Choose at least two groups':!options.length?'No elective groups shared by these classes':undefined}
-                    selected={selected.map(o=>o.id)} onChange={ids=>{setDraft({...draft,subjects:[...retained,...options.filter(o=>ids.includes(o.id)).flatMap(o=>o.codes)]});setError('');}}/>}
+                    selected={selected.map(o=>o.id)} onChange={ids=>{
+                        const chosen=options.filter(o=>ids.includes(o.id));
+                        const codes=[...retained,...chosen.flatMap(o=>o.codes)];
+                        setDraft({...draft,subjects:codes,layouts:draft.layouts?.filter(l=>codes.includes(l.subject))});
+                        setError('');
+                    }}/> }
+                {!draft.subjectOnly && !!selected.length && !retained.length &&
+                    <SubjectMergeLayout draft={draft} groups={groups} subjects={subjects} disabled={assigned}
+                        onChange={next=>{setDraft(next);setError('');}}/>}
+                {empty && !!selected.length && <p>Merge at least two classes for one subject.</p>}
                 {!!retained.length && <p className="text-xs">Existing subjects kept with this merge: {retained.map(c=>subjects.get(c)?.CourseSubjectName??c).join(', ')}</p>}
                 {!!selected.length && !retained.length && <div className="rounded-lg bg-indigo-50 p-3 dark:bg-indigo-950">
                     <strong>{members.length} classes · {members.reduce((n,c)=>n+Number(groups.get(c)?.Learners),0)} max · {selected.reduce((n,o)=>n+periods(o.codes[0]),0)} periods</strong>
-                    <p className="mt-1">{draft.subjectOnly?'Only this subject is merged. Its elective group still runs at the same time.':'One allocation per subject. Paired options run together.'}</p>
+                    <p className="mt-1">{draft.subjectOnly?'Only this subject is merged. Its elective group still runs at the same time.':'Each set has its own teacher. Elective options run together.'}</p>
                 </div>}
                 {error && <p role="alert" className="text-red-600 dark:text-red-300">{error}</p>}
                 <div className="flex items-center gap-4">
                     {existing && !assigned && <button className="text-red-500" onClick={()=>{if(window.confirm('Return these subjects to their original classes?'))void commit(true);}}>Unmerge</button>}
                     <button className="ml-auto" onClick={()=>{setDraft(undefined);setError('');}}>Cancel</button>
-                    <button disabled={!draftGrade||!draft.name.trim()||members.length<2||!draft.subjects.length} className={primary} onClick={()=>commit()}>Save merge</button>
+                    <button disabled={empty||incomplete||!draftGrade||!draft.name.trim()||members.length<2||!draft.subjects.length} className={primary} onClick={()=>commit()}>Save merge</button>
                 </div>
             </fieldset>
         </SettingsDialog>}

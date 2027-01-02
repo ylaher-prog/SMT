@@ -335,3 +335,61 @@ test('History F1–4 and Physics F1–2 and F3–4 share one elective time with 
     expect(academicAllocationModel(partial).slots).toHaveLength(5);
     expect(lessonsFor({...partial,allocations:[{Class:'H4',Subject:'H',Teacher:'A'}]})[0].parts).toHaveLength(5);
 });
+
+test('one elective merge saves distinct History and Physics sets together',async({page})=>{
+    const setup=splitFixture();
+    setup.groupMerges=[];
+    const bundle=buildSync({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
+        import React from 'react';
+        import {createRoot} from 'react-dom/client';
+        import GroupMerges from './components/GroupMerges';
+        function App(){
+            const [data,set]=React.useState(${JSON.stringify(setup)});
+            return <GroupMerges data={data} busy={false} save={async groupMerges=>{window.saved=groupMerges;set({...data,groupMerges});return {ok:true}}}/>;
+        }
+        createRoot(document.body).render(<App/>);
+    `},define:{'import.meta.env.PROD':'false'},jsx:'automatic',bundle:true,write:false,platform:'browser'});
+    await page.route('**/merge-test', route=>route.fulfill({contentType:'text/html',body:'<body></body>'}));
+    await page.goto('/merge-test');
+    await page.addScriptTag({content:bundle.outputFiles[0].text});
+    await page.getByText('+ Merge groups').click();
+    const grade=page.getByRole('dialog').getByRole('combobox',{name:'Grade',exact:true});
+    const programme=page.getByLabel('Programme and delivery mode');
+    await expect(programme).toBeDisabled();
+    await grade.selectOption('10');
+    await page.getByLabel('Merge name').fill('History and Physics');
+    await page.getByLabel('Programme and delivery mode').selectOption({index:1});
+    await page.getByRole('button',{name:'Groups to merge',exact:true}).click();
+    for(const name of ['F1','F2','F3','F4']) await page.getByRole('checkbox',{name,exact:true}).check();
+    const choose=page.getByRole('button',{name:'Elective groups',exact:true});
+    await choose.click();
+    await page.getByRole('checkbox',{name:'History / Physics',exact:true}).check();
+    await choose.click();
+    const physics=page.getByRole('group',{name:'Physics',exact:true});
+    await page.getByLabel('Physics · F3').selectOption('1');
+    await expect(page.getByText('Save merge')).toBeDisabled();
+    await page.getByLabel('Physics · F4').selectOption('1');
+    await expect(page.getByText('Save merge')).toBeEnabled();
+    await physics.getByText('Merge all').click();
+    await physics.getByText('Pair in order').click();
+    await expect(page.getByLabel('Physics · F3')).toHaveValue('1');
+    await page.getByText('Save merge').click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    setup.groupMerges=await page.evaluate(()=>(window as any).saved);
+    expect(setup.groupMerges).toHaveLength(1);
+    expect(mergeIssues(setup)).toEqual([]);
+    expect(previewGroupMerges(groupMergeCsv(setup.groupMerges,setup),setup).merges).toEqual(setup.groupMerges);
+    const model=academicAllocationModel(setup,new Map(setup.groups.map(g=>[g.Code,30])));
+    expect(model.slots.map(s=>s.learnerCount)).toEqual([72,24,24]);
+    const saved=applyAcademicAllocations(setup,model.slots.map((s,i)=>({Class:s.group.Code,Subject:s.subject.CourseCode,Teacher:['A','B','C'][i]})));
+    const lessons=lessonsFor(saved);
+    expect(lessons).toHaveLength(2);
+    expect(lessons[0].teachers).toEqual(['A','B','C']);
+    await page.getByText('Edit',{exact:true}).click();
+    await expect(page.getByLabel('Physics · F3')).toHaveValue('1');
+    await physics.getByText('Separate',{exact:true}).first().click();
+    await page.getByText('Save merge').click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    setup.groupMerges=await page.evaluate(()=>(window as any).saved);
+    expect(academicAllocationModel(setup).slots).toHaveLength(5);
+});
