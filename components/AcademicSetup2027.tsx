@@ -345,6 +345,19 @@ function SetupTable({ popup, teacherRequest, name, data, busy, onChange, onSaveP
             }
             setEditor({ ...editor, row });
         };
+        if (name === 'subjects' && key === 'Type') {
+            const types = new Set(['Core', 'Elective', 'Mandatory Elective']);
+            for (const subject of data.subjects) {
+                if (subject.Type?.trim()) types.add(subject.Type.trim());
+            }
+            return <label key={key} className="text-sm font-medium">{label}
+                <select className={fieldStyle} value={value.trim()} onChange={event => update(event.target.value)}>
+                    <option value="">Select subject type</option>
+                    {[...types].sort((a, b) => a.localeCompare(b)).map(type =>
+                        <option key={type} value={type}>{type}</option>)}
+                </select>
+            </label>;
+        }
         if (name === 'phases' && key === 'Lead') return <div key={key}>
             <label className="text-sm font-medium">Phase Head
                 <PhaseHeadSelect teachers={phaseHeads} value={value} onChange={update} />
