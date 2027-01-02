@@ -75,6 +75,11 @@ export default function GroupMerges({data,busy,save,download}:Props) {
         setRemoving(false);
         setError('');
     }
+    function exportCsv(){
+        setError('');
+        try { download('merged-groups.csv',groupMergeCsv(visible,data)); }
+        catch(e){ setError(e instanceof Error?e.message:'Could not export merged groups.'); }
+    }
     async function read(file:File){
         closeBulk();
         try {
@@ -114,8 +119,8 @@ export default function GroupMerges({data,busy,save,download}:Props) {
                 onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void read(file);}}/>
             <SettingsActions label="CSV">
                 <button className={menu} onClick={()=>upload.current?.click()}>Import CSV</button>
-                <button className={menu} disabled={!visible.length} onClick={()=>download('merged-groups.csv',groupMergeCsv(visible,data.groups))}>{grade?'Export filtered CSV':'Export CSV'}</button>
-                <button className={menu} onClick={()=>download('merged-groups-template.csv',groupMergeCsv([],data.groups))}>Template</button>
+                <button className={menu} disabled={!visible.length} onClick={exportCsv}>{grade?'Export filtered CSV':'Export CSV'}</button>
+                <button className={menu} onClick={()=>download('merged-groups-template.csv',groupMergeCsv([],data))}>Template</button>
             </SettingsActions>
             <button className={primary} disabled={busy} onClick={()=>open()}>+ Merge groups</button>
         </div>
@@ -129,7 +134,7 @@ export default function GroupMerges({data,busy,save,download}:Props) {
             <p>{preview.preview.length-preview.updated} new · {preview.updated} replaced by name</p>
             <ul className="my-3 max-h-72 divide-y overflow-auto dark:divide-slate-700">{preview.preview.map(m=>
                 <li key={m.code} className="py-2"><strong>{m.name}</strong>
-                    <p>{m.members.map(c=>groups.get(c)?.Name).join(' + ')} · {m.subjects.join(', ')}</p>
+                    <p>{m.members.map(c=>groups.get(c)?.Name).join(' + ')} · {(data.electiveGroups??[]).filter(g=>g.options.every(o=>m.subjects.includes(o.code))).map(g=>g.name).join(', ')} · {m.subjects.length} subjects</p>
                 </li>)}</ul>
             {error && <p role="alert" className="text-red-600 dark:text-red-300">{error}</p>}
             <div className="flex justify-end gap-4"><button onClick={closeBulk}>Cancel</button>

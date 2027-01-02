@@ -121,15 +121,16 @@ test('select two groups and a shared elective block by grade',async({page})=>{
     await dialog.getByRole('button',{name:'Remove all'}).click();
     await expect(page.getByText('0 merged groups')).toBeVisible();
     await page.getByLabel('Import merged groups CSV').setInputFiles({
-        name:'merges.csv',mimeType:'text/csv',buffer:Buffer.from(groupMergeCsv(fixture().groupMerges!,fixture().groups))});
+        name:'merges.csv',mimeType:'text/csv',buffer:Buffer.from(groupMergeCsv(fixture().groupMerges!,fixture()))});
     await expect(dialog).toContainText('1 new');
+    await expect(dialog).toContainText('Languages · 2 subjects');
     await dialog.getByText('Confirm import').click();
     await expect(page.getByText('Grade 10 F1 + Grade 10 F2')).toBeVisible();
 });
 
 test('merge CSV updates by name and protects allocated merges',()=>{
     const data=fixture();
-    const csv=groupMergeCsv(data.groupMerges!,data.groups);
+    const csv=groupMergeCsv(data.groupMerges!,data);
     expect(csv).toContain('Grade 10 F1;Grade 10 F2');
     expect(csv).toContain('Group names');
     expect(previewGroupMerges(csv,data).merges).toEqual(data.groupMerges);
@@ -169,7 +170,26 @@ test('merged teacher cells span original rows even with a shared subject filter'
 
 test('rejects ambiguous group names in merge CSV',()=>{
     const data=fixture();
-    const csv=groupMergeCsv(data.groupMerges!,data.groups);
+    const csv=groupMergeCsv(data.groupMerges!,data);
     data.groups[2].Name=data.groups[0].Name.toUpperCase();
     expect(()=>previewGroupMerges(csv,data)).toThrow(/Multiple groups/);
+});
+
+test('merged CSV expands multiple named electives and rejects individual or incompatible subjects',()=>{
+    const data=fixture();
+    data.programmes[0].Grade='10';
+    data.programmes[0].SubjectCodes+=';MA;SC';
+    for(const code of ['MA','SC']) data.subjects.push({CourseCode:code,Grades:'10',Periods:'Live:2'});
+    data.electiveGroups!.push({name:'STEAM',options:['EN','MA','SC'].map(code=>({code,count:5}))});
+    const merge=data.groupMerges![0];
+    merge.subjects.push('EN','MA','SC');
+    const csv=groupMergeCsv([merge],data);
+    expect(csv).toBe('"Merge name","Group names","Elective group names"\r\n"Languages 10","Grade 10 F1;Grade 10 F2","Languages;STEAM"');
+    data.groupMerges=[];
+    expect(previewGroupMerges(csv.replace('Languages;STEAM','languages; steam'),data).preview[0].subjects).toEqual(merge.subjects);
+    expect(()=>previewGroupMerges(csv.replace('STEAM','MA'),data)).toThrow(/Unknown elective group/);
+    expect(()=>previewGroupMerges(csv.replace('STEAM','LANGUAGES'),data)).toThrow(/only once/);
+    expect(()=>groupMergeCsv([{...merge,subjects:['EN']}],data)).toThrow(/complete elective group/);
+    data.subjects.at(-1)!.Grades='11';
+    expect(()=>previewGroupMerges(csv,data)).toThrow(/apply to 10/);
 });
