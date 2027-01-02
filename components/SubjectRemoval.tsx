@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import type {SetupData,SetupRow} from '../utils/academicSetup2027';
-import {subjectRecordLinks} from '../utils/subjectRecordLinks';
+import {planSubjectRemoval,subjectRecordLinks} from '../utils/subjectRecordLinks';
 import {subjectLinks,unlinkSubject} from '../utils/setupRemovalImpact';
 import {DeleteDialogActions} from './SettingsDeleteDialog';
 
@@ -13,7 +13,7 @@ type Props={
 export default function SubjectRemoval({data,subject,busy,close,save,done}:Props) {
     const [open,setOpen]=useState('');
     const [selected,setSelected]=useState<string[]>([]);
-    const [confirm,setConfirm]=useState(false);
+    const [preview,setPreview]=useState<{source:SetupData;plan:ReturnType<typeof planSubjectRemoval>;confirmed:boolean}>();
     const [error,setError]=useState('');
     const links=subjectLinks(data,subject.CourseCode);
     const blockers=subjectRecordLinks(data,subject.CourseCode);
@@ -47,7 +47,42 @@ export default function SubjectRemoval({data,subject,busy,close,save,done}:Props
     }
     const all=links.flatMap(link=>link.records.map(r=>r.id));
     const label=subject.CourseSubjectName+' ('+subject.CourseCode+')';
-    const auto=selected.length<all.length;
+    function reviewAll() {
+        setError('');
+        try {setPreview({source:data,plan:planSubjectRemoval(data,subject),confirmed:false});}
+        catch(e) {setError(e instanceof Error?e.message:'Could not review removal.');}
+    }
+    if(preview) {
+        const {source,plan,confirmed}=preview;
+        const stale=source!==data || !source.subjects.includes(subject);
+        return <section className="space-y-3 text-sm" aria-label="Removal preview">
+            <h3 className="font-semibold">{label}</h3>
+            <p>Remove this subject and its links. Teachers, programmes, departments and original classes will be kept.</p>
+            <div className="max-h-[40vh] space-y-3 overflow-y-auto" tabIndex={0}>
+                {plan.sections.map(({label,items})=><div key={label}>
+                    <h4 className="font-semibold">{label} ({items.length})</h4>
+                    <ul className="list-disc pl-5">{items.map((item,i)=><li key={i}>{item}</li>)}</ul>
+                </div>)}
+            </div>
+            <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-900 dark:bg-red-950 dark:text-red-100">
+                {stale?'The setup changed. Cancel and review again.':error || (confirmed?
+                    'Final confirmation · Permanently remove '+label+' and apply all changes above?':
+                    'Are you sure you want to unlink everything listed above? Nothing has been saved yet.')}
+            </p>
+            <DeleteDialogActions key={String(confirmed)} busy={busy} blocked={stale}
+                confirmLabel={confirmed?'Yes, unlink and remove':'Confirm listed changes'}
+                onClose={()=>{setPreview(undefined);setError('');}}
+                onConfirm={async()=>{
+                    if(!confirmed) return setPreview({...preview,confirmed:true});
+                    if(stale || busy) return;
+                    try {
+                        const result=await save(plan.next);
+                        if(result.ok) done(label+' removed and saved.');
+                        else setError(result.message||'Could not save changes.');
+                    } catch(e) {setError(e instanceof Error?e.message:'Could not save changes.');}
+                }}/>
+        </section>;
+    }
     async function submit(remove:boolean) {
         setError('');
         try {
@@ -58,25 +93,22 @@ export default function SubjectRemoval({data,subject,busy,close,save,done}:Props
     }
     return <div className="space-y-3 text-sm">
         <p className="font-semibold">{label}</p>
-        {confirm && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-900 dark:bg-red-950 dark:text-red-100">
-            Are you sure you want to unlink this subject from {all.length} {all.length===1?'record':'records'} and remove it? The linked records will be kept.
-        </p>}
         <section aria-label="Linked records" className="space-y-2">
             <h3 className="font-semibold">Linked records</h3>
             {notice && <p role="status">{notice}</p>}
             {blockers.map(b=><a key={b.id} href="#review-subject-link" className="block rounded-lg border p-2 font-medium text-teal-800 underline dark:border-slate-700 dark:text-teal-300"
                 onClick={event=>{event.preventDefault();setError('');setNotice('');review(b.id);}}>{b.label}</a>)}
-            {!!links.length && !confirm && !blockers.length && <p className="text-xs">Open a link to review individual records before saving.</p>}
+            {!!links.length && !blockers.length && <p className="text-xs">Open a link to review individual records before saving.</p>}
             {!links.length && !blockers.length && <p>No linked records found.</p>}
             {links.map(({table,label,records})=><div key={table} className="rounded-lg border p-2 dark:border-slate-700">
                 <a href={'#unlink-'+table} aria-expanded={open===table} aria-controls={'unlink-'+table}
                     onClick={event=>{event.preventDefault();setOpen(open===table?'':table);}}
                     className="cursor-pointer font-medium text-teal-800 underline underline-offset-2 dark:text-teal-300">{label} ({records.length})</a>
-                {!confirm && records.some(r=>selected.includes(r.id)) && <span className="ml-2 text-xs">{records.filter(r=>selected.includes(r.id)).length} selected</span>}
+                {records.some(r=>selected.includes(r.id)) && <span className="ml-2 text-xs">{records.filter(r=>selected.includes(r.id)).length} selected</span>}
                 <div id={'unlink-'+table} hidden={open!==table}>
                 {records.map(({row,id})=><div key={id} className="mt-2 flex items-center justify-between gap-3">
                     <span>{row.ProgramName||row.Name||row.Code} {row.Code && (row.Name||row.ProgramName) && '· '+row.Code}</span>
-                    {!confirm && !blockers.length && <button type="button" disabled={busy} className="font-semibold underline"
+                    {!blockers.length && <button type="button" disabled={busy} className="font-semibold underline"
                         onClick={()=>setSelected(selected.includes(id)?selected.filter(item=>item!==id):[...selected,id])}>
                         {selected.includes(id)?'Undo unlink':'Unlink'}
                     </button>}
@@ -85,12 +117,11 @@ export default function SubjectRemoval({data,subject,busy,close,save,done}:Props
             </div>)}
         </section>
         {error && <p role="alert" className="text-red-700 dark:text-red-300">{error}</p>}
-        {!confirm && selected.length>0 && <button type="button" disabled={busy} className="rounded-lg border px-3 py-2 font-medium" onClick={()=>submit(false)}>
+        {selected.length>0 && <button type="button" disabled={busy} className="rounded-lg border px-3 py-2 font-medium" onClick={()=>submit(false)}>
             Unlink selected ({selected.length}) and keep subject
         </button>}
-        <DeleteDialogActions busy={busy} blocked={!!blockers.length}
-            confirmLabel={confirm?'Yes, unlink and remove':auto?'Auto-unlink and remove':'Confirm removal'}
-            onClose={()=>confirm?setConfirm(false):close()}
-            onConfirm={()=>auto && !confirm?setConfirm(true):void submit(true)}/>
+        <DeleteDialogActions busy={busy}
+            confirmLabel={blockers.length?'Auto-unlink everything':all.length?'Auto-unlink and remove':'Confirm removal'}
+            onClose={close} onConfirm={()=>blockers.length || all.length ? reviewAll() : void submit(true)}/>
     </div>;
 }

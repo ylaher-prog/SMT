@@ -1,3 +1,4 @@
+import {planSubjectRemoval} from '../utils/subjectRecordLinks';
 import {test,expect} from '@playwright/test';
 import {buildSync} from 'esbuild';
 import {initialSetup2027,type SetupData} from '../utils/academicSetup2027';
@@ -44,6 +45,7 @@ test('review subject links, unlink a teacher only, cancel and confirm automatic 
     await page.getByText('Cancel').click();
     expect(await saves()).toHaveLength(1);
     await page.getByText('Auto-unlink and remove').click();
+    await page.getByText('Confirm listed changes').click();
     await page.getByText('Yes, unlink and remove').click();
     const [,removed]=await saves();
     expect(removed.subjects).toEqual([data.subjects[1]]);
@@ -53,7 +55,7 @@ test('review subject links, unlink a teacher only, cancel and confirm automatic 
     expect(removed.departments[0].Subjects).toBe('IT2');
 });
 
-test('open exact links, return after each save and remove only when clear',async({page})=>{
+for(const auto of [false,true]) test(auto?'preview all subject links and confirm twice before a single save':'open exact links, return after each save and remove only when clear',async({page})=>{
     const setup:SetupData={...data,
         groups:['F1','F2'].map(Code=>({Code,Name:Code,Programme:'P',Mode:'Live',Learners:'35'})),
         subjects:data.subjects.map(s=>({...s,Periods:'Live:2'})),
@@ -61,16 +63,18 @@ test('open exact links, return after each save and remove only when clear',async
         groupMerges:[{code:'M',name:'Shared classes',members:['F1','F2'],subjects:['IT','IT2']}],
         allocations:[{Subject:'IT',Class:'M',Teacher:'T'},{Subject:'IT',Class:'M',Teacher:'B'}],
     };
+    if(auto) setup.allocations.push({Subject:'IT2',Class:'M',Teacher:'C'});
     const bundle=buildSync({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
         import {useState} from 'react';
         import {createRoot} from 'react-dom/client';
         import SubjectRemoval from './components/SubjectRemoval';
+        window.saves=0;
         function App(){
             const [current,set]=useState(${JSON.stringify(setup)});
             window.current=current;
             if(!current.subjects.some(s=>s.CourseCode==='IT')) return <p>Removed</p>;
             return <SubjectRemoval data={current} subject={current.subjects[0]} busy={false}
-                close={()=>{}} done={()=>{}} save={async next=>{set(structuredClone(next));return {ok:true}}}/>;
+                close={()=>{}} done={()=>{}} save={async next=>{window.saves++;set(structuredClone(next));return {ok:true}}}/>;
         }
         createRoot(document.body).render(<App/>);
     `},jsx:'automatic',bundle:true,write:false,platform:'browser'});
@@ -82,7 +86,36 @@ test('open exact links, return after each save and remove only when clear',async
     const merge=page.getByRole('link',{name:'Merged group · Shared classes'});
     const elective=page.getByRole('link',{name:'Elective group · Options'});
     const remove=page.getByText('Auto-unlink and remove');
-    await expect(remove).toBeDisabled();
+    const everything=page.getByText('Auto-unlink everything');
+    await expect(everything).toBeEnabled();
+    if(auto) {
+        const saves=()=>page.evaluate(()=>(window as any).saves);
+        await everything.click();
+        const preview=page.getByRole('region',{name:'Removal preview'});
+        for(const text of ['Allocations · remove (2)','Taylor','Dissolve pairing','Shared classes','Remove merge','Computing · F1','Computing · F2','Grade 10','Technology']) {
+            await expect(preview).toContainText(text);
+        }
+        await preview.getByText('Confirm listed changes').click();
+        await expect(preview.getByRole('alert')).toContainText('Final confirmation');
+        await preview.getByText('Cancel').click();
+        expect(await saves()).toBe(0);
+        expect(await snapshot()).toEqual(setup);
+        await everything.click();
+        await preview.getByText('Confirm listed changes').click();
+        expect(await saves()).toBe(0);
+        await preview.getByText('Yes, unlink and remove').click();
+        await expect(page.getByText('Removed')).toBeVisible();
+        expect(await saves()).toBe(1);
+        const result=await snapshot();
+        expect(result.allocations).toEqual(['F1','F2'].map(Class=>({Class,Teacher:'C',Subject:'IT2'})));
+        expect(result.groupMerges).toEqual([]);
+        expect(result.electiveGroups).toEqual([]);
+        expect(result.programmes[0].SubjectCodes).toBe('IT2');
+        expect(result.teachers[0].TeachingSubjects).toBe('IT2');
+        expect(result.departments[0].Subjects).toBe('IT2');
+        expect(result.groups).toEqual(setup.groups);
+        return;
+    }
     await merge.click();
     await expect(unlink).toBeDisabled();
     await review.getByText('Back to removal').click();
@@ -102,7 +135,26 @@ test('open exact links, return after each save and remove only when clear',async
     await expect(remove).toBeEnabled();
     expect((await snapshot()).subjects).toHaveLength(2);
     await remove.click();
+    await page.getByText('Confirm listed changes').click();
     await page.getByText('Yes, unlink and remove').click();
     await expect(page.getByText('Removed')).toBeVisible();
     expect((await snapshot()).subjects.map(s=>s.CourseCode)).toEqual(['IT2']);
+});
+
+test('automatic removal preserves a surviving elective and its remaining merged assignments',()=>{
+    const setup:SetupData={...data,
+        groups:['F1','F2'].map(Code=>({Code,Name:Code,Programme:'P',Mode:'Live',Learners:'35'})),
+        programmes:[{...data.programmes[0],SubjectCodes:'IT;IT2;ART'}],
+        subjects:[...data.subjects,{CourseCode:'ART',CourseSubjectName:'Art'}].map(s=>({...s,Periods:'Live:2'})),
+        electiveGroups:[{name:'Options',options:['IT','IT2','ART'].map(code=>({code,percent:30}))}],
+        groupMerges:[{code:'M',name:'Shared classes',members:['F1','F2'],subjects:['IT','IT2','ART'],
+            layouts:[{subject:'IT',sets:[{code:'IT-set',members:['F1','F2']}]}]}],
+        allocations:[{Subject:'IT',Class:'IT-set',Teacher:'T'},{Subject:'IT2',Class:'M',Teacher:'B'}],
+    };
+    const before=structuredClone(setup);
+    const {next}=planSubjectRemoval(setup,setup.subjects[0]);
+    expect(setup).toEqual(before);
+    expect(next.electiveGroups![0].options).toEqual(setup.electiveGroups![0].options.slice(1));
+    expect(next.groupMerges![0]).toMatchObject({code:'M',subjects:['IT2','ART'],layouts:[]});
+    expect(next.allocations).toEqual([setup.allocations[1]]);
 });
