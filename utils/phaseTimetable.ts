@@ -36,7 +36,7 @@ export function lessonsFor(data:SetupData,rules:PhaseRules=defaults) {
         if(paired.has(key)) continue;
         const row=groups.get(group);
         const mode = row?.Mode;
-        if (!mode || (isSelfPaced(mode) && !subjects.get(subject)?.get(mode))) continue;
+        if (!mode || subjects.get(subject)?.get(mode) === 0 || (isSelfPaced(mode) && !subjects.get(subject)?.get(mode))) continue;
         const choices = byMode.get(mode) ?? choicesFor(mode,rules);
         byMode.set(mode,choices);
         const count = subjects.get(subject)?.get(mode) ?? 0;

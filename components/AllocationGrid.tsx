@@ -1,5 +1,5 @@
 import {subjectIdentity} from '../utils/electiveColours';
-import { allocationKey } from '../utils/allocation2027';
+import { availableForSlot } from '../utils/allocation2027';
 import { type CSSProperties, Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { academicAllocationModel, AcademicAllocationChange } from '../utils/allocation2027';
 import { AcademicColourLabel } from './AcademicColours';
@@ -138,10 +138,7 @@ function AssignmentContent({ slot, model, readOnly, busy, save, colours }: CellP
     const { group, subject } = slot;
     const [assignment, ...others] = model.assignments.get(slot.key) ?? [];
     const staff = assignment && model.teachers.get(assignment.Teacher);
-    const parallel = slot.scheduled && (slot.block?.keys ?? slot.elective?.parallel.map(code=>allocationKey(group.Code,code)));
-    const occupied = parallel && new Set(parallel.filter(key=>key!==slot.key).flatMap(key =>
-        (model.assignments.get(key) ?? []).map(row=>row.Teacher)));
-    const eligible = occupied ? slot.eligible.filter(t=>!occupied.has(t.row.Code)) : slot.eligible;
+    const eligible = availableForSlot(model,slot);
     const valid = eligible.some(teacher => teacher.row.Code === assignment?.Teacher);
     const overloaded = staff && (staff.learners > staff.maxLearners ||
         (slot.scheduled && (staff.byMode.get(group.Mode) ?? 0) > (staff.limits.get(group.Mode) ?? 0)));

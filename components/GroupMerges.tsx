@@ -1,3 +1,4 @@
+import {academicAllocationModel, allocationKey, availableForSlot} from '../utils/allocation2027';
 import {allocationLocks,checkLockedSets} from '../utils/mergeLocks';
 import { electiveColours } from '../utils/electiveColours';
 import SubjectMergeLayout from './SubjectMergeLayout';
@@ -102,12 +103,51 @@ export default function GroupMerges({data,busy,save,download,saveAllocations}:Pr
         if(result.ok) closeBulk();
         else setError(result.message??'Could not save merged groups.');
     }
-    function unassignButtons(subject:string,code:string,ids:string[]){
-        const team=locks.get(subject)?.get(code);
-        if(!team)return null;
-        const label=(subjects.get(subject)?.CourseSubjectName||subject)+' · '+ids.map(id=>groups.get(id)?.Name||id).join(' + ');
-        return data.allocations.filter(a=>a.Subject===subject && a.Class===code).map((row,i)=>
-            <button key={row.Teacher} type="button" className="ml-2 font-semibold underline underline-offset-2"
+    const staffing=useMemo(()=>{
+        if(!draft)return;
+        const model=academicAllocationModel(data);
+        return {model,slots:new Map(model.slots.map(slot=>[slot.key,slot]))};
+    },[data,!!draft]);
+
+    function teacherControls(subject:string,code:string,ids:string[]){
+        const slot=staffing?.slots.get(allocationKey(code,subject));
+        const sameSet=slot && (slot.members
+            ? slot.members.length===ids.length && ids.every(id=>slot.members!.includes(id))
+            : ids.length===1 && ids[0]===code);
+        if(!staffing || !sameSet)return <span className="block">Assign teachers after saving.</span>;
+        const rows=staffing.model.assignments.get(slot.key)??[];
+        const team=locks.get(subject)?.get(code)??[];
+        const label=(subjects.get(subject)?.CourseSubjectName||subject)+' — '+ids.map(id=>groups.get(id)?.Name||id).join(' + ');
+        const mode=slot.group.Mode;
+        const choices=availableForSlot(staffing.model,slot).filter(t=>!rows.some(r=>r.Teacher===t.row.Code)).map(t=>{
+            const left=(t.limits.get(mode)??0)-(t.byMode.get(mode)??0);
+            const sizes=slot.parts??new Map([[code,slot.learnerCount??0]]);
+            const extra=[...sizes].reduce((sum,[id,n])=>sum+Math.max(0,n-(t.groupLoads.get(id)??0)),0);
+            const learners=t.maxLearners-t.learners;
+            const pending=t.unknownLearners || slot.learnerCount===undefined;
+            const full=(slot.scheduled && left<slot.periods) || extra>learners;
+            const detail=[slot.scheduled && left+' '+mode+' periods left',pending?'Learner count pending':learners+' learner places left',full && 'Over limit'].filter(Boolean).join(' · ');
+            return {teacher:t.row,detail,full};
+        }).sort((a,b)=>Number(a.full)-Number(b.full)||(a.teacher.Name||a.teacher.Code).localeCompare(b.teacher.Name||b.teacher.Code));
+        return (rows.length?rows:[undefined]).map((row,i)=>{
+            const action=row?'Replace '+team[i]:'Assign teacher';
+            return <span className="mt-1 block" key={row?.Teacher??''}>
+                <select aria-label={action+' for '+label} value="" disabled={!choices.length}
+                    className="max-w-full rounded border bg-white p-1 text-xs dark:bg-slate-900"
+                    onChange={async event=>{
+                        const choice=choices.find(c=>c.teacher.Code===event.target.value);
+                        if(!choice || choice.full || busy)return;
+                        const name=choice.teacher.Name||choice.teacher.Code;
+                        if(!window.confirm((row?action+' with ':'Assign ')+name+' for '+label+'?\n\nThis saves immediately, even if you cancel the merge.'))return;
+                        const next={Class:code,Subject:subject,Teacher:choice.teacher.Code};
+                        setError('');
+                        const result=await saveAllocations(row?data.allocations.map(a=>a===row?next:a):[...data.allocations,next]);
+                        if(!result.ok)setError(result.message||'Could not assign teacher.');
+                    }}>
+                    <option value="" disabled>{choices.length?action:row?'No eligible replacement':'No eligible teacher'}</option>
+                    {choices.map(({teacher,detail,full})=><option key={teacher.Code} value={teacher.Code} disabled={full}>{teacher.Name||teacher.Code} · {detail}</option>)}
+                </select>
+                {row && <button key={row.Teacher} type="button" className="ml-2 font-semibold underline underline-offset-2"
                 aria-label={'Unassign '+team[i]+' from '+label.replace(' · ',' — ')}
                 onClick={async()=>{
                     const reason=team.length>1?'Other teachers stay assigned. This set remains locked.':'This set will unlock.';
@@ -115,7 +155,9 @@ export default function GroupMerges({data,busy,save,download,saveAllocations}:Pr
                     setError('');
                     const result=await saveAllocations(data.allocations.filter(a=>a!==row));
                     if(!result.ok)setError(result.message||'Could not unassign teacher.');
-                }}>{team.length>1?'Unassign '+team[i]:'Unassign'}</button>);
+                }}>{team.length>1?'Unassign '+team[i]:'Unassign'}</button>}
+            </span>;
+        });
     }
     async function commit(remove=false){
         if(!draft)return;
@@ -194,7 +236,8 @@ export default function GroupMerges({data,busy,save,download,saveAllocations}:Pr
                 <label className="block">Merge name<input className={field} placeholder="Grade 10 languages" maxLength={100} value={draft.name}
                     onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
                 {assigned && <p>Shared settings are locked while teachers are assigned.
-                    {draft.subjectOnly && <strong> Locked · {locks.get(draft.subjects[0])?.get(draft.code)?.join(', ')}{unassignButtons(draft.subjects[0],draft.code,draft.members)}</strong>}</p>}
+                    {draft.subjectOnly && <strong> Locked · {locks.get(draft.subjects[0])?.get(draft.code)?.join(', ')}</strong>}</p>}
+                {draft.subjectOnly && draft.subjects.length>0 && teacherControls(draft.subjects[0],draft.code,draft.members)}
                 <label className="block">Programme and delivery mode<select className={field} value={scope} disabled={!draftGrade||assigned}
                     onChange={e=>{setScope(e.target.value);setDraft({...draft,layouts:undefined,members:[],subjects:[]});setError('');}}>
                     <option value="">Choose a programme and mode</option>
@@ -234,7 +277,7 @@ export default function GroupMerges({data,busy,save,download,saveAllocations}:Pr
                         setError('');
                     }}/> }
                 {!draft.subjectOnly && !!selected.length && !retained.length &&
-                    <SubjectMergeLayout unassignButtons={unassignButtons} colours={electiveStyles} projections={projections} electives={data.electiveGroups??[]} draft={draft} groups={groups} subjects={subjects} locks={locks}
+                    <SubjectMergeLayout teacherControls={teacherControls} colours={electiveStyles} projections={projections} electives={data.electiveGroups??[]} draft={draft} groups={groups} subjects={subjects} locks={locks}
                         onChange={next=>{setDraft(next);setError('');}}/>}
                 {empty && !!selected.length && <p>Merge at least two classes for one subject.</p>}
                 {!!retained.length && <p className="text-xs">Existing subjects kept with this merge: {retained.map(c=>subjects.get(c)?.CourseSubjectName??c).join(', ')}</p>}

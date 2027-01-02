@@ -2,7 +2,7 @@ import { electiveColours } from '../utils/electiveColours';
 import { teachingMerges } from './academicSetup2027';
 import { allocationLearnerCounts } from './learnerProjections';
 import { z } from 'zod';
-import { splitElectiveBlocks, allocationSubjects, mergeBreakdown, teachingGroups, mergeCounts, classElectives, manualSplit, electiveCounts, electiveIssues, classSubjects, isTeacherAvailable, periodLimits, phaseIncludesProgramme, programmeAllowsMode, programmeModes, configuredSetupYear, splitValues, teacherLearnerLimit, teacherProgrammeCodes, isSelfPaced, type SetupData, type SetupRow } from './academicSetup2027';
+import { splitElectiveBlocks, allocationSubjects, mergeBreakdown, teachingGroups, mergeCounts, classElectives, manualSplit, electiveCounts, electiveIssues, classSubjects, isTeacherAvailable, periodLimits, phaseIncludesProgramme, programmeAllowsMode, programmeModes, configuredSetupYear, splitValues, teacherLearnerLimit, teacherProgrammeCodes, type SetupData, type SetupRow } from './academicSetup2027';
 
 export const normalized = (text = '') => text.trim().toLowerCase();
 
@@ -138,10 +138,10 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
             const linked = subjects.get(code);
             if (!linked) return [];
             const periods = linked.periods.get(group.Mode) ?? 0;
-            const scheduled = periods > 0 || !isSelfPaced(group.Mode);
+            const scheduled = periods > 0;
             const key = allocationKey(group.Code, code);
             // Keep older assignments visible so they can still be reviewed or removed.
-            const offered = modeAllowed && (scheduled ? periods>0 : linked.periods.has(group.Mode));
+            const offered = modeAllowed && linked.periods.has(group.Mode);
             if (!offered && !assignments.has(key)) return [];
             const department = departmentBySubject.get(code);
             const eligibilityKey = JSON.stringify([programme.Code,code,group.Mode]);
@@ -166,6 +166,15 @@ export function academicAllocationModel(data: SetupData, learnerCounts = allocat
         });
     });
     return { slots, teachers, assignments, groups, learnerCounts, colours:electiveColours(data) };
+}
+
+type AllocationModel = ReturnType<typeof academicAllocationModel>;
+export function availableForSlot(model:AllocationModel, slot:AllocationModel['slots'][number]) {
+    const {group}=slot;
+    const parallel = slot.scheduled && (slot.block?.keys ?? slot.elective?.parallel.map(code=>allocationKey(group.Code,code)));
+    const occupied = parallel && new Set(parallel.filter(key=>key!==slot.key).flatMap(key =>
+        (model.assignments.get(key) ?? []).map(row=>row.Teacher)));
+    return occupied ? slot.eligible.filter(t=>!occupied.has(t.row.Code)) : slot.eligible;
 }
 
 export type PlanningLoad = { knownLearners?:number; learners:number; periods:[string,number][]; missing:boolean; estimated:boolean };

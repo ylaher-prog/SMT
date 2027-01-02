@@ -532,4 +532,28 @@ test('allocated sets stay locked while other classes and subjects can be regroup
     await expect(third).toHaveValue('-1');
     await expect(page.getByLabel('History · F1')).toBeDisabled();
     expect(await page.evaluate(()=>(window as any).remaining)).toEqual([{Class:'shared',Subject:'H',Teacher:'A'}]);
+    const picker=life.getByRole('combobox',{name:'Assign teacher for Life Sciences — F1 + F2'});
+    await expect(picker).toContainText('B · 10 Live periods left');
+    await expect(picker.locator('option[value="A"]')).toHaveCount(0);
+    page.once('dialog',dialog=>dialog.accept());
+    await picker.selectOption('B');
+    await expect(page.getByLabel('Life Sciences · F1')).toBeDisabled();
+    page.once('dialog',dialog=>dialog.accept());
+    await life.getByRole('combobox',{name:/Replace B for Life Sciences/}).selectOption('C');
+    expect(await page.evaluate(()=>(window as any).remaining)).toEqual([
+        {Class:'shared',Subject:'H',Teacher:'A'},{Class:'pair',Subject:'P',Teacher:'C'}]);
+});
+
+test('explicit zero allows Flipped Afternoon staffing without booking lessons',()=>{
+    const data=fixture();
+    data.groupMerges=[];
+    data.groups=[{...data.groups[0],Mode:'Flipped Afternoon'}];
+    data.subjects[2].CourseSubjectName='Life Orientation';
+    expect(academicAllocationModel(data).slots).toHaveLength(0);
+    data.subjects[2].Periods+=';Flipped Afternoon:0';
+    const [slot]=academicAllocationModel(data).slots;
+    expect(slot.scheduled).toBe(false);
+    const saved=applyAcademicAllocations(data,[{Subject:'EN',Class:'F1',Teacher:'A'}]);
+    expect(lessonsFor(saved)).toEqual([]);
+    expect(academicAllocationModel(saved).teachers.get('A')?.byMode.get('Flipped Afternoon')).toBe(0);
 });

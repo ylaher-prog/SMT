@@ -35,7 +35,7 @@ export default function SubjectPeriodsFields({ modes, entries, onChange, teacher
                     </label>
                 ))}
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300">{teacherLimits ? 'Leave a mode blank if the teacher does not teach in that mode.' : 'Leave a mode blank if the subject is not taught in that mode.'}</p>
+            <p className="text-xs text-slate-600 dark:text-slate-300">{teacherLimits ? 'Leave a mode blank if the teacher does not teach in that mode.' : 'Leave a mode blank if the subject is not taught in that mode. Enter 0 to assign a teacher without scheduling lessons.'}</p>
         </fieldset>
     );
 }
