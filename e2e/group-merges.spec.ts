@@ -56,13 +56,21 @@ test('blocks partial pairs, duplicates, mixed modes and existing assignments',()
     expect(mergeIssues(data)[0]).toContain('delivery mode');
 });
 
-test('select two groups and a shared elective block',async({page})=>{
+test('select two groups and a shared elective block by grade',async({page})=>{
+    const setup=fixture();
+    setup.groupMerges=[];
+    setup.programmes[0].Grade='10';
+    setup.programmes.push({...setup.programmes[0],Code:'P11',Grade:'11',ProgramName:'Grade 11'});
+    for(const id of ['A','B']) setup.groups.push({...setup.groups[0],Programme:'P11',Code:id,Name:'Grade 11 '+id});
+    setup.subjects[0].Grades='10;11';
+    setup.subjects[1].Grades='10';
+    setup.subjects[2].Grades='11';
     const bundle=buildSync({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
         import React from 'react';
         import {createRoot} from 'react-dom/client';
         import GroupMerges from './components/GroupMerges';
         function App(){
-            const [data,set]=React.useState(${JSON.stringify({...fixture(),groupMerges:[]})});
+            const [data,set]=React.useState(${JSON.stringify(setup)});
             return <GroupMerges data={data} busy={false} save={async groupMerges=>{set({...data,groupMerges});return {ok:true}}}/>;
         }
         createRoot(document.body).render(<App/>);
@@ -71,15 +79,40 @@ test('select two groups and a shared elective block',async({page})=>{
     await page.goto('/merge-test');
     await page.addScriptTag({content:bundle.outputFiles[0].text});
     await page.getByText('+ Merge groups').click();
+    const grade=page.getByRole('dialog').getByRole('combobox',{name:'Grade',exact:true});
+    const programme=page.getByLabel('Programme and delivery mode');
+    await expect(programme).toBeDisabled();
+    await grade.selectOption('10');
+    await expect(programme.getByRole('option')).toHaveCount(2);
+    await expect(programme).not.toContainText('Grade 11');
     await page.getByLabel('Merge name').fill('Languages 10');
     await page.getByLabel('Programme and delivery mode').selectOption({index:1});
     await page.getByRole('button',{name:'Groups to merge',exact:true}).click();
+    await expect(page.getByRole('checkbox',{name:/Grade 11/})).toHaveCount(0);
     for(const id of ['F1','F2']) await page.getByRole('checkbox',{name:new RegExp(id)}).check();
     await page.getByRole('button',{name:'Shared subjects and elective groups',exact:true}).click();
+    await expect(page.getByRole('checkbox',{name:/EN/})).toHaveCount(0);
     await page.getByRole('checkbox',{name:/Languages/}).check();
     await expect(page.getByText('2 classes · 70 max · 2 periods')).toBeVisible();
     await page.getByText('Save merge').click();
     await expect(page.getByText('Grade 10 F1 + Grade 10 F2')).toBeVisible();
+    const filter=page.getByLabel('Filter merged groups by grade');
+    await filter.selectOption('11');
+    await expect(page.getByText('Languages 10')).toHaveCount(0);
+    await expect(page.getByText('Remove all',{exact:true})).toBeDisabled();
+    await page.getByText('+ Merge groups').click();
+    await expect(grade).toHaveValue('11');
+    await programme.selectOption({index:1});
+    await page.getByRole('button',{name:'Groups to merge',exact:true}).click();
+    for(const id of ['A','B']) await page.getByRole('checkbox',{name:'Grade 11 '+id}).check();
+    await page.getByRole('button',{name:'Shared subjects and elective groups',exact:true}).click();
+    await expect(page.getByRole('checkbox',{name:/Languages/})).toHaveCount(0);
+    await page.getByRole('checkbox',{name:/EN/}).check();
+    await grade.selectOption('10');
+    await expect(programme).toHaveValue('');
+    await expect(page.getByRole('button',{name:'Groups to merge',exact:true})).toBeDisabled();
+    await page.getByRole('dialog').getByText('Cancel').click();
+    await filter.selectOption('');
     await page.getByText('Remove all',{exact:true}).click();
     const dialog=page.getByRole('dialog');
     await dialog.getByText('Cancel').click();
