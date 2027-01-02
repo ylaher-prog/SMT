@@ -809,7 +809,7 @@ test('opens each next setup step and saves automatic programme links', async ({ 
   });
   await expect(capsProgramme).toContainText('Flipped Morning');
   await steps.getByRole('button', { name: /Subjects/ }).click();
-  const subject = page.getByRole('region', { name: 'Subjects table' }).getByRole('row', { name: /^MTH\b/ });
+  const subject = page.getByRole('region', { name: 'Subjects table' }).getByRole('row').filter({has:page.getByRole('cell',{name:'MTH',exact:true})});
   await expect(subject).toContainText('CAPS-5-Y27');
   await expect(subject.getByText('Live: 4', { exact: true })).toBeVisible();
   await expect(subject.getByText('Flipped Morning: 2', { exact: true })).toBeVisible();

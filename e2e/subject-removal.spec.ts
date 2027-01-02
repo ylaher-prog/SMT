@@ -1,4 +1,4 @@
-import {planSubjectRemoval} from '../utils/subjectRecordLinks';
+import {planSubjectRemoval,planSubjectRemovals} from '../utils/subjectRecordLinks';
 import {test,expect} from '@playwright/test';
 import {buildSync} from 'esbuild';
 import {initialSetup2027,type SetupData} from '../utils/academicSetup2027';
@@ -152,9 +152,59 @@ test('automatic removal preserves a surviving elective and its remaining merged 
         allocations:[{Subject:'IT',Class:'IT-set',Teacher:'T'},{Subject:'IT2',Class:'M',Teacher:'B'}],
     };
     const before=structuredClone(setup);
+    const batch=planSubjectRemovals(setup,setup.subjects.slice(0,2));
+    expect(batch.next.allocations).toEqual([]);
+    expect(batch.next.groupMerges).toEqual([]);
+    expect(batch.next.electiveGroups).toEqual([]);
+    expect(batch.next.teachers[0]).toMatchObject({TeachingSubjects:'',LeadSubjects:''});
+    expect(batch.sections.find(s=>s.label==='Teachers · unlink')?.items).toEqual(['Taylor · T · IT, IT2']);
+    expect(batch.sections.find(s=>s.label==='Allocations · remove')?.items).toHaveLength(2);
+    expect(batch.sections.some(s=>s.label.includes('restored'))).toBe(false);
     const {next}=planSubjectRemoval(setup,setup.subjects[0]);
     expect(setup).toEqual(before);
     expect(next.electiveGroups![0].options).toEqual(setup.electiveGroups![0].options.slice(1));
     expect(next.groupMerges![0]).toMatchObject({code:'M',subjects:['IT2','ART'],layouts:[]});
     expect(next.allocations).toEqual([setup.allocations[1]]);
+});
+
+test('batch removal reviews shared records once, cancels and saves only the chosen subjects',async({page})=>{
+    const year='2027 SH Jan-Dec';
+    const setup:SetupData={...initialSetup2027.data,
+        years:[{Year:year}],curricula:[{ID:'C',CurriculumName:'School'}],grades:[{Grade:'5'}],modes:[{Mode:'Live'}],
+        programmes:[{Code:'P',ProgramName:'Grade 5',AcademicYear:year,Curriculum:'School',Grade:'5',SubjectCodes:'A;B;C'}],
+        subjects:['Art','Biology','Computing'].map(name=>({CourseCode:name[0],CourseSubjectName:name,Curricula:'School',Grades:'5',Periods:'Live:2'})),
+        departments:[{Code:'D',Name:'Shared department',Subjects:'A;B;C'}],
+        electiveGroups:[{name:'Choice',options:[{code:'A',percent:50},{code:'B',percent:50}]}],
+        groups:['F1','F2'].map(Code=>({Code,Name:Code,Programme:'P',Mode:'Live',Learners:'35'})),
+        groupMerges:[{code:'M',name:'Joined classes',members:['F1','F2'],subjects:['A','B']}],
+    };
+    await page.addInitScript(data=>localStorage.setItem('smt.setup-2027.v1',JSON.stringify({data,version:1,completedAt:null,audit:[]})),setup);
+    await page.goto('/?settings=2027');
+    await page.getByRole('navigation',{name:'2027 setup steps'}).getByRole('button',{name:/Subjects/}).click();
+    await page.getByRole('checkbox',{name:'Select Art · A'}).check();
+    await page.getByRole('searchbox',{name:'Search'}).fill('Biology');
+    await page.getByRole('checkbox',{name:'Select subjects on this page'}).check();
+    await expect(page.getByText('2 selected · 1 outside filters')).toBeVisible();
+    const review=page.getByText('Auto-unlink and remove selected');
+    const modal=page.getByRole('dialog',{name:'Review subject removal'});
+    const record=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('smt.setup-2027.v1')!));
+    await review.click();
+    for(const text of ['Subjects · remove (2)','Programmes · unlink (1)','Shared department · D · A, B','Choice · A, B · Remove group','Joined classes · A, B · Remove merge'])
+        await expect(modal).toContainText(text);
+    await modal.getByText('Confirm listed changes').click();
+    await modal.getByText('Cancel').click();
+    expect((await record()).version).toBe(1);
+    await review.click();
+    await modal.getByText('Confirm listed changes').click();
+    expect((await record()).version).toBe(1);
+    await modal.getByText('Yes, unlink and remove').click();
+    await expect(modal).toBeHidden();
+    const saved=await record();
+    expect(saved.version).toBe(2);
+    expect(saved.data.subjects).toHaveLength(1);
+    expect(saved.data.subjects[0].CourseCode).toBe('C');
+    expect(saved.data.programmes[0].SubjectCodes).toBe('C');
+    expect(saved.data.departments[0].Subjects).toBe('C');
+    expect(saved.data.groupMerges).toEqual([]);
+    expect(saved.data.electiveGroups).toEqual([]);
 });

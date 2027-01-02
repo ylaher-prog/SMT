@@ -86,10 +86,11 @@ const subjectFields = {
 const labels = {programmes:'Programmes',groups:'Groups',teachers:'Teachers',departments:'Subject departments'};
 type LinkTable = keyof typeof subjectFields;
 
-export function subjectLinks(data:SetupData, code:string) {
+export function subjectLinks(data:SetupData, code:string|Set<string>) {
+    const codes=typeof code==='string'?new Set([code]):code;
     return (Object.keys(subjectFields) as LinkTable[]).flatMap(table=>{
         const fields:readonly string[]=subjectFields[table];
-        const records=data[table].flatMap((row,index)=>fields.some(field=>splitValues(row[field]).includes(code))
+        const records=data[table].flatMap((row,index)=>fields.some(field=>splitValues(row[field]).some(c=>codes.has(c)))
             ? [{row,id:table+'-'+index}] : []);
         return records.length ? [{table,label:labels[table],records,fields}] : [];
     });
@@ -107,15 +108,23 @@ export function subjectRemovalBlockers(data:SetupData,code:string) {
 }
 
 export function unlinkSubject(data:SetupData,subject:SetupRow,ids:string[],remove:boolean) {
-    const code=subject.CourseCode;
-    if(!code || !data.subjects.includes(subject) || data.subjects.filter(s=>s.CourseCode===code).length!==1)
-        throw Error('Check the subject code and reopen this subject.');
-    const blockers=subjectRemovalBlockers(data,code);
-    if(blockers.length) throw Error(blockers.join(' · '));
+    return unlinkSubjects(data,[subject],ids,remove);
+}
+
+export function unlinkSubjects(data:SetupData, subjects:SetupRow[],ids:string[],remove:boolean) {
+    const codes=new Set(subjects.map(s=>s.CourseCode));
+    const rows=new Set(data.subjects);
+    if(!codes.size || codes.size!==subjects.length || subjects.some(s=>!s.CourseCode || !rows.has(s)) ||
+        data.subjects.filter(s=>codes.has(s.CourseCode)).length!==codes.size)
+        throw Error('Check the subject codes and reopen the selection.');
+    for(const code of codes) {
+        const blockers=subjectRemovalBlockers(data,code);
+        if(blockers.length) throw Error(blockers.join(' · '));
+    }
     const next={...data};
     const selected=new Set(ids);
     const names=new Map(data.subjects.map(s=>[s.CourseCode,s.CourseSubjectName]));
-    for(const {table,fields,records} of subjectLinks(data,code)) {
+    for(const {table,fields,records} of subjectLinks(data,codes)) {
         const targets=new Set(records.filter(r=>selected.delete(r.id)).map(r=>r.row));
         if(remove && targets.size!==records.length) throw Error('Review all links before removal.');
         if(!targets.size) continue;
@@ -124,8 +133,8 @@ export function unlinkSubject(data:SetupData,subject:SetupRow,ids:string[],remov
             const updated={...row};
             for(const field of fields) {
                 const values=splitValues(row[field]);
-                if(!values.includes(code)) continue;
-                const remaining=values.filter(value=>value!==code);
+                if(!values.some(c=>codes.has(c))) continue;
+                const remaining=values.filter(value=>!codes.has(value));
                 updated[field]=remaining.join(';');
                 if(field==='SubjectCodes') updated.SubjectNames=remaining.map(c=>names.get(c)??c).join(';');
             }
@@ -133,6 +142,6 @@ export function unlinkSubject(data:SetupData,subject:SetupRow,ids:string[],remov
         });
     }
     if(selected.size) throw Error('Links changed. Reopen this subject.');
-    if(remove) next.subjects=data.subjects.filter(s=>s!==subject);
+    if(remove) next.subjects=data.subjects.filter(s=>!codes.has(s.CourseCode));
     return next;
 }

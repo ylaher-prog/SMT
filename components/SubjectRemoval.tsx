@@ -13,7 +13,7 @@ type Props={
 export default function SubjectRemoval({data,subject,busy,close,save,done}:Props) {
     const [open,setOpen]=useState('');
     const [selected,setSelected]=useState<string[]>([]);
-    const [preview,setPreview]=useState<{source:SetupData;plan:ReturnType<typeof planSubjectRemoval>;confirmed:boolean}>();
+    const [preview,setPreview]=useState<{source:SetupData;plan:ReturnType<typeof planSubjectRemoval>}>();
     const [error,setError]=useState('');
     const links=subjectLinks(data,subject.CourseCode);
     const blockers=subjectRecordLinks(data,subject.CourseCode);
@@ -49,40 +49,11 @@ export default function SubjectRemoval({data,subject,busy,close,save,done}:Props
     const label=subject.CourseSubjectName+' ('+subject.CourseCode+')';
     function reviewAll() {
         setError('');
-        try {setPreview({source:data,plan:planSubjectRemoval(data,subject),confirmed:false});}
+        try {setPreview({source:data,plan:planSubjectRemoval(data,subject)});}
         catch(e) {setError(e instanceof Error?e.message:'Could not review removal.');}
     }
-    if(preview) {
-        const {source,plan,confirmed}=preview;
-        const stale=source!==data || !source.subjects.includes(subject);
-        return <section className="space-y-3 text-sm" aria-label="Removal preview">
-            <h3 className="font-semibold">{label}</h3>
-            <p>Remove this subject and its links. Teachers, programmes, departments and original classes will be kept.</p>
-            <div className="max-h-[40vh] space-y-3 overflow-y-auto" tabIndex={0}>
-                {plan.sections.map(({label,items})=><div key={label}>
-                    <h4 className="font-semibold">{label} ({items.length})</h4>
-                    <ul className="list-disc pl-5">{items.map((item,i)=><li key={i}>{item}</li>)}</ul>
-                </div>)}
-            </div>
-            <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-900 dark:bg-red-950 dark:text-red-100">
-                {stale?'The setup changed. Cancel and review again.':error || (confirmed?
-                    'Final confirmation · Permanently remove '+label+' and apply all changes above?':
-                    'Are you sure you want to unlink everything listed above? Nothing has been saved yet.')}
-            </p>
-            <DeleteDialogActions key={String(confirmed)} busy={busy} blocked={stale}
-                confirmLabel={confirmed?'Yes, unlink and remove':'Confirm listed changes'}
-                onClose={()=>{setPreview(undefined);setError('');}}
-                onConfirm={async()=>{
-                    if(!confirmed) return setPreview({...preview,confirmed:true});
-                    if(stale || busy) return;
-                    try {
-                        const result=await save(plan.next);
-                        if(result.ok) done(label+' removed and saved.');
-                        else setError(result.message||'Could not save changes.');
-                    } catch(e) {setError(e instanceof Error?e.message:'Could not save changes.');}
-                }}/>
-        </section>;
-    }
+    if(preview) return <RemovalPreview {...preview} data={data} save={save} busy={busy} label={label}
+        done={done} close={()=>setPreview(undefined)} count={1}/>;
     async function submit(remove:boolean) {
         setError('');
         try {
@@ -124,4 +95,40 @@ export default function SubjectRemoval({data,subject,busy,close,save,done}:Props
             confirmLabel={blockers.length?'Auto-unlink everything':all.length?'Auto-unlink and remove':'Confirm removal'}
             onClose={close} onConfirm={()=>blockers.length || all.length ? reviewAll() : void submit(true)}/>
     </div>;
+}
+
+export function RemovalPreview({data,source,plan,save,busy,done,close,label,count}:Omit<Props,'subject'> & {
+    source:SetupData; plan:ReturnType<typeof planSubjectRemoval>; label:string; count:number;
+}) {
+    const [confirmed,setConfirmed]=useState(false);
+    const [error,setError]=useState('');
+    const stale=source!==data;
+
+    return <section className="space-y-3 text-sm" aria-label="Removal preview">
+        <h3 className="font-semibold">{label}</h3>
+        <p>Remove {count===1?'this subject':'these subjects'} and all links. Teachers, programmes, departments and original classes will be kept.</p>
+        <div className="max-h-[40vh] space-y-3 overflow-y-auto" tabIndex={0}>
+            {plan.sections.map(({label,items})=><div key={label}>
+                <h4 className="font-semibold">{label} ({items.length})</h4>
+                <ul className="list-disc pl-5">{items.map((item,i)=><li key={i}>{item}</li>)}</ul>
+            </div>)}
+        </div>
+        <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-900 dark:bg-red-950 dark:text-red-100">
+            {stale?'The setup changed. Cancel and review again.':error || (confirmed?
+                'Final confirmation · Permanently remove '+label+' and apply all changes above?':
+                'Are you sure you want to unlink everything listed above? Nothing has been saved yet.')}
+        </p>
+        <DeleteDialogActions key={String(confirmed)} busy={busy} blocked={stale}
+            confirmLabel={confirmed?'Yes, unlink and remove':'Confirm listed changes'}
+            onClose={close}
+            onConfirm={async()=>{
+                if(!confirmed) return setConfirmed(true);
+                if(stale || busy) return;
+                try {
+                    const result=await save(plan.next);
+                    if(result.ok) done(label+' removed and saved.');
+                    else setError(result.message||'Could not save changes.');
+                } catch(e) {setError(e instanceof Error?e.message:'Could not save changes.');}
+            }}/>
+    </section>;
 }

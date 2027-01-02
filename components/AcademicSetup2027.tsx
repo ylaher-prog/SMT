@@ -1,4 +1,5 @@
-import SubjectRemoval from './SubjectRemoval';
+import {planSubjectRemovals} from '../utils/subjectRecordLinks';
+import SubjectRemoval, {RemovalPreview} from './SubjectRemoval';
 import { electiveColours } from '../utils/electiveColours';
 import SubjectTypes from './SubjectTypes';
 import GroupMerges from './GroupMerges';
@@ -166,6 +167,28 @@ function SetupTable({ saveUnlinks, popup, teacherRequest, name, data, busy, onCh
     }
     const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
     const currentPage = Math.min(page, pageCount - 1);
+    const pageRows=rows.slice(currentPage*pageSize,(currentPage+1)*pageSize);
+    const [picked,setPicked]=useState(new Set<SetupRow>());
+    const [batch,setBatch]=useState<{source:SetupData;plan:ReturnType<typeof planSubjectRemovals>;label:string;count:number}>();
+    const [batchError,setBatchError]=useState('');
+    const selectable=name==='subjects' && !!saveUnlinks;
+    const chosen=selectable?data.subjects.filter(s=>picked.has(s)):[];
+    const hidden=chosen.length-rows.filter(({row})=>picked.has(row)).length;
+    const checked=pageRows.filter(({row})=>picked.has(row)).length;
+    function toggleSubjects(items:SetupRow[],include:boolean) {
+        const next=new Set(picked);
+        for(const row of items) include?next.add(row):next.delete(row);
+        setPicked(next);
+        setBatchError('');
+        setEntryRemoval(undefined);
+    }
+    function reviewSelection() {
+        try {
+            const count=chosen.length;
+            const label=count===1?chosen[0].CourseSubjectName+' ('+chosen[0].CourseCode+')':count+' subjects';
+            setBatch({source:data,plan:planSubjectRemovals(data,chosen),count,label});
+        } catch(e) {setBatchError(e instanceof Error?e.message:'Check the selected subjects.');}
+    }
     const filtering = Boolean(term) || Object.values(filters).some(Boolean);
     const activeFilters = Object.values(filters).filter(Boolean).length;
     const importControl = useRef<HTMLInputElement>(null);
@@ -701,11 +724,28 @@ function SetupTable({ saveUnlinks, popup, teacherRequest, name, data, busy, onCh
                         }} />
                 </> : editorForm}
             </SettingsDialog>}
+            {selectable && chosen.length>0 && <div className="flex flex-wrap items-center gap-3 border-b px-4 py-2 text-sm dark:border-slate-700">
+                <span className="font-semibold">{chosen.length} selected{hidden>0 && ' · '+hidden+' outside filters'}</span>
+                <button type="button" className="underline" disabled={busy} onClick={()=>toggleSubjects(chosen,false)}>Clear selection</button>
+                <button type="button" className="ml-auto rounded-md bg-red-700 px-3 py-2 font-semibold text-white" disabled={busy}
+                    onClick={reviewSelection}>Auto-unlink and remove selected</button>
+                {batchError && <p role="alert" className="w-full text-red-700 dark:text-red-300">{batchError}</p>}
+            </div>}
+            {batch && selectable && saveUnlinks && <SettingsDialog title="Review subject removal" busy={busy} onClose={()=>setBatch(undefined)}>
+                <RemovalPreview {...batch} data={data} busy={busy} save={saveUnlinks} close={()=>setBatch(undefined)}
+                    done={confirmation=>{setPicked(new Set());setBatch(undefined);setEntryRemoval({ok:true,confirmation});}}/>
+            </SettingsDialog>}
             {entryRemoval?.ok && entryRemoval.confirmation && <p role="status" className="border-b border-slate-200 px-4 py-3 text-sm dark:border-slate-700">{entryRemoval.confirmation}</p>}
             <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${title} table`}>
                 <table className="w-full text-left text-[0.925rem]">
                     <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                         <tr>
+                            {selectable && <th scope="col" className="w-10 pl-4">
+                                <input type="checkbox" aria-label="Select subjects on this page" disabled={busy||!pageRows.length}
+                                    checked={checked>0 && checked===pageRows.length}
+                                    ref={input=>{if(input) input.indeterminate=checked>0 && checked<pageRows.length;}}
+                                    onChange={e=>toggleSubjects(pageRows.map(r=>r.row),e.target.checked)}/>
+                            </th>}
                             {viewColumns.map((column, index) => {
                                 const direction = activeSort?.key === column.key ? activeSort.direction : undefined;
                                 return <th key={column.key} scope="col" className="whitespace-nowrap px-4 py-3"
@@ -728,8 +768,12 @@ function SetupTable({ saveUnlinks, popup, teacherRequest, name, data, busy, onCh
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {rows.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(({ row, index }) => (
+                        {pageRows.map(({ row, index }) => (
                             <tr key={index} style={name==='subjects'?electiveStyles.get(row.CourseCode)?.style:undefined} className="group align-top hover:bg-slate-50/80 dark:hover:bg-slate-800/50">
+                                {selectable && <td className="pl-4 py-3.5">
+                                    <input type="checkbox" aria-label={'Select '+row.CourseSubjectName+' · '+row.CourseCode}
+                                        checked={picked.has(row)} disabled={busy} onChange={e=>toggleSubjects([row],e.target.checked)}/>
+                                </td>}
                                 {viewColumns.map((column, columnIndex) => {
                                     const value = column.value(row);
                                     const contents = column.list ? splitValues(value).join(', ') : value;
@@ -767,7 +811,7 @@ function SetupTable({ saveUnlinks, popup, teacherRequest, name, data, busy, onCh
                                 </td>
                             </tr>
                         ))}
-                        {!rows.length && <tr><td colSpan={viewColumns.length + 1} className="px-4 py-10 text-center text-sm text-slate-600 dark:text-slate-300">
+                        {!rows.length && <tr><td colSpan={viewColumns.length + (selectable?2:1)} className="px-4 py-10 text-center text-sm text-slate-600 dark:text-slate-300">
                             {filtering ? 'No entries match these filters.' : `Import a CSV or use Add ${recordLabel}.`}
                         </td></tr>}
                     </tbody>
