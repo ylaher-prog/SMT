@@ -1,4 +1,5 @@
-import {electiveIssues, type ElectiveGroup, type SetupData} from './academicSetup2027';
+import {planElectiveUpdate} from './electiveLinks';
+import {type ElectiveGroup, type SetupData} from './academicSetup2027';
 import {readUploadCsv} from './readCsv';
 import {writeCsvRows} from './subjectPeriods2027';
 
@@ -25,7 +26,6 @@ export function previewElectives(text:string,data:SetupData) {
     });
     const updated=[...incoming.keys()].filter(k=>current.has(k)).length;
     const groups=[...new Map([...current,...incoming]).values()];
-    const issue=electiveIssues({...data,electiveGroups:groups})[0];
-    if(issue) throw Error(issue);
-    return {groups,preview:[...incoming.values()],updated};
+    const {changes}=planElectiveUpdate(data,groups);
+    return {groups,preview:[...incoming.values()],updated,changes};
 }

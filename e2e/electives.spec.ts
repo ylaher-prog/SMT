@@ -50,7 +50,7 @@ test('edit a two-way learner split and save',async({page})=>{
         import {ElectiveGroups} from './components/ElectiveGroups';
         function App(){
             const [data,set]=React.useState(${JSON.stringify(fixture())});
-            return <ElectiveGroups data={data} busy={false} save={async electiveGroups=>{set({...data,electiveGroups});return {ok:true}}}/>;
+            return <ElectiveGroups data={data} busy={false} save={async next=>{set(next);return {ok:true}}}/>;
         }
         createRoot(document.body).render(<App/>);
     `},jsx:'automatic',bundle:true,write:false,platform:'browser'});
@@ -96,7 +96,7 @@ test('filter by type and add three manual options',async({page})=>{
         import {ElectiveGroups} from './components/ElectiveGroups';
         function App(){
             const [data,set]=React.useState(${JSON.stringify(data)});
-            return <ElectiveGroups data={data} busy={false} save={async electiveGroups=>{set({...data,electiveGroups});return {ok:true}}}/>;
+            return <ElectiveGroups data={data} busy={false} save={async next=>{set(next);return {ok:true}}}/>;
         }
         createRoot(document.body).render(<App/>);
     `},jsx:'automatic',bundle:true,write:false,platform:'browser'});

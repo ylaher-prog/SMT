@@ -1261,7 +1261,7 @@ export default function AcademicSetup2027({ popup, teacherRequest, metadata, onP
                                     <GroupMerges data={data} busy={busy} download={downloadCsv} save={groupMerges=>save(completed,{...data,groupMerges},data)} /> :
                                 name === 'subjects' && subtab===name ?
                                     <ElectiveGroups data={data} busy={busy} download={downloadCsv}
-                                        save={electiveGroups=>save(completed,{...data,electiveGroups},data)} /> :
+                                        save={next=>save(completed,next,data)} /> :
                                 <SetupTable teacherRequest={saved ? teacherRequest : undefined} name={name} data={data} busy={busy} onSavePosition={savePosition} onSaveProgramme={saveProgramme} onSaveCurriculum={saveCurriculum} onRemoveEntry={removeEntry} onRemoveAll={removeAllRows} onImport={csv => importStep(name, csv)} validateImport={rows => validateImport(name, rows)} downloadCsv={downloadCsv}
                                     actions={name === 'programmes' || name === 'phases' || name === 'teachers' ? (
                                         <div className="space-y-3">

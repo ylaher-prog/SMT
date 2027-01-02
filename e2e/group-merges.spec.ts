@@ -193,3 +193,85 @@ test('merged CSV expands multiple named electives and rejects individual or inco
     data.subjects.at(-1)!.Grades='11';
     expect(()=>previewGroupMerges(csv,data)).toThrow(/apply to 10/);
 });
+
+test('elective membership changes reach every linked merge, matrix and timetable',async()=>{
+    const {planElectiveUpdate}=await import('../utils/electiveLinks');
+    const {lessonSignature}=await import('../utils/phaseTimetable');
+    const {previewElectives,electiveCsv}=await import('../utils/electiveCsv');
+    const data=fixture();
+    data.groups.push({...data.groups[0],Code:'F4',Name:'Grade 10 F4'});
+    data.groupMerges!.push({code:'N',name:'Languages B',members:['F3','F4'],subjects:['AF','AR']});
+    data.allocations=['M','N'].flatMap(Class=>[
+        {Class,Subject:'AF',Teacher:'A'},{Class,Subject:'AR',Teacher:'B'}]);
+    for(const Class of ['F1','F2']) data.allocations.push({Class,Subject:'EN',Teacher:'C'});
+    const expanded=[{name:'All languages',options:['AF','AR','EN'].map(code=>({code,percent:30}))}];
+    const {updated,changes}=planElectiveUpdate(data,expanded,0);
+    expect(changes).toHaveLength(2);
+    expect(updated.groupMerges?.map(m=>m.subjects)).toEqual([['AF','AR','EN'],['AF','AR','EN']]);
+    expect(updated.allocations.filter(a=>a.Subject==='EN')).toEqual([{Class:'M',Subject:'EN',Teacher:'C'}]);
+    const model=academicAllocationModel(updated);
+    expect(model.slots.filter(s=>s.subject.CourseCode==='EN').map(s=>s.group.Code)).toEqual(['M','N']);
+    expect(model.teachers.get('C')?.byMode.get('Live')).toBe(2);
+    const lessons=lessonsFor(updated);
+    expect(lessons).toHaveLength(4);
+    expect(lessons.every(l=>l.parts?.length===3)).toBe(true);
+    expect(lessonSignature(lessons)).not.toEqual(lessonSignature(lessonsFor(data)));
+    expect(mergeIssues(updated)).toEqual([]);
+    const reduced=[{...data.electiveGroups![0],name:'All languages'}];
+    const csv=previewElectives(electiveCsv(reduced),updated);
+    expect(csv.changes).toHaveLength(2);
+    const restored=planElectiveUpdate(updated,csv.groups).updated;
+    expect(restored.groupMerges).toEqual(data.groupMerges);
+    expect(restored.allocations).toEqual(data.allocations);
+    expect(lessonsFor(restored)).toEqual(lessonsFor(data));
+    expect(academicAllocationModel(restored).teachers.get('C')?.byMode.get('Live')).toBe(4);
+    expect(planElectiveUpdate(updated,[]).updated.groupMerges).toEqual([]);
+});
+
+test('incompatible additions fail without modifying saved classes or assignments',async()=>{
+    const {planElectiveUpdate}=await import('../utils/electiveLinks');
+    const data=fixture();
+    const expanded=[{name:'Languages',options:['AF','AR','EN'].map(code=>({code,percent:30}))}];
+    data.allocations=[{Class:'F1',Subject:'EN',Teacher:'A'},{Class:'F2',Subject:'EN',Teacher:'C'}];
+    const before=structuredClone(data);
+    expect(()=>planElectiveUpdate(data,expanded)).toThrow(/different or incomplete/);
+    expect(data).toEqual(before);
+    data.allocations=[];
+    data.subjects[2].Periods='Live:3';
+    expect(()=>planElectiveUpdate(data,expanded)).toThrow(/matching Live periods/);
+    data.subjects[2].Periods='Live:2';
+    data.groups[1].Subjects='AF;AR';
+    expect(()=>planElectiveUpdate(data,expanded)).toThrow(/does not offer/);
+});
+
+test('saving the elective editor and importing a replacement both refresh the linked matrix',async({page})=>{
+    const {electiveCsv}=await import('../utils/electiveCsv');
+    const data=fixture();
+    const bundle=buildSync({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
+        import React from 'react';
+        import {createRoot} from 'react-dom/client';
+        import {ElectiveGroups} from './components/ElectiveGroups';
+        import {academicAllocationModel} from './utils/allocation2027';
+        function App(){
+            const [data,set]=React.useState(${JSON.stringify(data)});
+            const merged=academicAllocationModel(data).slots.filter(s=>s.members);
+            return <><ElectiveGroups data={data} busy={false} save={async next=>{set(next);return {ok:true}}}/>
+                <output>{merged.map(s=>s.subject.CourseCode).join(',')}</output></>;
+        }
+        createRoot(document.body).render(<App/>);
+    `},jsx:'automatic',bundle:true,write:false,platform:'browser'});
+    await page.addScriptTag({content:bundle.outputFiles[0].text});
+    const codes=page.locator('output');
+    await expect(codes).toHaveText('AF,AR');
+    await page.getByText('Edit',{exact:true}).click();
+    await page.getByRole('button',{name:/EN.*Add/}).click();
+    await page.getByText('Split equally').click();
+    await expect(page.getByText('Updates 1 linked merge')).toBeVisible();
+    await page.getByText('Save group').click();
+    await expect(codes).toHaveText('AF,AR,EN');
+    await page.getByLabel('Import elective groups CSV').setInputFiles({
+        name:'electives.csv',mimeType:'text/csv',buffer:Buffer.from(electiveCsv(data.electiveGroups!))});
+    await expect(page.getByRole('dialog')).toContainText('Return EN to 2 classes');
+    await page.getByText('Confirm import').click();
+    await expect(codes).toHaveText('AF,AR');
+});

@@ -1,13 +1,14 @@
 import SettingsDeleteDialog from './SettingsDeleteDialog';
 import React, {useMemo, useRef, useState} from 'react';
-import {subjectTypeOptions, splitValues, electiveIssues, manualSplit, splitTotal, type ElectiveGroup, type SetupData, type SetupRow} from '../utils/academicSetup2027';
+import {planElectiveUpdate} from '../utils/electiveLinks';
+import {subjectTypeOptions, splitValues, manualSplit, splitTotal, type ElectiveGroup, type SetupData, type SetupRow} from '../utils/academicSetup2027';
 import {allocationLearnerCounts} from '../utils/learnerProjections';
 import {electiveCsv,previewElectives} from '../utils/electiveCsv';
 import SettingsActions from './SettingsActions';
 import SettingsDialog from './SettingsDialog';
 
 type Props = {data:SetupData; busy:boolean; download:(file:string,text:string)=>void;
-    save:(groups:ElectiveGroup[])=>Promise<{ok:boolean;message?:string}>};
+    save:(next:SetupData)=>Promise<{ok:boolean;message?:string}>};
 const field='min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-600 dark:bg-slate-900';
 const primary='rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50';
 const link='font-semibold text-indigo-700 dark:text-indigo-300 hover:underline';
@@ -49,6 +50,11 @@ export function ElectiveGroups({data,busy,save,download}:Props) {
     const matches=available.filter(s=>typeOf(s)===type && matchesGrade(s,pickerGrade) && !selected.has(s.CourseCode) &&
         [s.CourseCode,s.CourseSubjectName].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
     const total=draft?splitTotal(draft):0;
+    const original=groups[index];
+    const linked=useMemo(()=>original ? (data.groupMerges??[]).filter(merge=>
+        original.options.every(o=>merge.subjects.includes(o.code))) : [],[data.groupMerges,original]);
+    const membershipChanged=draft && original && (original.options.length!==selected.size ||
+        original.options.some(o=>!selected.has(o.code)));
     function add(rows:SetupRow[]){
         if(!draft) return;
         setError('');
@@ -67,11 +73,12 @@ export function ElectiveGroups({data,busy,save,download}:Props) {
         setSearch('');
         setDraft(group);
     }
-    async function commit(next:ElectiveGroup[]){
+    async function commit(next:ElectiveGroup[],editedIndex?:number){
         next=next.map(g=>({...g,name:g.name.trim()}));
-        const issue=electiveIssues({...data,electiveGroups:next},counts)[0];
-        if(issue) return setError(issue);
-        const result=await save(next);
+        let plan;
+        try { plan=planElectiveUpdate(data,next,editedIndex,counts); }
+        catch(e){return setError(e instanceof Error?e.message:'Check linked merged groups.');}
+        const result=await save(plan.updated);
         if(result.ok) close();
         else setError(result.message||'Unable to save groups.');
     }
@@ -114,12 +121,17 @@ export function ElectiveGroups({data,busy,save,download}:Props) {
         {!draft && !preview && !removing && alert}
         {removing && <SettingsDeleteDialog title="Remove all elective groups?" busy={busy} onClose={close}
             removed={[`${groups.length} elective groups and their learner splits`]}
-            linked={['Subjects, class merges and teacher assignments are kept.','Paired subjects will need separate timetable periods.']}
+            linked={['Linked lessons return to the original classes with their teachers.','Review workloads and regenerate affected timetables.']}
             error={error} confirmLabel="Remove all" onConfirm={()=>commit([])}/>}
         {visible.length?rows(visible,true):grade?<p className="p-4">No elective groups for this grade.</p>:<p className="border-t px-4 py-8 text-center dark:border-slate-700">Group subjects that run at the same time.</p>}
         {preview && <SettingsDialog title="Review elective groups" busy={busy} onClose={close}>
             <p className="mb-3">{preview.preview.length-preview.updated} new · {preview.updated} replaced by name</p>
-            {rows(preview.preview)}{alert}
+            {rows(preview.preview)}
+            {!!preview.changes.length && <div className="my-3 rounded-lg bg-slate-100 p-3 text-sm dark:bg-slate-800">
+                <strong>Linked merges ({preview.changes.length})</strong>
+                {preview.changes.map(change=><p key={change}>{change}</p>)}
+                <p>Existing teachers follow their subjects. Review workloads and regenerate affected timetables.</p>
+            </div>}{alert}
             <div className="flex justify-end gap-4"><button onClick={close}>Cancel</button>
                 <button className={primary} onClick={()=>commit(preview.groups)}>Confirm import</button></div>
         </SettingsDialog>}
@@ -182,13 +194,20 @@ export function ElectiveGroups({data,busy,save,download}:Props) {
                         {manual?summary(draft)+' per class':total>100?'Reduce the split to 100% or less':summary(draft)}
                     </div>
                 </>}
+                {membershipChanged && linked.length>0 && <div className="rounded-lg bg-indigo-50 p-3 text-sm dark:bg-indigo-950">
+                    <details>
+                        <summary className="cursor-pointer font-semibold">Updates {linked.length} linked {linked.length===1?'merge':'merges'}</summary>
+                        <ul className="mt-1 max-h-24 overflow-auto">{linked.map(m=><li key={m.code}>{m.name}</li>)}</ul>
+                    </details>
+                    <p className="mt-1">Removed subjects return to each class with their teachers. Review workloads and regenerate affected timetables.</p>
+                </div>}
                 <p className="text-xs opacity-80">One shared slot wherever all selected subjects are offered. Each teacher keeps their full periods.</p>
                 {alert}
                 <div className="flex items-center gap-4">
-                    {index>=0 && <button className="text-red-500" onClick={()=>{if(window.confirm('Schedule these subjects separately?')) void commit(groups.filter((_,i)=>i!==index));}}>Delete group</button>}
+                    {index>=0 && <button className="text-red-500" onClick={()=>{if(window.confirm(linked.length ? 'Return these subjects and teachers to the original classes in '+linked.length+' linked merges?' : 'Schedule these subjects separately?')) void commit(groups.filter((_,i)=>i!==index));}}>Delete group</button>}
                     <button className="ml-auto" onClick={close}>Cancel</button>
                     <button className={primary} disabled={busy || !draft.name.trim() || draft.options.length<2 || (!manual && total>100) || draft.options.some(o=>!(o.count??o.percent))}
-                        onClick={()=>commit(index<0?[...groups,draft]:groups.map((g,i)=>i===index?draft:g))}>Save group</button>
+                        onClick={()=>commit(index<0?[...groups,draft]:groups.map((g,i)=>i===index?draft:g),index<0?undefined:index)}>Save group</button>
                 </div>
             </div>
         </SettingsDialog>}

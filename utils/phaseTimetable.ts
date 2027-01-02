@@ -38,11 +38,11 @@ export function lessonsFor(data:SetupData,rules:PhaseRules=defaults) {
         if (!count || count>250 || lessons.length+count>20000) throw Error('Check weekly subject periods in Academic Setup.');
         const elective=data.electiveGroups?.length && row ? classElectives(data,classSubjects(row,programmes.get(row.Programme))).get(subject) : undefined;
         let parts:Lesson['parts'];
-        if(elective && elective.options.every(o=>rows.has(JSON.stringify([group,o.code])))) {
+        if(elective) {
             parts=elective.options.map(({code})=>{
                 const partKey=JSON.stringify([group,code]);
                 paired.add(partKey);
-                return {subject:code,teachers:[...rows.get(partKey)!].sort()};
+                return {subject:code,teachers:[...(rows.get(partKey)??[])].sort()};
             });
         }
         const teachers = parts ? [...new Set(parts.flatMap(p=>p.teachers))].sort() : [...set].sort();
