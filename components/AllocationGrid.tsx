@@ -49,7 +49,6 @@ function groupSlots(slots: Slot[], model: Model) {
     const groups = new Map<string, { group: Slot['group']; programme: Slot['programme']; learnerCount?: number; cells: Map<string, Slot>; periods: number }>();
     const departments = new Map<string, { name: string; teachers: Map<string, TeacherRow> }>();
     const counted=new Set<string>();
-    const clusters=new Map<string,string>();
     const sharedPeriods=new Map<string,number>();
     const teacherCodes = new Set<string>();
     const listed = new Set<Slot['eligible']>();
@@ -71,7 +70,6 @@ function groupSlots(slots: Slot[], model: Model) {
             columns.set(column,{elective,name:key===column?name:name+' · '+subject.CourseCode});
             row.cells.set(column,slot);
             if(slot.members) {
-                if(!clusters.has(id)) clusters.set(id,group.Name);
                 if(countPeriod) sharedPeriods.set(id,(sharedPeriods.get(id)??0)+slot.periods);
             } else if(countPeriod) row.periods+=slot.periods;
             groups.set(id,row);
@@ -99,8 +97,7 @@ function groupSlots(slots: Slot[], model: Model) {
             collator.compare(a.elective,b.elective) || a.elective.localeCompare(b.elective) ||
             collator.compare(a.name, b.name)),
         groups: [...groups.values()].sort((a, b) => collator.compare(a.programme.Grade, b.programme.Grade) ||
-            collator.compare(a.programme.Curriculum, b.programme.Curriculum) ||
-            collator.compare(clusters.get(a.group.Code)??'',clusters.get(b.group.Code)??'') || collator.compare(a.group.Name, b.group.Name)),
+            collator.compare(a.group.Name, b.group.Name)),
         departments: [...departments].sort(([, a], [, b]) => collator.compare(a.name, b.name)),
         teacherCount: teacherCodes.size,
     };

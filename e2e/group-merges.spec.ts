@@ -195,6 +195,7 @@ test('merged teacher cells span original rows even with a shared subject filter'
     await expect(grid.locator('tbody')).not.toContainText('Languages ·');
     await expect(grid.locator('tbody')).toContainText('50%');
     await expect(grid.getByRole('rowheader')).toHaveCount(5);
+    await expect(grid.getByRole('rowheader')).toContainText(['Grade 10 F1','Grade 10 F2','Grade 10 F3','Class 11','Class 12']);
     for(const grade of ['11','12']) {
         const cells=grid.getByRole('row').filter({hasText:'Class '+grade}).locator('td');
         for(const index of [1,2]) {
