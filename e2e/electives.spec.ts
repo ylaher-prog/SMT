@@ -88,8 +88,8 @@ test('partial splits leave learners unassigned, count splits survive CSV and pen
     expect(()=>previewElectives(electiveCsv([{...manual,options:[manual.options[0],partial.options[1]]}]),data)).toThrow();
 });
 test('filter by type and add three manual options',async({page})=>{
-    const subjects=['AF','AR','EN','MA'].map((CourseCode,i)=>({CourseCode,CourseSubjectName:CourseCode,Type:i===3?'Core':'Language'}));
-    const data={...fixture(),subjects,electiveGroups:[],groups:[]};
+    const subjects=['AF','AR','EN','MA'].map((CourseCode,i)=>({CourseCode,CourseSubjectName:CourseCode,Grades:i===2?'6':'5',Type:i===3?'Core':'Language'}));
+    const data={...fixture(),grades:[{Grade:'7'}],subjectTypes:['Language','Core','Custom'],subjects,electiveGroups:[],groups:[]};
     const bundle=buildSync({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
         import React from 'react';
         import {createRoot} from 'react-dom/client';
@@ -101,8 +101,14 @@ test('filter by type and add three manual options',async({page})=>{
         createRoot(document.body).render(<App/>);
     `},jsx:'automatic',bundle:true,write:false,platform:'browser'});
     await page.addScriptTag({content:bundle.outputFiles[0].text});
+    await page.getByLabel('Filter elective groups by grade').selectOption('5');
     await page.getByText('+ Add elective group').click();
+    await expect(page.getByLabel('Subject type').getByRole('option',{name:'Custom'})).toHaveCount(1);
+    await expect(page.getByLabel('Filter subjects by grade')).toHaveValue('5');
     await page.getByLabel('Subject type').selectOption('Language');
+    await expect(page.getByText('Add all matching subjects (2)')).toBeVisible();
+    await expect(page.getByRole('button',{name:/EN.*Add/})).toHaveCount(0);
+    await page.getByLabel('Filter subjects by grade').selectOption('');
     await page.getByLabel('Group name').fill('Languages');
     await expect(page.getByRole('button',{name:/MA.*Add/})).toHaveCount(0);
     for(const code of ['AF','AR','EN']) await page.getByRole('button',{name:new RegExp(code+'.*Add')}).click();
@@ -110,4 +116,20 @@ test('filter by type and add three manual options',async({page})=>{
     for(const i of [1,2,3]) await page.getByLabel('Learner count '+i).fill('4');
     await page.getByText('Save group').click();
     await expect(page.getByText('12 learners',{exact:true})).toBeVisible();
+    await expect(page.getByText('Remove all',{exact:true})).toBeDisabled();
+    await page.getByLabel('Filter elective groups by grade').selectOption('7');
+    await expect(page.getByText('Languages',{exact:true})).toHaveCount(0);
+    await page.getByLabel('Filter elective groups by grade').selectOption('6');
+    await expect(page.getByText('Languages',{exact:true})).toBeVisible();
+});
+
+test('subject type catalogue survives saves and Base Items copies, including an empty list',async()=>{
+    const {subjectTypeOptions,setup2027Save}=await import('../utils/academicSetup2027');
+    const {createSetupRecord}=await import('../utils/setupCatalogue');
+    for(const subjectTypes of [[],['Language','Workshop']]){
+        const data={...initialSetup2027.data,subjectTypes};
+        const saved=setup2027Save.parse({data,version:0,complete:false});
+        const copy=createSetupRecord('2028',{...initialSetup2027,data:saved.data},['base']);
+        expect(subjectTypeOptions(copy.data)).toEqual(subjectTypes);
+    }
 });

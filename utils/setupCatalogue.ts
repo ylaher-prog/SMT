@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { configuredSetupYear, emptySetup, initialSetup2027, normalizeAcademicSetup, setupYear, splitValues, type CollectionName, type Setup2027, type SetupData } from './academicSetup2027';
+import { subjectTypeOptions, configuredSetupYear, emptySetup, initialSetup2027, normalizeAcademicSetup, setupYear, splitValues, type CollectionName, type Setup2027, type SetupData } from './academicSetup2027';
 
 export const defaultSetupId = '2027';
 export const catalogueStorageKey = 'academic-setup-catalogue';
@@ -127,6 +127,7 @@ export function createSetupRecord(name: string, source?: Setup2027, sections?: C
             years: [...(copy('base') ? data.years.filter(entry => entry.Year !== year && entry.Year !== name) : []), { Year: name }],
             curricula: copy('base') ? data.curricula : [],
             grades: copy('base') ? data.grades : [],
+            subjectTypes: copy('base') || copySubjects ? subjectTypeOptions(data) : undefined,
             modes: copy('base') ? data.modes : [],
             programmeRules: copy('programmes') ? data.programmeRules : undefined,
             programmes: copy('programmes') ? data.programmes.map(programme => ({

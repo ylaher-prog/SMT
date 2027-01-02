@@ -55,7 +55,7 @@ const mergeSchema = z.object({
     subjects:z.array(z.string().min(1)).min(1).max(1000),
 });
 export type GroupMerge = z.infer<typeof mergeSchema>;
-export type SetupData = Record<CollectionName, SetupRow[]> & { groupMerges?:GroupMerge[]; electiveGroups?: ElectiveGroup[]; programmeRules?: ProgrammeRule[]; academicYear?: string; projection?: LearnerProjection; allocationProjection?: LearnerProjection };
+export type SetupData = Record<CollectionName, SetupRow[]> & { subjectTypes?: string[]; groupMerges?:GroupMerge[]; electiveGroups?: ElectiveGroup[]; programmeRules?: ProgrammeRule[]; academicYear?: string; projection?: LearnerProjection; allocationProjection?: LearnerProjection };
 export const collectionNames = Object.keys(setupCollections) as CollectionName[];
 export const emptySetup = Object.fromEntries(collectionNames.map(name => [name, []])) as unknown as SetupData;
 
@@ -73,6 +73,7 @@ export const setup2027Save = z.object({
         projection: projectionSchema.optional(),
         allocationProjection: projectionSchema.optional(),
         academicYear: z.string().trim().min(1).max(120).optional(),
+        subjectTypes: z.array(z.string().trim().min(1).max(2400)).max(2000).optional(),
         groupMerges: z.array(mergeSchema).max(1000).optional(),
         electiveGroups: z.array(electiveSchema).max(500).optional(),
         programmeRules: z.array(z.object({
@@ -91,6 +92,15 @@ export interface Setup2027 {
     data: SetupData;
     completedAt: string | null;
     audit: { version: number; at: string; action: 'Saved' | 'Completed' }[];
+}
+
+// Include types from older setups and CSV imports. An explicitly empty catalogue stays empty.
+export function subjectTypeOptions(data: SetupData) {
+    const types = new Set(data.subjectTypes ?? ['Core', 'Elective', 'Mandatory Elective']);
+    for (const subject of data.subjects) {
+        if (subject.Type?.trim()) types.add(subject.Type.trim());
+    }
+    return [...types].sort((a, b) => a.localeCompare(b));
 }
 
 export function normalizeAcademicSetup(record: Setup2027): Setup2027 {

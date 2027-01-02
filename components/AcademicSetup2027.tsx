@@ -1,3 +1,4 @@
+import SubjectTypes from './SubjectTypes';
 import GroupMerges from './GroupMerges';
 import { ElectiveGroups } from './ElectiveGroups';
 import { WorkspaceFilters } from './WorkspaceFocus';
@@ -20,7 +21,7 @@ import { AcademicColourLabel } from './AcademicColours';
 import AcademicColourPicker from './AcademicColourPicker';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-    baseItemRemovalBlockers, canHeadPhase, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, defaultTeacherLearnerLimit, employmentStatuses, gradeReferences, phaseCurricula, phaseHeadTeachers, teachingOptions, setupSavePayload, removeCurriculum, removeGrade, initialSetup2027, normalizeAcademicSetup, setup2027Path, setupCollections, setupSteps, configuredSetupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherAge, teacherLearnerRanges, validReportingLine, validTeacherEmail,
+    subjectTypeOptions, baseItemRemovalBlockers, canHeadPhase, clearGradesAndLinks, clearSubjectsAndLinks, checkSetup, defaultTeacherLearnerLimit, employmentStatuses, gradeReferences, phaseCurricula, phaseHeadTeachers, teachingOptions, setupSavePayload, removeCurriculum, removeGrade, initialSetup2027, normalizeAcademicSetup, setup2027Path, setupCollections, setupSteps, configuredSetupYear, splitValues, periodLimits, programmeModes, synchronizeProgrammes, teacherAge, teacherLearnerRanges, validReportingLine, validTeacherEmail,
     type BaseItemCollection, type CollectionName, type Setup2027, type SetupData, type SetupRow,
 } from '../utils/academicSetup2027';
 import { linkSetupRecords, subjectMatchesProgramme, updateSetupLinks } from '../utils/allocation2027';
@@ -346,14 +347,10 @@ function SetupTable({ popup, teacherRequest, name, data, busy, onChange, onSaveP
             setEditor({ ...editor, row });
         };
         if (name === 'subjects' && key === 'Type') {
-            const types = new Set(['Core', 'Elective', 'Mandatory Elective']);
-            for (const subject of data.subjects) {
-                if (subject.Type?.trim()) types.add(subject.Type.trim());
-            }
             return <label key={key} className="text-sm font-medium">{label}
                 <select className={fieldStyle} value={value.trim()} onChange={event => update(event.target.value)}>
                     <option value="">Select subject type</option>
-                    {[...types].sort((a, b) => a.localeCompare(b)).map(type =>
+                    {subjectTypeOptions(data).map(type =>
                         <option key={type} value={type}>{type}</option>)}
                 </select>
             </label>;
@@ -790,7 +787,7 @@ export default function AcademicSetup2027({ popup, teacherRequest, metadata, onP
     const [data, setData] = useState(initialSetup2027.data);
     const [requestedStep, setRequestedStep] = useState(0);
     const [subtab,setSubtab] = useState('');
-    const [baseTable, setBaseTable] = useState<CollectionName | 'programmeRules'>('years');
+    const [baseTable, setBaseTable] = useState<CollectionName | 'programmeRules' | 'subjectTypes'>('years');
     const [busy, setBusy] = useState(hosted);
     const [saveError, setSaveError] = useState('');
     const [error, setError] = useState('');
@@ -897,6 +894,14 @@ export default function AcademicSetup2027({ popup, teacherRequest, metadata, onP
         if (!saved) return failure('Open the saved setup before applying changes.');
         if (busy || saving.current) return failure('Another save is in progress. Try again when it finishes.');
         if (complete && !allReady) return failure('Complete the remaining setup checks first.');
+        // Keep teacher-only edits eligible for a small patch on older setups.
+        if (nextData.subjects !== saved.data.subjects && nextData.subjectTypes === saved.data.subjectTypes) {
+            const existing = subjectTypeOptions(saved.data);
+            nextData = { ...nextData, subjectTypes: existing };
+        }
+        if (nextData.subjectTypes !== saved.data.subjectTypes) {
+            nextData = { ...nextData, subjectTypes: subjectTypeOptions(nextData) };
+        }
         nextData = updateSetupLinks(synchronizeProgrammes(nextData), saved.data);
         const issue = Object.values(checkSetup(nextData, complete)).flat()[0];
         if (issue) return failure(issue);
@@ -1230,11 +1235,17 @@ export default function AcademicSetup2027({ popup, teacherRequest, metadata, onP
                                 className={`border-b-2 px-3 py-2 text-sm font-medium ${baseTable === name
                                     ? 'border-brand-primary text-brand-primary dark:text-rose-300' : 'border-transparent hover:bg-slate-50 dark:hover:bg-slate-800'}`}
                                 onClick={() => { setBaseTable(name); setStepNotice(''); }}>{collectionLabels[name]}</button>)}
+                            <button type="button" aria-pressed={baseTable === 'subjectTypes'}
+                                className={`border-b-2 px-3 py-2 text-sm font-medium ${baseTable === 'subjectTypes'
+                                    ? 'border-brand-primary text-brand-primary dark:text-rose-300' : 'border-transparent hover:bg-slate-50 dark:hover:bg-slate-800'}`}
+                                onClick={() => { setBaseTable('subjectTypes'); setStepNotice(''); }}>Subject Types</button>
                             <button type="button" aria-pressed={baseTable === 'programmeRules'}
                                 className={`border-b-2 px-3 py-2 text-sm font-medium ${baseTable === 'programmeRules'
                                     ? 'border-brand-primary text-brand-primary dark:text-rose-300' : 'border-transparent hover:bg-slate-50 dark:hover:bg-slate-800'}`}
                                 onClick={() => { setBaseTable('programmeRules'); setStepNotice(''); }}>Programme Rules</button>
                         </nav>}
+                        {stepIndex === 0 && baseTable === 'subjectTypes' && <SubjectTypes data={data} busy={busy}
+                            save={next => save(completed, next, data)} />}
                         {stepIndex === 0 && baseTable === 'programmeRules' && <ProgrammeRules2027 data={data}
                             onApply={(next, message) => { setSaveError(''); setData(next); setStepNotice(message); setError(''); setNotice(''); }} />}
                         {step.collections.filter(name => step.collections.length === 1 || name === baseTable).map(name => <div key={name} className="min-w-0">

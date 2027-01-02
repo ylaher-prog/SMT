@@ -1,6 +1,6 @@
 import SettingsDeleteDialog from './SettingsDeleteDialog';
 import React, {useMemo, useRef, useState} from 'react';
-import {electiveIssues, manualSplit, splitTotal, type ElectiveGroup, type SetupData, type SetupRow} from '../utils/academicSetup2027';
+import {subjectTypeOptions, splitValues, electiveIssues, manualSplit, splitTotal, type ElectiveGroup, type SetupData, type SetupRow} from '../utils/academicSetup2027';
 import {allocationLearnerCounts} from '../utils/learnerProjections';
 import {electiveCsv,previewElectives} from '../utils/electiveCsv';
 import SettingsActions from './SettingsActions';
@@ -23,6 +23,8 @@ export function ElectiveGroups({data,busy,save,download}:Props) {
     const [preview,setPreview]=useState<ReturnType<typeof previewElectives>>();
     const [draft,setDraft]=useState<ElectiveGroup>();
     const [index,setIndex]=useState(-1);
+    const [grade,setGrade]=useState('');
+    const [pickerGrade,setPickerGrade]=useState('');
     const [type,setType]=useState('');
     const [search,setSearch]=useState('');
     const [manual,setManual]=useState(false);
@@ -32,8 +34,19 @@ export function ElectiveGroups({data,busy,save,download}:Props) {
     const used=new Set(groups.flatMap((g,i)=>i===index?[]:g.options.map(o=>o.code)));
     const selected=new Set(draft?.options.map(o=>o.code));
     const available=data.subjects.filter(s=>!used.has(s.CourseCode));
-    const types=[...new Set(available.map(typeOf))].sort();
-    const matches=available.filter(s=>typeOf(s)===type && !selected.has(s.CourseCode) &&
+    const types=subjectTypeOptions(data);
+    if(available.some(s=>!s.Type?.trim()) && !types.includes('Unspecified')) types.push('Unspecified');
+    const grades=[...new Set([...data.grades.map(g=>g.Grade),...data.subjects.flatMap(s=>splitValues(s.Grades))])]
+        .filter(Boolean).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+    const matchesGrade=(s:SetupRow|undefined,filter:string)=>!filter || splitValues(s?.Grades).includes(filter);
+    const visible=groups.filter(g=>g.options.some(o=>matchesGrade(subjects.get(o.code),grade)));
+    function gradeFilter(label:string,value:string,onChange:(grade:string)=>void) {
+        return <select className={field} aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>
+            <option value="">All grades</option>
+            {grades.map(g=><option key={g} value={g}>{/^grade/i.test(g)?g:'Grade '+g}</option>)}
+        </select>;
+    }
+    const matches=available.filter(s=>typeOf(s)===type && matchesGrade(s,pickerGrade) && !selected.has(s.CourseCode) &&
         [s.CourseCode,s.CourseSubjectName].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
     const total=draft?splitTotal(draft):0;
     function add(rows:SetupRow[]){
@@ -48,6 +61,7 @@ export function ElectiveGroups({data,busy,save,download}:Props) {
         const group=groups[i]??{name:'',options:[]};
         const first=subjects.get(group.options[0]?.code);
         setIndex(i);
+        setPickerGrade(grade);
         setManual(manualSplit(group));
         setType(first?typeOf(first):'');
         setSearch('');
@@ -69,7 +83,7 @@ export function ElectiveGroups({data,busy,save,download}:Props) {
         } catch(e){setError(e instanceof Error?e.message:'Check the CSV.');}
     }
     function rows(list:ElectiveGroup[],editable=false){
-        return list.map((g,i)=><div key={g.name} className="flex flex-wrap items-center gap-3 border-t p-4 dark:border-slate-700">
+        return list.map(g=><div key={g.name} className="flex flex-wrap items-center gap-3 border-t p-4 dark:border-slate-700">
             <div className="min-w-0 flex-1">
                 <strong>{g.name}</strong>
                 <div className="mt-2 flex flex-wrap gap-2">{g.options.map(o=><span key={o.code}
@@ -78,16 +92,17 @@ export function ElectiveGroups({data,busy,save,download}:Props) {
                 </span>)}</div>
             </div>
             <span className="text-xs font-medium">{summary(g)}</span>
-            {editable && <button className={link} onClick={()=>edit(i)}>Edit</button>}
+            {editable && <button className={link} onClick={()=>edit(groups.indexOf(g))}>Edit</button>}
         </div>);
     }
     const alert=error && <p className="p-3 text-sm text-red-600 dark:text-red-300" role="alert">{error}</p>;
     return <fieldset disabled={busy} className="min-w-0 rounded-xl border bg-white text-sm dark:border-slate-700 dark:bg-slate-900">
         <div className="flex flex-wrap items-center gap-3 p-4">
-            <strong className="mr-auto">{groups.length} elective {groups.length===1?'group':'groups'}</strong>
+            <strong className="mr-auto">{visible.length} elective {visible.length===1?'group':'groups'}</strong>
+            {gradeFilter('Filter elective groups by grade',grade,setGrade)}
             <input ref={upload} type="file" hidden accept=".csv" aria-label="Import elective groups CSV"
                 onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file) void read(file);}}/>
-            <button className="text-red-600 disabled:opacity-50 dark:text-red-300" disabled={!groups.length}
+            <button className="text-red-600 disabled:opacity-50 dark:text-red-300" disabled={!groups.length || !!grade} title={grade?'Select All grades to remove all groups':undefined}
                 onClick={()=>{close();setRemoving(true);}}>Remove all</button>
             <SettingsActions label="CSV">
                 <button className={menu} onClick={()=>upload.current?.click()}>Import CSV</button>
@@ -101,7 +116,7 @@ export function ElectiveGroups({data,busy,save,download}:Props) {
             removed={[`${groups.length} elective groups and their learner splits`]}
             linked={['Subjects, class merges and teacher assignments are kept.','Paired subjects will need separate timetable periods.']}
             error={error} confirmLabel="Remove all" onConfirm={()=>commit([])}/>}
-        {groups.length?rows(groups,true):<p className="border-t px-4 py-8 text-center dark:border-slate-700">Group subjects that run at the same time.</p>}
+        {visible.length?rows(visible,true):grade?<p className="p-4">No elective groups for this grade.</p>:<p className="border-t px-4 py-8 text-center dark:border-slate-700">Group subjects that run at the same time.</p>}
         {preview && <SettingsDialog title="Review elective groups" busy={busy} onClose={close}>
             <p className="mb-3">{preview.preview.length-preview.updated} new · {preview.updated} replaced by name</p>
             {rows(preview.preview)}{alert}
@@ -110,10 +125,11 @@ export function ElectiveGroups({data,busy,save,download}:Props) {
         </SettingsDialog>}
         {draft && <SettingsDialog title={index<0?'New elective group':'Edit elective group'} busy={busy} onClose={close}>
             <div className="space-y-4 text-sm">
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-3 sm:grid-cols-3">
                     <label className="grid gap-1">Subject type<select className={field} value={type} onChange={e=>{setType(e.target.value);setSearch('');}}>
                         <option value="">Choose type</option>{types.map(t=><option key={t}>{t}</option>)}
                     </select></label>
+                    <label className="grid gap-1">Grade{gradeFilter('Filter subjects by grade',pickerGrade,setPickerGrade)}</label>
                     <label className="grid gap-1">Group name<input className={field} placeholder="e.g. Grade 4 languages" maxLength={100}
                         value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
                 </div>

@@ -338,6 +338,20 @@ test('generates programmes from curriculum grades and protects existing class li
     "Programmes": "Code,ProgramName,AcademicYear,Curriculum,Grade,SubjectCodes,SubjectNames,Description\nKEEP-P5,Existing Grade 5,2027 SH Jan-Dec,Demo Curriculum,5,S1,Mathematics,",
     "Subjects": "CourseCode,CourseSubjectName,Type,TeamName,TeamLeader,Curricula,Grades,Periods\nS1,Mathematics,Language,,,Demo Curriculum,5;6,Live:4;Flipped Morning:4",
   });
+  await button('Subject Types').click();
+  await button('Add subject type').click();
+  await page.getByLabel('Type name').fill('Modern Languages');
+  await button('Save type').click();
+  await button('Edit Language').click();
+  await page.getByLabel('Type name').fill('Languages');
+  await button('Save type').click();
+  await button('Remove Languages').click();
+  await expect(button('Remove type')).toBeDisabled();
+  await page.getByLabel('Move 1 linked subject to').selectOption('Modern Languages');
+  await button('Remove type').click();
+  await expect(button('Remove Languages')).toHaveCount(0);
+  await page.reload();
+  await button('Settings').click();
   await button('Programme Rules').click();
   const rules = page.getByRole('table', { name: 'Grade and mode rules for Demo Curriculum' });
   await rules.getByRole('checkbox', { name: 'Offer grade 5' }).check();
@@ -358,8 +372,8 @@ test('generates programmes from curriculum grades and protects existing class li
   const subjects = page.getByRole('region', { name: 'Subjects table' });
   await button('Edit S1').click();
   const subjectType = page.getByRole('dialog').getByRole('combobox', { name: 'Type', exact: true });
-  await expect(subjectType).toHaveValue('Language');
-  await expect(subjectType.getByRole('option')).toHaveText(['Select subject type', 'Core', 'Elective', 'Language', 'Mandatory Elective']);
+  await expect(subjectType).toHaveValue('Modern Languages');
+  await expect(subjectType.getByRole('option')).toHaveText(['Select subject type', 'Core', 'Elective', 'Mandatory Elective', 'Modern Languages']);
   await subjectType.selectOption('Core');
   await page.getByRole('spinbutton', { name: 'Weekly periods for Live', exact: true }).fill('5');
   await button('Save subject').click();
