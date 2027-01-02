@@ -15,7 +15,9 @@ export function electiveColours(data:Pick<SetupData,'subjects'|'electiveGroups'>
         const tint=`hsl(${hue} 75% 50% / 9%)`;
         const accent=`hsl(${hue} 65% 47%)`;
         const backgroundImage=`linear-gradient(${tint}, ${tint})`;
-        return [key,{key,heading:`hsl(${hue} 60% 24%)`,accent,backgroundImage,style:{backgroundImage,boxShadow:`inset 3px 0 ${accent}`}}] as const;
+        const matrixHeading=`hsl(${hue} 35% 27%)`;
+        const matrixTint=`hsl(${hue} 64% 58% / 5%)`;
+        return [key,{key,matrixHeading,matrixImage:`linear-gradient(${matrixTint}, ${matrixTint})`,heading:`hsl(${hue} 60% 24%)`,accent,backgroundImage,style:{backgroundImage,boxShadow:`inset 3px 0 ${accent}`}}] as const;
     }));
     return new Map([...keys].map(([code,key])=>[code,palette.get(key)!] as const));
 }

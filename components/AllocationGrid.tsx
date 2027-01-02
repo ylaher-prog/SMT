@@ -91,11 +91,18 @@ function groupSlots(slots: Slot[], model: Model) {
             teacher.subjects.add(subject.CourseSubjectName);
         }
     }
+    // Insert each block at its first visible subject, keeping core columns first.
+    const alphabetical = [...columns].sort(([,a],[,b]) => collator.compare(a.name.trim(), b.name.trim()));
+    const blocks = new Map<string, typeof alphabetical>([['', []]]);
+    for (const column of alphabetical) {
+        const key = column[1].elective;
+        const block = blocks.get(key);
+        if (block) block.push(column);
+        else blocks.set(key, [column]);
+    }
     return {
         modes, sharedPeriods,
-        columns: [...columns].sort(([, a], [, b]) =>
-            collator.compare(a.elective,b.elective) || a.elective.localeCompare(b.elective) ||
-            collator.compare(a.name, b.name)),
+        columns: [...blocks.values()].flat(),
         groups: [...groups.values()].sort((a, b) => collator.compare(a.programme.Grade, b.programme.Grade) ||
             collator.compare(a.group.Name, b.group.Name)),
         departments: [...departments].sort(([, a], [, b]) => collator.compare(a.name, b.name)),
@@ -379,7 +386,7 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
                     style={{ width: `calc(${groupWidth} + ${subjectsWidth}px)` }}>
                     <thead className="sticky top-0 z-10"><tr>
                         <th scope="col" style={{width:groupWidth}} className={`${heading} sticky left-0 z-20 border-r border-r-slate-600 pl-3 text-sm`}>Group</th>
-                        {columns.map(([key, column]) => <th key={key} scope="col" style={{backgroundColor:palette.get(column.elective)?.heading}} className={`${heading} border-r border-r-slate-600 !px-1.5 [overflow-wrap:anywhere]`}>
+                        {columns.map(([key, column]) => <th key={key} scope="col" style={{backgroundColor:palette.get(column.elective)?.matrixHeading}} className={`${heading} border-r border-r-slate-600 !px-1.5 [overflow-wrap:anywhere]`}>
                             <span className="block text-xs leading-4">{column.name}</span>
                         </th>)}
                     </tr></thead>
@@ -404,7 +411,7 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
                             <p className={`mt-1 text-xs tabular-nums ${muted}`}>{learnerCount === undefined ? 'Learner count pending' : `${learnerCount} projected`} · {group.Learners} max · {periods+(sharedPeriods.get(group.Code)??0)} periods{sharedPeriods.has(group.Code) && ` (${sharedPeriods.get(group.Code)} merged)`}</p>
                         </th>
                         {columns.map(([key, column]) => {
-                            const backgroundImage=palette.get(column.elective)?.backgroundImage;
+                            const backgroundImage=palette.get(column.elective)?.matrixImage;
                             const slot = cells.get(key);
                             // A different merge can interrupt this one. Never span an unrelated class.
                             if(slot?.members && groups[i-1]?.cells.get(key)===slot) return null;
