@@ -178,9 +178,25 @@ test('batch removal reviews shared records once, cancels and saves only the chos
         groups:['F1','F2'].map(Code=>({Code,Name:Code,Programme:'P',Mode:'Live',Learners:'35'})),
         groupMerges:[{code:'M',name:'Joined classes',members:['F1','F2'],subjects:['A','B']}],
     };
+    for(let i=1;i<=14;i++) setup.subjects.push({...setup.subjects[2],CourseCode:'EX'+i,CourseSubjectName:'Example '+i});
     await page.addInitScript(data=>localStorage.setItem('smt.setup-2027.v1',JSON.stringify({data,version:1,completedAt:null,audit:[]})),setup);
     await page.goto('/?settings=2027');
     await page.getByRole('navigation',{name:'2027 setup steps'}).getByRole('button',{name:/Subjects/}).click();
+    const search=page.getByRole('searchbox',{name:'Search'});
+    await search.fill('Computing');
+    await page.getByRole('checkbox',{name:'Select Computing · C'}).check();
+    await search.fill('Example');
+    await page.getByRole('button',{name:'Select all filtered subjects (14)'}).click();
+    await expect(page.getByText('14 selected',{exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'Next',exact:true}).click();
+    await expect(page.getByRole('checkbox',{name:'Select subjects on this page'})).toBeChecked();
+    await page.getByRole('button',{name:'Auto-unlink and remove selected (14)'}).click();
+    const preview=page.getByRole('dialog',{name:'Review subject removal'});
+    await expect(preview).toContainText('Subjects · remove (14)');
+    await expect(preview).not.toContainText('Computing');
+    await preview.getByText('Cancel').click();
+    await page.getByRole('button',{name:'Clear selection',exact:true}).click();
+    await search.fill('Art');
     await page.getByRole('checkbox',{name:'Select Art · A'}).check();
     await page.getByRole('searchbox',{name:'Search'}).fill('Biology');
     await page.getByRole('checkbox',{name:'Select subjects on this page'}).check();
@@ -201,7 +217,7 @@ test('batch removal reviews shared records once, cancels and saves only the chos
     await expect(modal).toBeHidden();
     const saved=await record();
     expect(saved.version).toBe(2);
-    expect(saved.data.subjects).toHaveLength(1);
+    expect(saved.data.subjects).toHaveLength(15);
     expect(saved.data.subjects[0].CourseCode).toBe('C');
     expect(saved.data.programmes[0].SubjectCodes).toBe('C');
     expect(saved.data.departments[0].Subjects).toBe('C');

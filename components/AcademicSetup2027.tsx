@@ -182,6 +182,12 @@ function SetupTable({ saveUnlinks, popup, teacherRequest, name, data, busy, onCh
         setBatchError('');
         setEntryRemoval(undefined);
     }
+    function selectFilteredSubjects() {
+        // Snapshot exactly the current results, excluding selections hidden by filters.
+        setPicked(new Set(rows.map(({row})=>row)));
+        setBatchError('');
+        setEntryRemoval(undefined);
+    }
     function reviewSelection() {
         try {
             const count=chosen.length;
@@ -724,11 +730,18 @@ function SetupTable({ saveUnlinks, popup, teacherRequest, name, data, busy, onCh
                         }} />
                 </> : editorForm}
             </SettingsDialog>}
-            {selectable && chosen.length>0 && <div className="flex flex-wrap items-center gap-3 border-b px-4 py-2 text-sm dark:border-slate-700">
-                <span className="font-semibold">{chosen.length} selected{hidden>0 && ' · '+hidden+' outside filters'}</span>
-                <button type="button" className="underline" disabled={busy} onClick={()=>toggleSubjects(chosen,false)}>Clear selection</button>
-                <button type="button" className="ml-auto rounded-md bg-red-700 px-3 py-2 font-semibold text-white" disabled={busy}
-                    onClick={reviewSelection}>Auto-unlink and remove selected</button>
+            {selectable && <div className="flex flex-wrap items-center gap-3 border-b px-4 py-2 text-sm dark:border-slate-700">
+                <button type="button" className="font-medium text-teal-800 underline underline-offset-2 disabled:opacity-50 dark:text-teal-300"
+                    disabled={busy || !rows.length || (!hidden && chosen.length===rows.length)} onClick={selectFilteredSubjects}>
+                    Select all filtered subjects ({rows.length})
+                </button>
+                {hidden>0 && <span className="text-xs">Replaces selections outside filters</span>}
+                <span role="status" aria-live="polite" className="font-semibold">{chosen.length} selected{hidden>0 && ' · '+hidden+' outside filters'}</span>
+                {chosen.length>0 && <>
+                    <button type="button" className="underline" disabled={busy} onClick={()=>toggleSubjects(chosen,false)}>Clear selection</button>
+                    <button type="button" className="ml-auto rounded-md bg-red-700 px-3 py-2 font-semibold text-white" disabled={busy}
+                        onClick={reviewSelection}>Auto-unlink and remove selected ({chosen.length})</button>
+                </>}
                 {batchError && <p role="alert" className="w-full text-red-700 dark:text-red-300">{batchError}</p>}
             </div>}
             {batch && selectable && saveUnlinks && <SettingsDialog title="Review subject removal" busy={busy} onClose={()=>setBatch(undefined)}>
