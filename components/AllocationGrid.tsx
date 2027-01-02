@@ -162,8 +162,9 @@ function AssignmentContent({ slot, model, readOnly, busy, save, colours }: CellP
         </div>
         <p className={`mt-1 text-center text-xs tabular-nums ${muted}`}>{slot.scheduled ?
             `${slot.periods} ${slot.periods === 1 ? 'period' : 'periods'} · ${slot.periods / 2} h` : 'No scheduled periods'}</p>
-        {slot.elective && <p className="mt-1 text-center text-xs font-medium text-indigo-800 dark:text-indigo-200">
-            {slot.elective.name}{slot.elective.percent!==undefined && ` · ${slot.elective.percent}%`}{slot.learnerCount!==undefined && ` · ${slot.learnerCount} learners`}
+        {slot.elective && (slot.elective.percent!==undefined || slot.learnerCount!==undefined) && <p className="mt-1 text-center text-xs font-medium text-indigo-800 dark:text-indigo-200">
+            {[slot.elective.percent!==undefined && `${slot.elective.percent}%`,
+              slot.learnerCount!==undefined && `${slot.learnerCount} learners`].filter(Boolean).join(' · ')}
         </p>}
         {others.length > 0 && <p className="text-xs">Also assigned to {others.map(row => <span className="block" key={row.Teacher}>{swatch(colours.get(row.Teacher))}{model.teachers.get(row.Teacher)?.row.Name ?? row.Teacher}</span>)}</p>}
         {warning && <p className="mt-1 text-center text-xs font-medium text-amber-800 dark:text-amber-300"
@@ -355,6 +356,17 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
         const grades = [...new Set(props.model.slots.map(s=>s.programme.Grade))].sort(collator.compare);
         return new Map(grades.map((grade,i)=>[grade,{'--grade-hue':(207+i*137)%360} as CSSProperties]));
     },[props.model]);
+    // Layer the tint over grade and hover backgrounds, behind teacher controls.
+    const electiveColours = useMemo(()=>{
+        const names = [...new Set(props.model.slots.flatMap(s=>s.elective?[s.elective.name]:[]))].sort(collator.compare);
+        return new Map(names.map((name,i)=>{
+            const tint = i%2 ? 'rgb(99 102 241 / 10%)' : 'rgb(20 184 166 / 9%)';
+            return [name,{
+                heading: i%2 ? 'bg-indigo-900 text-indigo-100' : 'bg-teal-900 text-teal-100',
+                backgroundImage: `linear-gradient(${tint}, ${tint})`,
+            }];
+        }));
+    },[props.model]);
     const bands = new Map<string,number>();
     for (const [, {elective}] of columns) bands.set(elective,(bands.get(elective) ?? 0)+1);
     const grouped = bands.size > 1 || !bands.has('');
@@ -385,14 +397,14 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
                     <thead className="sticky top-0 z-10">
                     {grouped && <tr>
                         <th scope="col" rowSpan={2} className={`${heading} sticky left-0 z-20 border-r border-r-slate-600 pl-3 text-sm`}>Group</th>
-                        {[...bands].map(([name,size],index)=><th key={name} scope="colgroup" colSpan={size}
-                            className={`border-b border-r border-slate-600 px-2 py-1 text-center text-xs font-semibold ${!name?'bg-slate-700 text-white':index%2?'bg-teal-900 text-teal-100':'bg-indigo-900 text-indigo-100'}`}>
+                        {[...bands].map(([name,size])=><th key={name} scope="colgroup" colSpan={size}
+                            className={`border-b border-r border-slate-600 px-2 py-1 text-center text-xs font-semibold ${electiveColours.get(name)?.heading ?? 'bg-slate-700 text-white'}`}>
                             <span className="block truncate" title={name || 'Core'}>{name || 'Core'}</span>
                         </th>)}
                     </tr>}
                     <tr>
                         {!grouped && <th scope="col" className={`${heading} sticky left-0 z-20 border-r border-r-slate-600 pl-3 text-sm`}>Group</th>}
-                        {columns.map(([key, column]) => <th key={key} scope="col" className={`${heading} border-r border-r-slate-600 !px-1.5 [overflow-wrap:anywhere]`}>
+                        {columns.map(([key, column]) => <th key={key} scope="col" style={{backgroundImage:electiveColours.get(column.elective)?.backgroundImage}} className={`${heading} border-r border-r-slate-600 !px-1.5 [overflow-wrap:anywhere]`}>
                             <span className="block text-xs leading-4">{column.name}</span>
                             <span title={column.department} className="mt-0.5 block truncate font-normal text-slate-300">{column.department}</span>
                         </th>)}
@@ -417,7 +429,8 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
                             </div>
                             <p className={`mt-1 text-xs tabular-nums ${muted}`}>{learnerCount === undefined ? 'Learner count pending' : `${learnerCount} projected`} · {group.Learners} max · {periods+(sharedPeriods.get(group.Code)??0)} periods{sharedPeriods.has(group.Code) && ` (${sharedPeriods.get(group.Code)} merged)`}</p>
                         </th>
-                        {columns.map(([key]) => {
+                        {columns.map(([key, column]) => {
+                            const backgroundImage=electiveColours.get(column.elective)?.backgroundImage;
                             const slot = cells.get(key);
                             // A different merge can interrupt this one. Never span an unrelated class.
                             if(slot?.members && groups[i-1]?.cells.get(key)===slot) return null;
@@ -425,13 +438,13 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
                             if(slot?.members) while(groups[i+span]?.cells.get(key)===slot) span++;
                             const first=!slot?.members || !renderedMerges.has(slot.key);
                             if(slot?.members) renderedMerges.add(slot.key);
-                            return slot ? <td id={first?slot.key:undefined} rowSpan={span} style={{scrollMarginInlineStart:groupWidth}} tabIndex={-1} key={key}
-                                className={`${divider} border-r px-1.5 py-2 ${slot.members?'align-middle bg-teal-50 dark:bg-teal-950':'align-top'} focus-within:ring-2 focus-within:ring-inset focus-within:ring-teal-500`}>
+                            return slot ? <td id={first?slot.key:undefined} rowSpan={span} style={{scrollMarginInlineStart:groupWidth,backgroundImage}} tabIndex={-1} key={key}
+                                className={`${divider} border-r px-1.5 py-2 ${slot.members ? (backgroundImage?'align-middle':'align-middle bg-teal-50 dark:bg-teal-950') : 'align-top'} focus-within:ring-2 focus-within:ring-inset focus-within:ring-teal-500`}>
                                 {slot.members && <p className="mb-1 text-center text-xs font-semibold text-teal-800 dark:text-teal-200"
                                     title={slot.members.map(id=>props.model.groups.get(id)?.Name).join(' + ')}>{slot.group.Name} · {slot.members.length} groups</p>}
                                 <AssignmentContent colours={colours} slot={slot} {...props} />
                             </td> :
-                                <td key={key} className={`${divider} border-r bg-slate-100/70 text-center text-slate-400 dark:bg-slate-800/60`}>
+                                <td key={key} style={{backgroundImage}} className={`${divider} border-r bg-slate-100/70 text-center text-slate-400 dark:bg-slate-800/60`}>
                                     <span aria-label="Not applicable">—</span>
                                 </td>;
                         })}
