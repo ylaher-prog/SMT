@@ -64,7 +64,7 @@ test('select two groups and a shared elective block by grade',async({page})=>{
     for(const id of ['A','B']) setup.groups.push({...setup.groups[0],Programme:'P11',Code:id,Name:'Grade 11 '+id});
     setup.subjects[0].Grades='10;11';
     setup.subjects[1].Grades='10';
-    setup.subjects[2].Grades='11';
+    setup.subjects[2].Grades='10;11';
     const bundle=buildSync({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
         import React from 'react';
         import {createRoot} from 'react-dom/client';
@@ -90,9 +90,9 @@ test('select two groups and a shared elective block by grade',async({page})=>{
     await page.getByRole('button',{name:'Groups to merge',exact:true}).click();
     await expect(page.getByRole('checkbox',{name:/Grade 11/})).toHaveCount(0);
     for(const id of ['F1','F2']) await page.getByRole('checkbox',{name:new RegExp(id)}).check();
-    await page.getByRole('button',{name:'Shared subjects and elective groups',exact:true}).click();
+    await page.getByRole('button',{name:'Elective groups',exact:true}).click();
     await expect(page.getByRole('checkbox',{name:/EN/})).toHaveCount(0);
-    await page.getByRole('checkbox',{name:/Languages/}).check();
+    await page.getByRole('checkbox',{name:'Languages',exact:true}).check();
     await expect(page.getByText('2 classes · 70 max · 2 periods')).toBeVisible();
     await page.getByText('Save merge').click();
     await expect(page.getByText('Grade 10 F1 + Grade 10 F2')).toBeVisible();
@@ -105,9 +105,9 @@ test('select two groups and a shared elective block by grade',async({page})=>{
     await programme.selectOption({index:1});
     await page.getByRole('button',{name:'Groups to merge',exact:true}).click();
     for(const id of ['A','B']) await page.getByRole('checkbox',{name:'Grade 11 '+id}).check();
-    await page.getByRole('button',{name:'Shared subjects and elective groups',exact:true}).click();
-    await expect(page.getByRole('checkbox',{name:/Languages/})).toHaveCount(0);
-    await page.getByRole('checkbox',{name:/EN/}).check();
+    await page.getByRole('button',{name:'Groups to merge',exact:true}).click();
+    await expect(page.getByRole('button',{name:'Elective groups',exact:true})).toBeDisabled();
+    await expect(page.getByText('No elective groups shared by these classes')).toBeVisible();
     await grade.selectOption('10');
     await expect(programme).toHaveValue('');
     await expect(page.getByRole('button',{name:'Groups to merge',exact:true})).toBeDisabled();

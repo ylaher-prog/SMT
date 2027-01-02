@@ -53,16 +53,15 @@ export default function GroupMerges({data,busy,save,download}:Props) {
         return (!subjectGrades.length || subjectGrades.includes(draftGrade)) &&
             offered.every(s=>s.has(c)) && !taken.has(c) && periods(c)>0;
     });
-    const blocked=new Set<string>();
-    const options:{id:string;name:string;codes:string[]}[]=[];
-    for(const group of data.electiveGroups??[]) {
+    const options=(data.electiveGroups??[]).flatMap(group=>{
         const codes=group.options.map(o=>o.code);
-        if(!offered.some(set=>codes.every(c=>set.has(c)))) continue;
-        codes.forEach(c=>blocked.add(c));
-        if(codes.every(c=>shared.includes(c))) options.push({id:JSON.stringify(codes),codes,name:group.name+' · '+codes.join(' / ')});
-    }
-    for(const c of shared) if(!blocked.has(c)) options.push({id:JSON.stringify([c]),codes:[c],name:subjects.get(c)?.CourseSubjectName+' · '+c});
+        return codes.length>=2 && codes.every(c=>shared.includes(c))
+            ? [{id:JSON.stringify(codes),codes,name:group.name}] : [];
+    });
     const selected=options.filter(o=>o.codes.every(c=>draft?.subjects.includes(c)));
+    // Keep earlier standalone assignments intact when editing a mixed merge.
+    const covered=new Set(selected.flatMap(o=>o.codes));
+    const retained=draft?.subjects.filter(c=>!covered.has(c))??[];
     const existing=merges.some(m=>m.code===draft?.code);
     const assigned=data.allocations.some(a=>a.Class===draft?.code);
     function open(m?:GroupMerge){
@@ -170,10 +169,11 @@ export default function GroupMerges({data,busy,save,download}:Props) {
                 <MultiSelectFilter field label="Groups to merge" disabled={!scope||assigned}
                     options={(scopes.get(scope)??[]).map(id=>({id,name:groups.get(id)!.Name}))}
                     selected={members} onChange={values=>{setDraft({...draft,members:values,subjects:[]});setError('');}}/>
-                <MultiSelectFilter field label="Shared subjects and elective groups" options={options} disabled={!options.length||assigned}
-                    emptyLabel={members.length<2?'Choose at least two groups':!options.length?'No shared scheduled subjects available':undefined}
-                    selected={selected.map(o=>o.id)} onChange={ids=>{setDraft({...draft,subjects:options.filter(o=>ids.includes(o.id)).flatMap(o=>o.codes)});setError('');}}/>
-                {!!selected.length && <div className="rounded-lg bg-indigo-50 p-3 dark:bg-indigo-950">
+                <MultiSelectFilter field label="Elective groups" options={options} disabled={!options.length||assigned}
+                    emptyLabel={members.length<2?'Choose at least two groups':!options.length?'No elective groups shared by these classes':undefined}
+                    selected={selected.map(o=>o.id)} onChange={ids=>{setDraft({...draft,subjects:[...retained,...options.filter(o=>ids.includes(o.id)).flatMap(o=>o.codes)]});setError('');}}/>
+                {!!retained.length && <p className="text-xs">Existing subjects kept with this merge: {retained.map(c=>subjects.get(c)?.CourseSubjectName??c).join(', ')}</p>}
+                {!!selected.length && !retained.length && <div className="rounded-lg bg-indigo-50 p-3 dark:bg-indigo-950">
                     <strong>{members.length} classes · {members.reduce((n,c)=>n+Number(groups.get(c)?.Learners),0)} max · {selected.reduce((n,o)=>n+periods(o.codes[0]),0)} periods</strong>
                     <p className="mt-1">One allocation per subject. Paired options run together. All participating classes are reserved.</p>
                 </div>}
@@ -181,7 +181,7 @@ export default function GroupMerges({data,busy,save,download}:Props) {
                 <div className="flex items-center gap-4">
                     {existing && !assigned && <button className="text-red-500" onClick={()=>{if(window.confirm('Return these subjects to their original classes?'))void commit(true);}}>Unmerge</button>}
                     <button className="ml-auto" onClick={()=>{setDraft(undefined);setError('');}}>Cancel</button>
-                    <button disabled={!draftGrade||!draft.name.trim()||members.length<2||!selected.length} className={primary} onClick={()=>commit()}>Save merge</button>
+                    <button disabled={!draftGrade||!draft.name.trim()||members.length<2||!draft.subjects.length} className={primary} onClick={()=>commit()}>Save merge</button>
                 </div>
             </fieldset>
         </SettingsDialog>}
