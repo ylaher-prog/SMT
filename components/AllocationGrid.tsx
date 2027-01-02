@@ -362,6 +362,11 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
         return new Map(grades.map((grade,i)=>[grade,{'--grade-hue':(207+i*137)%360} as CSSProperties]));
     },[props.model]);
     const palette = useMemo(()=>new Map([...props.model.colours.values()].map(c=>[c.key,c])),[props.model]);
+    const electiveDivider = (index: number) => {
+        const next = columns[index + 1]?.[1].elective;
+        return next && columns[index][1].elective && next !== columns[index][1].elective
+            ? '2px solid rgba(148, 163, 184, 0.7)' : undefined;
+    };
     const subjectWidth = 122;
     const subjectsWidth = columns.length * subjectWidth;
     const groupWidth = `max(min(24rem, 48cqw), 100cqw - ${subjectsWidth}px)`;
@@ -386,7 +391,7 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
                     style={{ width: `calc(${groupWidth} + ${subjectsWidth}px)` }}>
                     <thead className="sticky top-0 z-10"><tr>
                         <th scope="col" style={{width:groupWidth}} className={`${heading} sticky left-0 z-20 border-r border-r-slate-600 pl-3 text-sm`}>Group</th>
-                        {columns.map(([key, column]) => <th key={key} scope="col" style={{backgroundColor:palette.get(column.elective)?.matrixHeading}} className={`${heading} border-r border-r-slate-600 !px-1.5 [overflow-wrap:anywhere]`}>
+                        {columns.map(([key, column], index) => <th key={key} scope="col" style={{backgroundColor:palette.get(column.elective)?.matrixHeading, borderRight:electiveDivider(index)}} className={`${heading} border-r border-r-slate-600 !px-1.5 [overflow-wrap:anywhere]`}>
                             <span className="block text-xs leading-4">{column.name}</span>
                         </th>)}
                     </tr></thead>
@@ -410,8 +415,9 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
                             </div>
                             <p className={`mt-1 text-xs tabular-nums ${muted}`}>{learnerCount === undefined ? 'Learner count pending' : `${learnerCount} projected`} · {group.Learners} max · {periods+(sharedPeriods.get(group.Code)??0)} periods{sharedPeriods.has(group.Code) && ` (${sharedPeriods.get(group.Code)} merged)`}</p>
                         </th>
-                        {columns.map(([key, column]) => {
+                        {columns.map(([key, column], index) => {
                             const backgroundImage=palette.get(column.elective)?.matrixImage;
+                            const borderRight=electiveDivider(index);
                             const slot = cells.get(key);
                             // A different merge can interrupt this one. Never span an unrelated class.
                             if(slot?.members && groups[i-1]?.cells.get(key)===slot) return null;
@@ -419,13 +425,13 @@ export default function AllocationGrid({ slots, curriculumKeys, editTeacher, ...
                             if(slot?.members) while(groups[i+span]?.cells.get(key)===slot) span++;
                             const first=!slot?.members || !renderedMerges.has(slot.key);
                             if(slot?.members) renderedMerges.add(slot.key);
-                            return slot ? <td id={first?slot.key:undefined} rowSpan={span} style={{scrollMarginInlineStart:groupWidth,backgroundImage}} tabIndex={-1} key={key}
+                            return slot ? <td id={first?slot.key:undefined} rowSpan={span} style={{scrollMarginInlineStart:groupWidth,backgroundImage,borderRight}} tabIndex={-1} key={key}
                                 className={`${divider} border-r px-1.5 py-2 ${slot.members ? (backgroundImage?'align-middle':'align-middle bg-teal-50 dark:bg-teal-950') : 'align-top'} focus-within:ring-2 focus-within:ring-inset focus-within:ring-teal-500`}>
                                 {slot.members && <p className="mb-1 text-center text-xs font-semibold text-teal-800 dark:text-teal-200"
                                     title={slot.group.Name+' · '+slot.members.map(id=>props.model.groups.get(id)?.Name).join(' + ')}>Merged · {slot.members.length} groups</p>}
                                 <AssignmentContent colours={colours} slot={slot} {...props} />
                             </td> :
-                                <td key={key} style={{backgroundImage}} className={`${divider} border-r bg-slate-100/70 text-center text-slate-400 dark:bg-slate-800/60`}>
+                                <td key={key} style={{backgroundImage,borderRight}} className={`${divider} border-r bg-slate-100/70 text-center text-slate-400 dark:bg-slate-800/60`}>
                                     <span aria-label="Not applicable">—</span>
                                 </td>;
                         })}

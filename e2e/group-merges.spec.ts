@@ -183,6 +183,11 @@ test('merged teacher cells span original rows even with a shared subject filter'
     await expect(grid.locator('th[scope=colgroup]')).toHaveCount(0);
     await expect(grid.locator('thead tr:last-child th span:first-child')).toHaveText(['BI','EN','AC','GE','AF','AR','CH','PH']);
     const backgrounds=await grid.locator('tbody tr:has(th[scope=row])').first().locator('td').evaluateAll(cells=>cells.slice(1).map(cell=>getComputedStyle(cell).backgroundImage));
+    const boundaries = grid.locator('thead th').filter({hasText:/^(GE|AR)$/});
+    await expect(boundaries).toHaveCount(2);
+    for(const header of await boundaries.all()) await expect(header).toHaveCSS('border-right-width','2px');
+    await expect(grid.locator('tbody tr:has(th[scope=row])').first().locator('td').nth(3)).toHaveCSS('border-right-width','2px');
+    await expect(grid.locator('td[rowspan="2"]').last()).toHaveCSS('border-right-width','2px');
     expect(backgrounds[0]).toBe('none');
     expect(backgrounds[1]).toContain('0.05');
     expect(backgrounds[1]).toBe(backgrounds[2]);
@@ -208,6 +213,7 @@ test('merged teacher cells span original rows even with a shared subject filter'
     await expect(grid.getByRole('rowheader').filter({hasText:'Grade 10 F1'})).toContainText('10 periods (2 merged)');
     await page.getByText('Shared only').click();
     await expect(grid.locator('thead th')).toHaveText(['Group','AF','AR']);
+    await expect(grid.locator('thead th[style*="border-right"]')).toHaveCount(0);
     await expect(grid.locator('td[rowspan="2"]').first()).toHaveCSS('background-image',backgrounds[3]);
     await expect(grid.getByRole('rowheader')).toHaveCount(2);
     await expect(grid.locator('td[rowspan="2"]')).toHaveCount(2);
