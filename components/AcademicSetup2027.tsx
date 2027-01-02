@@ -1,3 +1,4 @@
+import SubjectRemoval from './SubjectRemoval';
 import { electiveColours } from '../utils/electiveColours';
 import SubjectTypes from './SubjectTypes';
 import GroupMerges from './GroupMerges';
@@ -90,7 +91,7 @@ async function readSavedSetup(response: Response): Promise<Setup2027> {
     return normalizeAcademicSetup(result);
 }
 
-function SetupTable({ popup, teacherRequest, name, data, busy, onChange, onSavePosition, onSaveProgramme, onSaveCurriculum, onImport, validateImport, onRemoveEntry, onRemoveAll, downloadCsv, actions }: {
+function SetupTable({ saveUnlinks, popup, teacherRequest, name, data, busy, onChange, onSavePosition, onSaveProgramme, onSaveCurriculum, onImport, validateImport, onRemoveEntry, onRemoveAll, downloadCsv, actions }: {
     popup?: {code:string; close:()=>void; submit:(teachers:SetupRow[])=>Promise<SaveResult>};
     teacherRequest?: {code?:string; consumed:()=>void};
     name: CollectionName;
@@ -102,6 +103,7 @@ function SetupTable({ popup, teacherRequest, name, data, busy, onChange, onSaveP
     onSaveProgramme: (row: SetupRow, previousCode?: string) => Promise<SaveResult>;
     onImport: (csv: string) => Promise<string[] | undefined>;
     validateImport: (rows: string[][]) => { summary?: string; issues?: CsvIssue[] };
+    saveUnlinks?: (next:SetupData)=>Promise<SaveResult>;
     onRemoveEntry: (collection: CollectionName, row: SetupRow, replacement?: string) => Promise<EntryRemoval>;
     onRemoveAll: (collection: RemovableCollection, clearGradeLinks: boolean) => Promise<SaveResult>;
     downloadCsv: (name: string, csv: string) => void;
@@ -668,7 +670,13 @@ function SetupTable({ popup, teacherRequest, name, data, busy, onChange, onSaveP
             {(editor || entryToRemove) && <SettingsDialog compact={isBaseItem(name) || Boolean(removalImpact)} busy={busy || removing}
                 title={removalImpact ? `Remove ${removalImpact.label}?` : `${editor?.index === -1 ? 'New' : 'Edit'} ${recordLabel}`}
                 onClose={entryToRemove ? () => setEntryToRemove(undefined) : closeEditor}>
-                {entryToRemove && removalImpact ? <>
+                {entryToRemove && name==='subjects' && saveUnlinks ?
+                    <SubjectRemoval data={data} subject={entryToRemove} busy={busy} save={saveUnlinks}
+                        close={()=>setEntryToRemove(undefined)} done={confirmation=>{
+                            setEntryRemoval({ok:true,confirmation});
+                            setEntryToRemove(undefined);
+                            setEditor(undefined);
+                        }}/> : entryToRemove && removalImpact ? <>
                     <DeletionImpact {...removalImpact} error={entryRemoval?.ok === false ? entryRemoval.message : undefined} />
                     {replacingGrade && <label className="mt-4 block text-sm font-medium">Replacement grade
                         <select className={fieldStyle} value={replacementGrade} onChange={event => {
@@ -887,7 +895,7 @@ export default function AcademicSetup2027({ popup, teacherRequest, metadata, onP
         return () => window.removeEventListener('beforeunload', warn);
     }, [changed, busy, saved]);
 
-    async function save(complete = false, nextData = data, expectedDraft = nextData, showError = true): Promise<SaveResult> {
+    async function save(complete = false, nextData = data, expectedDraft = nextData, showError = true, preserveLinks = false): Promise<SaveResult> {
         const failure = (message: string): SaveResult => {
             if (showError) setSaveError(message);
             announceSave('Academic Setup', 'error', message);
@@ -904,7 +912,8 @@ export default function AcademicSetup2027({ popup, teacherRequest, metadata, onP
         if (nextData.subjectTypes !== saved.data.subjectTypes) {
             nextData = { ...nextData, subjectTypes: subjectTypeOptions(nextData) };
         }
-        nextData = updateSetupLinks(synchronizeProgrammes(nextData), saved.data);
+        // An explicitly emptied programme must stay empty after an unlink.
+        if (!preserveLinks) nextData = updateSetupLinks(synchronizeProgrammes(nextData), saved.data);
         const issue = Object.values(checkSetup(nextData, complete)).flat()[0];
         if (issue) return failure(issue);
         saving.current = true;
@@ -1264,7 +1273,7 @@ export default function AcademicSetup2027({ popup, teacherRequest, metadata, onP
                                 name === 'subjects' && subtab===name ?
                                     <ElectiveGroups data={data} busy={busy} download={downloadCsv}
                                         save={next=>save(completed,next,data)} /> :
-                                <SetupTable teacherRequest={saved ? teacherRequest : undefined} name={name} data={data} busy={busy} onSavePosition={savePosition} onSaveProgramme={saveProgramme} onSaveCurriculum={saveCurriculum} onRemoveEntry={removeEntry} onRemoveAll={removeAllRows} onImport={csv => importStep(name, csv)} validateImport={rows => validateImport(name, rows)} downloadCsv={downloadCsv}
+                                <SetupTable saveUnlinks={next=>save(false,next,data,false,true)} teacherRequest={saved ? teacherRequest : undefined} name={name} data={data} busy={busy} onSavePosition={savePosition} onSaveProgramme={saveProgramme} onSaveCurriculum={saveCurriculum} onRemoveEntry={removeEntry} onRemoveAll={removeAllRows} onImport={csv => importStep(name, csv)} validateImport={rows => validateImport(name, rows)} downloadCsv={downloadCsv}
                                     actions={name === 'programmes' || name === 'phases' || name === 'teachers' ? (
                                         <div className="space-y-3">
                                             <div className="flex flex-wrap items-center gap-2">

@@ -76,3 +76,63 @@ export function setupEntryRemoval(data: SetupData, collection: CollectionName, r
     }
     return { label, removed, linked, blocked };
 }
+
+const subjectFields = {
+    programmes: ['SubjectCodes'],
+    groups: ['Subjects'],
+    teachers: ['TeachingSubjects','LeadSubjects'],
+    departments: ['Subjects'],
+} as const;
+const labels = {programmes:'Programmes',groups:'Groups',teachers:'Teachers',departments:'Subject departments'};
+type LinkTable = keyof typeof subjectFields;
+
+export function subjectLinks(data:SetupData, code:string) {
+    return (Object.keys(subjectFields) as LinkTable[]).flatMap(table=>{
+        const fields:readonly string[]=subjectFields[table];
+        const records=data[table].flatMap((row,index)=>fields.some(field=>splitValues(row[field]).includes(code))
+            ? [{row,id:table+'-'+index}] : []);
+        return records.length ? [{table,label:labels[table],records,fields}] : [];
+    });
+}
+
+export function subjectRemovalBlockers(data:SetupData,code:string) {
+    const allocations=data.allocations.filter(a=>a.Subject===code);
+    const merges=data.groupMerges?.filter(m=>m.subjects.includes(code))??[];
+    const electives=data.electiveGroups?.filter(g=>g.options.some(o=>o.code===code))??[];
+    return [
+        ...(allocations.length ? ['Unassign in Allocations · '+allocations.length] : []),
+        ...merges.map(m=>'Unlink in Merged Groups · '+m.name),
+        ...electives.map(g=>'Unlink in Elective Groups · '+g.name),
+    ];
+}
+
+export function unlinkSubject(data:SetupData,subject:SetupRow,ids:string[],remove:boolean) {
+    const code=subject.CourseCode;
+    if(!code || !data.subjects.includes(subject) || data.subjects.filter(s=>s.CourseCode===code).length!==1)
+        throw Error('Check the subject code and reopen this subject.');
+    const blockers=subjectRemovalBlockers(data,code);
+    if(blockers.length) throw Error(blockers.join(' · '));
+    const next={...data};
+    const selected=new Set(ids);
+    const names=new Map(data.subjects.map(s=>[s.CourseCode,s.CourseSubjectName]));
+    for(const {table,fields,records} of subjectLinks(data,code)) {
+        const targets=new Set(records.filter(r=>selected.delete(r.id)).map(r=>r.row));
+        if(remove && targets.size!==records.length) throw Error('Review all links before removal.');
+        if(!targets.size) continue;
+        next[table]=data[table].map(row=>{
+            if(!targets.has(row)) return row;
+            const updated={...row};
+            for(const field of fields) {
+                const values=splitValues(row[field]);
+                if(!values.includes(code)) continue;
+                const remaining=values.filter(value=>value!==code);
+                updated[field]=remaining.join(';');
+                if(field==='SubjectCodes') updated.SubjectNames=remaining.map(c=>names.get(c)??c).join(';');
+            }
+            return updated;
+        });
+    }
+    if(selected.size) throw Error('Links changed. Reopen this subject.');
+    if(remove) next.subjects=data.subjects.filter(s=>s!==subject);
+    return next;
+}
