@@ -13,9 +13,9 @@ import SettingsDialog from './SettingsDialog';
 const field='mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-600 dark:bg-slate-900';
 const primary='rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white disabled:opacity-50';
 const menu='rounded-md px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800';
-type Props={data:SetupData;download:(file:string,content:string)=>void;busy:boolean;save:(merges:GroupMerge[])=>Promise<{ok:boolean;message?:string}>};
+type Props={saveAllocations:(rows:SetupData['allocations'])=>Promise<{ok:boolean;message?:string}>;data:SetupData;download:(file:string,content:string)=>void;busy:boolean;save:(merges:GroupMerge[])=>Promise<{ok:boolean;message?:string}>};
 
-export default function GroupMerges({data,busy,save,download}:Props) {
+export default function GroupMerges({data,busy,save,download,saveAllocations}:Props) {
     const electiveStyles=useMemo(()=>electiveColours(data),[data.subjects,data.electiveGroups]);
     const projections=useMemo(()=>allocationLearnerCounts(data),[data]);
     const merges=data.groupMerges??[];
@@ -102,6 +102,21 @@ export default function GroupMerges({data,busy,save,download}:Props) {
         if(result.ok) closeBulk();
         else setError(result.message??'Could not save merged groups.');
     }
+    function unassignButtons(subject:string,code:string,ids:string[]){
+        const team=locks.get(subject)?.get(code);
+        if(!team)return null;
+        const label=(subjects.get(subject)?.CourseSubjectName||subject)+' · '+ids.map(id=>groups.get(id)?.Name||id).join(' + ');
+        return data.allocations.filter(a=>a.Subject===subject && a.Class===code).map((row,i)=>
+            <button key={row.Teacher} type="button" className="ml-2 font-semibold underline underline-offset-2"
+                aria-label={'Unassign '+team[i]+' from '+label.replace(' · ',' — ')}
+                onClick={async()=>{
+                    const reason=team.length>1?'Other teachers stay assigned. This set remains locked.':'This set will unlock.';
+                    if(busy || !window.confirm('Unassign '+team[i]+' from '+label+'?\n\n'+reason+' Other sets stay unchanged. This saves immediately, even if you cancel the merge.'))return;
+                    setError('');
+                    const result=await saveAllocations(data.allocations.filter(a=>a!==row));
+                    if(!result.ok)setError(result.message||'Could not unassign teacher.');
+                }}>{team.length>1?'Unassign '+team[i]:'Unassign'}</button>);
+    }
     async function commit(remove=false){
         if(!draft)return;
         const original=merges.find(m=>m.code===draft.code);
@@ -178,8 +193,8 @@ export default function GroupMerges({data,busy,save,download}:Props) {
                 </select></label>
                 <label className="block">Merge name<input className={field} placeholder="Grade 10 languages" maxLength={100} value={draft.name}
                     onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
-                {assigned && <p>Shared settings are locked. To change an allocated set, unassign its teachers in Allocations.
-                    {draft.subjectOnly && <strong> Locked · {locks.get(draft.subjects[0])?.get(draft.code)?.join(', ')}</strong>}</p>}
+                {assigned && <p>Shared settings are locked while teachers are assigned.
+                    {draft.subjectOnly && <strong> Locked · {locks.get(draft.subjects[0])?.get(draft.code)?.join(', ')}{unassignButtons(draft.subjects[0],draft.code,draft.members)}</strong>}</p>}
                 <label className="block">Programme and delivery mode<select className={field} value={scope} disabled={!draftGrade||assigned}
                     onChange={e=>{setScope(e.target.value);setDraft({...draft,layouts:undefined,members:[],subjects:[]});setError('');}}>
                     <option value="">Choose a programme and mode</option>
@@ -219,7 +234,7 @@ export default function GroupMerges({data,busy,save,download}:Props) {
                         setError('');
                     }}/> }
                 {!draft.subjectOnly && !!selected.length && !retained.length &&
-                    <SubjectMergeLayout colours={electiveStyles} projections={projections} electives={data.electiveGroups??[]} draft={draft} groups={groups} subjects={subjects} locks={locks}
+                    <SubjectMergeLayout unassignButtons={unassignButtons} colours={electiveStyles} projections={projections} electives={data.electiveGroups??[]} draft={draft} groups={groups} subjects={subjects} locks={locks}
                         onChange={next=>{setDraft(next);setError('');}}/>}
                 {empty && !!selected.length && <p>Merge at least two classes for one subject.</p>}
                 {!!retained.length && <p className="text-xs">Existing subjects kept with this merge: {retained.map(c=>subjects.get(c)?.CourseSubjectName??c).join(', ')}</p>}

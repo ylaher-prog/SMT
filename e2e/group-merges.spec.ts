@@ -480,8 +480,10 @@ test('allocated sets stay locked while other classes and subjects can be regroup
         import GroupMerges from './components/GroupMerges';
         function App(){
             const [data,set]=React.useState(${JSON.stringify(setup)});
-            return <GroupMerges data={data} busy={false} save={async groupMerges=>{
-                window.saved=groupMerges;set({...data,groupMerges});return {ok:true}}}/>;
+            return <GroupMerges data={data} busy={false} saveAllocations={async allocations=>{
+                window.remaining=allocations;set({...data,allocations});return {ok:true}
+            }} save={async groupMerges=>{
+                window.saved=groupMerges;set({...data,groupMerges,allocations:[...data.allocations,{Class:'shared',Subject:'H',Teacher:'A'}]});return {ok:true}}}/>;
         }
         createRoot(document.body).render(<App/>);
     `},define:{'import.meta.env.PROD':'false'},jsx:'automatic',bundle:true,write:false,platform:'browser'});
@@ -516,4 +518,18 @@ test('allocated sets stay locked while other classes and subjects can be regroup
     await life.getByText('Separate unlocked').click();
     await expect(third).toHaveValue('-1');
     await expect(page.getByLabel('Life Sciences · F1')).toBeDisabled();
+    const remove=life.getByRole('button',{name:/Unassign B from Life Sciences/});
+    page.once('dialog',dialog=>dialog.dismiss());
+    await remove.click();
+    await expect(remove).toBeVisible();
+    page.once('dialog',dialog=>dialog.accept());
+    await remove.click();
+    await expect(life).toContainText('Locked · Assigned to C');
+    await expect(page.getByLabel('Life Sciences · F1')).toBeDisabled();
+    page.once('dialog',dialog=>dialog.accept());
+    await life.getByRole('button',{name:/Unassign C from Life Sciences/}).click();
+    await expect(page.getByLabel('Life Sciences · F1')).toBeEnabled();
+    await expect(third).toHaveValue('-1');
+    await expect(page.getByLabel('History · F1')).toBeDisabled();
+    expect(await page.evaluate(()=>(window as any).remaining)).toEqual([{Class:'shared',Subject:'H',Teacher:'A'}]);
 });

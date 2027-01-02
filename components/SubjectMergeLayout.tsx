@@ -10,11 +10,12 @@ type Props = {
     draft: GroupMerge;
     groups: Map<string, SetupRow>;
     subjects: Map<string, SetupRow>;
+    unassignButtons:(subject:string,code:string,ids:string[])=>React.ReactNode;
     locks: ReturnType<typeof allocationLocks>;
     onChange: (draft: GroupMerge) => void;
 };
 
-export default function SubjectMergeLayout({draft, colours, projections, electives, groups, subjects, locks, onChange}: Props) {
+export default function SubjectMergeLayout({draft, colours, projections, electives, groups, subjects, locks, unassignButtons, onChange}: Props) {
     const {members, layouts=[]}=draft;
     return <fieldset className="divide-y rounded-lg border dark:divide-slate-700 dark:border-slate-700">
         <legend className="mx-3 px-1 font-semibold">Classes per subject</legend>
@@ -76,6 +77,7 @@ export default function SubjectMergeLayout({draft, colours, projections, electiv
                             {team && <strong> · Locked · Assigned to {team.join(', ')}</strong>}
                             {estimated && limit && ' (estimated)'}
                             {over===undefined?' · Check limit':over>0?' · '+over+' over':''}
+                            {team && unassignButtons(subject,sets[i]?.code??ids[0],ids)}
                         </span>;
                     })}
                 </div>
