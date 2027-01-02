@@ -1,3 +1,4 @@
+import {allocationLocks,checkLockedSets} from '../utils/mergeLocks';
 import { electiveColours } from '../utils/electiveColours';
 import SubjectMergeLayout from './SubjectMergeLayout';
 import SettingsDeleteDialog from './SettingsDeleteDialog';
@@ -21,8 +22,8 @@ export default function GroupMerges({data,busy,save,download}:Props) {
     const upload=useRef<HTMLInputElement>(null);
     const [preview,setPreview]=useState<ReturnType<typeof previewGroupMerges>>();
     const [removing,setRemoving]=useState(false);
-    const linked=new Set(data.allocations.map(a=>a.Class));
-    const protectedMerges=merges.filter(m=>mergeLessons(m).some(lesson=>linked.has(lesson.code)));
+    const locks=useMemo(()=>allocationLocks(data),[data.teachers,data.allocations]);
+    const protectedMerges=merges.filter(m=>checkLockedSets(m,undefined,locks));
     const [draft,setDraft]=useState<GroupMerge>();
     const [grade,setGrade]=useState('');
     const [draftGrade,setDraftGrade]=useState('');
@@ -103,6 +104,9 @@ export default function GroupMerges({data,busy,save,download}:Props) {
     }
     async function commit(remove=false){
         if(!draft)return;
+        const original=merges.find(m=>m.code===draft.code);
+        const locked=original && checkLockedSets(original,remove?undefined:draft,locks);
+        if(locked) return setError(locked);
         const next=merges.filter(m=>m.code!==draft.code);
         if(!remove) next.push({...draft,name:draft.name.trim()});
         const issue=mergeIssues({...data,groupMerges:next})[0];
@@ -174,7 +178,8 @@ export default function GroupMerges({data,busy,save,download}:Props) {
                 </select></label>
                 <label className="block">Merge name<input className={field} placeholder="Grade 10 languages" maxLength={100} value={draft.name}
                     onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
-                {assigned && <p>Unassign the merged lessons in Allocations before changing the classes or subjects.</p>}
+                {assigned && <p>Shared settings are locked. To change an allocated set, unassign its teachers in Allocations.
+                    {draft.subjectOnly && <strong> Locked · {locks.get(draft.subjects[0])?.get(draft.code)?.join(', ')}</strong>}</p>}
                 <label className="block">Programme and delivery mode<select className={field} value={scope} disabled={!draftGrade||assigned}
                     onChange={e=>{setScope(e.target.value);setDraft({...draft,layouts:undefined,members:[],subjects:[]});setError('');}}>
                     <option value="">Choose a programme and mode</option>
@@ -202,11 +207,19 @@ export default function GroupMerges({data,busy,save,download}:Props) {
                     selected={selected.map(o=>o.id)} onChange={ids=>{
                         const chosen=options.filter(o=>ids.includes(o.id));
                         const codes=[...retained,...chosen.flatMap(o=>o.codes)];
-                        setDraft({...draft,subjects:codes,layouts:draft.layouts?.filter(l=>codes.includes(l.subject))});
+                        const layouts=draft.layouts?.filter(l=>codes.includes(l.subject))??[];
+                        for(const subject of codes) {
+                            if(draft.subjects.includes(subject)) continue;
+                            const free=members.filter(id=>!locks.get(subject)?.has(id));
+                            if(free.length!==members.length) layouts.push({subject,sets:free.length<2?[]:[
+                                {code:'merge-'+crypto.randomUUID(),members:free}
+                            ]});
+                        }
+                        setDraft({...draft,subjects:codes,layouts:layouts.length?layouts:undefined});
                         setError('');
                     }}/> }
                 {!draft.subjectOnly && !!selected.length && !retained.length &&
-                    <SubjectMergeLayout colours={electiveStyles} projections={projections} electives={data.electiveGroups??[]} draft={draft} groups={groups} subjects={subjects} disabled={assigned}
+                    <SubjectMergeLayout colours={electiveStyles} projections={projections} electives={data.electiveGroups??[]} draft={draft} groups={groups} subjects={subjects} locks={locks}
                         onChange={next=>{setDraft(next);setError('');}}/>}
                 {empty && !!selected.length && <p>Merge at least two classes for one subject.</p>}
                 {!!retained.length && <p className="text-xs">Existing subjects kept with this merge: {retained.map(c=>subjects.get(c)?.CourseSubjectName??c).join(', ')}</p>}

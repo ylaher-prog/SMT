@@ -466,3 +466,54 @@ test('merge suggestions respect the smallest limit, projected splits and manual 
     data.groups[0].Learners='0';
     expect(mergeCapacity(ids,'H',manual,groups,new Map()).suggestion).toBeUndefined();
 });
+
+test('allocated sets stay locked while other classes and subjects can be regrouped',async({page})=>{
+    const setup=splitFixture();
+    setup.subjects[1].CourseSubjectName='Life Sciences';
+    const members=setup.groups.map(g=>g.Code);
+    setup.groupMerges=[{code:'shared',name:'Options',members,subjects:['H','P'],
+        layouts:[{subject:'P',sets:[{code:'pair',members:['F1','F2']}]}]}];
+    setup.allocations=[{Class:'pair',Subject:'P',Teacher:'B'},{Class:'pair',Subject:'P',Teacher:'C'}];
+    const bundle=buildSync({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
+        import React from 'react';
+        import {createRoot} from 'react-dom/client';
+        import GroupMerges from './components/GroupMerges';
+        function App(){
+            const [data,set]=React.useState(${JSON.stringify(setup)});
+            return <GroupMerges data={data} busy={false} save={async groupMerges=>{
+                window.saved=groupMerges;set({...data,groupMerges});return {ok:true}}}/>;
+        }
+        createRoot(document.body).render(<App/>);
+    `},define:{'import.meta.env.PROD':'false'},jsx:'automatic',bundle:true,write:false,platform:'browser'});
+    await page.route('**/locks-test', route=>route.fulfill({contentType:'text/html',body:'<body></body>'}));
+    await page.goto('/locks-test');
+    await page.addScriptTag({content:bundle.outputFiles[0].text});
+    const edit=page.getByText('Edit',{exact:true});
+    await edit.click();
+    const life=page.getByRole('group',{name:'Life Sciences',exact:true});
+    await expect(life).toContainText('Locked · Assigned to B, C');
+    await expect(page.getByLabel('Life Sciences · F1')).toBeDisabled();
+    await expect(page.getByLabel('Life Sciences · F2')).toBeDisabled();
+    await expect(page.getByLabel('History · F1')).toBeEnabled();
+    const third=page.getByLabel('Life Sciences · F3');
+    await expect(third).toBeEnabled();
+    await expect(third.locator('option[value="0"]')).toBeDisabled();
+    await third.selectOption('1');
+    await page.getByLabel('Life Sciences · F4').selectOption('1');
+    await page.getByText('Save merge').click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    const saved=await page.evaluate(()=>(window as any).saved);
+    expect(saved[0].layouts[0].sets[0]).toEqual(setup.groupMerges[0].layouts![0].sets[0]);
+    expect(saved[0].layouts[0].sets[1].members).toEqual(['F3','F4']);
+    expect(saved[0].subjects).toEqual(['H','P']);
+    expect(previewGroupMerges(groupMergeCsv(saved,setup),setup).merges[0].layouts![0].sets[0].code).toBe('pair');
+    const bad=structuredClone(saved);
+    bad[0].layouts[0].sets.reverse();
+    bad[0].layouts[0].sets[0].members=['F1','F3'];
+    bad[0].layouts[0].sets[1].members=['F2','F4'];
+    expect(()=>previewGroupMerges(groupMergeCsv(bad,setup),setup)).toThrow(/Unassign/);
+    await edit.click();
+    await life.getByText('Separate unlocked').click();
+    await expect(third).toHaveValue('-1');
+    await expect(page.getByLabel('Life Sciences · F1')).toBeDisabled();
+});

@@ -1,4 +1,5 @@
-import {mergeLessons,mergeIssues,periodLimits,splitValues,type GroupMerge,type SetupData} from './academicSetup2027';
+import {allocationLocks,checkLockedSets} from './mergeLocks';
+import {mergeIssues,periodLimits,splitValues,type GroupMerge,type SetupData} from './academicSetup2027';
 import {readUploadCsv} from './readCsv';
 import {writeCsvRows} from './subjectPeriods2027';
 
@@ -37,7 +38,7 @@ export function previewGroupMerges(text:string,data:SetupData) {
         throw Error('Use the merged groups template with one row per merge.');
     const current=new Map((data.groupMerges??[]).map(m=>[m.name.trim().toLowerCase(),m]));
     const incoming=new Map<string,GroupMerge>();
-    const assigned=new Set(data.allocations.map(a=>a.Class));
+    const locks=allocationLocks(data);
     const groups=new Map(data.groups.map(g=>[g.Code,g]));
     const byName=new Map<string,string[]>();
     for(const g of data.groups) {
@@ -97,10 +98,10 @@ export function previewGroupMerges(text:string,data:SetupData) {
             const order=new Map(existing.layouts.map((l,i)=>[l.subject,i]));
             layouts.sort((a,b)=>(order.get(a.subject)??Infinity)-(order.get(b.subject)??Infinity));
         }
-        if(existing && mergeLessons(existing).some(m=>assigned.has(m.code)) && (existing.members.join(';')!==members.join(';') ||
-            JSON.stringify(existing.layouts??[])!==JSON.stringify(layouts??[]) ||
-            existing.subjects.join(';')!==subjects.join(';')))
-            throw Error('Unassign the merged lessons for '+name+' before changing its groups or subjects.');
+        if(existing) {
+            const locked=checkLockedSets(existing,{...existing,members,subjects,layouts},locks);
+            if(locked) throw Error(locked);
+        }
         const first=groups.get(members[0]);
         const mode=first?.Mode;
         const grade=grades.get(first?.Programme??'');
